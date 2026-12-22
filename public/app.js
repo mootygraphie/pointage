@@ -619,7 +619,7 @@ function salaryDlg() {
 const setFrom = (it, m, a) => [...it.amounts.filter(x => x.from < m), { from: m, amount: a }];
 
 function savingsDlg(l) {
-  const b = C.savingsBalances(S), m = cur;
+  const b = C.savingsBalances(S), m = cur, end = C.view(S, m).end;
   const modes = [['prop', 'Comme aujourd’hui'], ['half', 'Moitié-moitié'], ['level', 'Équilibrer les deux'], ['livret', 'Tout au livret'], ['tirelire', 'Tout à la tirelire']];
   let mode = 'prop';
   const total = () => amt('fA');
@@ -631,20 +631,35 @@ function savingsDlg(l) {
     if (mode) r.value = Math.round(C.split(t, mode, b) * 100) / 100;
     const li = C.r2(+r.value), ti = C.r2(t - li);
     form.querySelectorAll('[data-mode]').forEach(x => { x.classList.toggle('on', x.dataset.mode === mode); x.setAttribute('aria-pressed', x.dataset.mode === mode); });
-    $('#sL').textContent = `+ ${eur(li)} → ${eur(C.r2(b.livret + li))}`; $('#sT').textContent = `+ ${eur(ti)} → ${eur(C.r2(b.tirelire + ti))}`;
+    $('#sL').textContent = `+ ${eur(li)} → ${eur(C.r2(b.livret + li))}`; $('#sT').textContent = `+ ${eur(ti)} → ${eur(C.r2(b.tirelire + ti))}`; $('#xE').textContent = eur(C.r2(end + l.amount - t));
   };
   openDlg(`<h2 tabindex="-1" autofocus>Répartir l’épargne</h2>${money('fA', 'Montant épargné ce mois-ci', l.amount)}
   <div class="chips">${modes.map(([k, t]) => `<button type="button" data-mode="${k}">${t}</button>`).join('')}</div>
   <label>Part du livret<input type="range" id="fL" min="0" max="${l.amount}" step="0.01"></label>
-  <div class="prev"><div><span>Livret</span><strong id="sL"></strong></div><div><span>Tirelire</span><strong id="sT"></strong></div></div>${foot('Pointer l’épargne')}`,
+  <div class="prev"><div><span>Livret</span><strong id="sL"></strong></div><div><span>Tirelire</span><strong id="sT"></strong></div><div><span>Fin de mois prévue</span><strong id="xE"></strong></div></div>${l.item.count === 1 ? '' : KEEP}${foot('Pointer l’épargne')}`,
   () => {
     const t = total(); if (t == null || t < 0) return 'Indique un montant valide.';
-    const li = C.r2(+$('#fL').value);
+    const li = C.r2(+$('#fL').value), keep = $('#xK')?.checked && t !== C.amountAt(l.item, m, null), was = l.item.amounts;
+    if (keep) patchItem(l.item.id, { amounts: setFrom(l.item, m, t) });
     saveMonth(m, { done: { [l.item.id]: stamp({ livret: li, tirelire: C.r2(t - li) }) } });
-    toast('Épargne pointée.', () => saveMonth(m, { done: { [l.item.id]: deleteField() } }));
+    toast('Épargne pointée.', () => { if (keep) patchItem(l.item.id, { amounts: was }); saveMonth(m, { done: { [l.item.id]: deleteField() } }); });
   }, live);
   form.querySelectorAll('[data-mode]').forEach(x => x.onclick = () => { mode = x.dataset.mode; live({}); });
 }
+
+/** Pointer le virement vers le compte conso avec le montant réel : budget CB et fin de mois suivent */
+function consoTick(l) {
+  const m = cur, id = l.item.id, v = C.view(S, m), sp = C.conso(S, m).spent, old = S.months[m]?.amt?.[id];
+  openDlg(`<h2>Compte conso</h2>${money('fA', 'Montant versé ce mois-ci', l.amount)}
+  <div class="prev"><div><span>Reste à dépenser à la CB</span><strong id="xB"></strong></div><div><span>Fin de mois prévue</span><strong id="xE"></strong></div></div>${l.item.count === 1 ? '' : KEEP}${foot('Pointer')}`, () => {
+    const t = amt('fA'); if (t == null || t < 0) return 'Indique un montant valide.';
+    const keep = $('#xK')?.checked && t !== C.amountAt(l.item, m, null), was = l.item.amounts;
+    if (keep) patchItem(id, { amounts: setFrom(l.item, m, t) });
+    saveMonth(m, { done: { [id]: stamp() }, ...(t !== l.amount || old != null ? { amt: { [id]: keep ? deleteField() : t } } : {}) });
+    toast(`${l.item.name} pointé : ${eur(t)}.`, () => { if (keep) patchItem(id, { amounts: was }); saveMonth(m, { done: { [id]: deleteField() }, amt: { [id]: old ?? deleteField() } }); });
+  }, () => { const t = amt('fA'), ok = t != null && t >= 0; $('#xB').textContent = ok ? eur(C.r2(t - sp)) : '–'; $('#xE').textContent = ok ? eur(C.r2(v.end + l.amount - t)) : '–'; });
+}
+const KEEP = '<label class="opt"><input type="checkbox" id="xK">Garder ce montant pour les mois suivants</label>';
 
 function potsDlg() {
   const b = C.savingsBalances(S);
@@ -825,6 +840,7 @@ const A = {
     navigator.vibrate?.(12);
     const m = cur, ids = d.id.split(' '), ls = C.monthLines(S, m).filter(l => ids.includes(l.item.id));
     const sv = ls.find(l => l.item.kind === 'savings'); if (sv) return savingsDlg(sv);
+    if (ls.length === 1 && ls[0].item.id === C.consoItem(S)?.id) return consoTick(ls[0]);
     const at = Date.now(); saveMonth(m, { done: Object.fromEntries(ids.map(i => [i, { at }])) });
     toast(`${ls.length > 1 ? ls[0].item.group : ls[0].item.name} : pointé.`, () => saveMonth(m, { done: Object.fromEntries(ids.map(i => [i, deleteField()])) }));
   },
