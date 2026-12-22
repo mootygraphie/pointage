@@ -75,6 +75,26 @@ function toast(msg, undo) {
   clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 7000);
 }
 
+/* ---------- Installation sur l'appareil ---------- */
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isMobile = isIOS || /Android/.test(navigator.userAgent);
+let installed = false;
+const canInstall = () => !installed && !standalone() && (window.installEvt || isMobile);
+const later = { get: () => { try { return +localStorage.installLater || 0; } catch { return 0; } }, set: () => { try { localStorage.installLater = Date.now() + 30 * 864e5; } catch { /* stockage bloqué */ } } };
+const redraw = () => { if (!$('#app').hidden) render(); };
+addEventListener('installable', redraw);
+addEventListener('appinstalled', () => { installed = true; window.installEvt = null; redraw(); });
+const installCard = () => canInstall() && Date.now() > later.get() ? `<div class="inst"><img src="icon.svg" alt="" width="48" height="48"><div><strong>Installe Mooty Money</strong><p class="note">Une icône sur ton écran d’accueil, et l’appli en plein écran.</p></div><div class="btns"><button data-a="install" class="pink">Installer</button><button data-a="later" class="link">Plus tard</button></div></div>` : '';
+async function install() {
+  const e = window.installEvt;
+  if (e) { window.installEvt = null; e.prompt(); const { outcome } = await e.userChoice; if (outcome === 'accepted') installed = true; else later.set(); return redraw(); }
+  const steps = isIOS
+    ? ['Touche le bouton Partager du navigateur (un carré avec une flèche vers le haut).', 'Choisis « Sur l’écran d’accueil ». S’il n’apparaît pas, fais défiler la liste.', 'Touche « Ajouter ».']
+    : ['Ouvre le menu de ton navigateur.', 'Choisis « Installer l’application » ou « Ajouter à l’écran d’accueil ».', 'Confirme.'];
+  openDlg(`<h2 tabindex="-1" autofocus>Installer Mooty Money</h2><ol>${steps.map(t => `<li>${t}</li>`).join('')}</ol><p class="note">À la première ouverture, reconnecte-toi avec Google.</p><div class="act"><button class="pink">Compris</button></div>`, () => { later.set(); redraw(); });
+}
+
 /* ---------- Affichage ---------- */
 const salary = () => S.items.find(i => i.kind === 'salary');
 function startMonth() {
@@ -139,6 +159,7 @@ function monthPage() {
     </div>
     <button id="bOpen" data-a="salary" class="start ${v.openingKind === 'typed' ? '' : 'pink'}">${v.openingKind === 'missing' ? '<span>Saisir mon découvert et mon salaire</span>' : `<span>${v.opening < 0 ? '<i class="b-over"></i>Découvert' : 'Solde'} avant le salaire</span><strong>${eur(v.opening)}</strong>`}</button></div>
   <div class="pad cols"><div>
+    ${installCard()}
     ${late.length ? `<div class="warn"><span>${late.length} ${late.length > 1 ? 'paiements ne sont pas passés' : 'paiement n’est pas passé'} en ${esc(mName(prev, { month: 'long' }))}.</span><span><button data-a="go" data-n="-1">Voir</button> <button data-a="carry">Reporter ici</button></span></div>` : ''}
     <section><div class="top"><h2>À passer</h2><span class="note">${v.passed.length} sur ${v.outs.length} pointées</span><button data-a="new" class="add"><b aria-hidden="true">+</b>Ajouter</button></div>
     ${v.todo.length ? Object.entries(byCat).map(([c, ls]) => { const g = grouped(ls).sort((x, y) => (x.day ?? 99) - (y.day ?? 99)); return `<div class="cat"><h3>${esc(c)}</h3><span>${eur(ls.reduce((s, l) => s + l.amount, 0))}</span></div>${g.map((x, i) => row(x, i === g.length - 1)).join('')}`; }).join('') : '<div class="empty"><h3>Tout est passé pour ce mois.</h3></div>'}</section></div>
@@ -176,7 +197,7 @@ function histPage() {
   <tbody>${vs.slice().reverse().map(v => `<tr><td><button class="link" data-a="open" data-m="${v.m}">${esc(cap(mName(v.m)))}</button></td><td data-l="Rentrées">${eur(v.income)}</td><td data-l="Dépenses et épargne">${eur(v.out)}</td><td data-l="dont épargne">${eur(v.savings)}</td><td data-l="Solde de fin" class="${v.end < 0 ? 'neg' : ''}">${eur(v.end)}</td><td data-l="Pointées">${n(v)}</td></tr>`).join('')}</tbody>
   ${vs.length > 1 ? `<tfoot><tr><td>Total</td><td data-l="Rentrées">${t('income')}</td><td data-l="Dépenses et épargne">${t('out')}</td><td data-l="dont épargne">${t('savings')}</td><td></td><td></td></tr></tfoot>` : ''}</table>
   <section><h2>Sauvegarde</h2><div class="btns"><button data-a="csv">Exporter la période (CSV)</button><button data-a="json">Tout sauvegarder (JSON)</button></div>
-  <p style="margin-top:20px"><label>Restaurer une sauvegarde JSON<br><input type="file" id="imp" accept=".json,application/json"></label></p></section><section><button data-a="logout">Déconnexion</button></section></div>`;
+  <p style="margin-top:20px"><label>Restaurer une sauvegarde JSON<br><input type="file" id="imp" accept=".json,application/json"></label></p></section><section class="btns">${canInstall() ? '<button data-a="install">Installer l’app</button>' : ''}<button data-a="logout">Déconnexion</button></section></div>`;
 }
 
 /* ---------- Fenêtres de saisie ---------- */
@@ -306,7 +327,8 @@ function download(name, text, type) {
 }
 const csvCell = s => { s = String(s); if (/^[=+\-@]/.test(s) && !/^-?[\d,]+$/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
 const A = {
-  logout,
+  logout, install,
+  later: () => { later.set(); render(); },
   close: () => dlg.close(),
   go: d => { const m = C.add(cur, +d.n); if (m >= C.firstMonth(S, cur)) { cur = m; render(); } },
   today: () => { cur = startMonth(); render(); },

@@ -8,10 +8,15 @@
 <meta name="theme-color" content="#35105e">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="apple-mobile-web-app-title" content="Mooty Money">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;600&display=swap">
 <link rel="stylesheet" href="style.css">
+<script>
+// À écouter dès le chargement : le navigateur n'envoie ce signal qu'une fois
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); window.installEvt = e; dispatchEvent(new Event('installable')); });
+</script>
 </head>
 <body>
 <div id="gate">
