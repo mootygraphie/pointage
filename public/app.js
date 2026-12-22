@@ -176,7 +176,7 @@ const later = { get: () => { try { return +localStorage.installLater || 0; } cat
 const redraw = () => { if (!$('#app').hidden) render(); };
 addEventListener('installable', redraw);
 addEventListener('appinstalled', () => { installed = true; window.installEvt = null; redraw(); });
-const installCard = () => canInstall() && Date.now() > later.get() ? `<div class="inst"><img src="icon.svg" alt="" width="48" height="48"><div><strong>Installe Mooty Money</strong><p class="note">Une icône sur ton écran d’accueil, et l’appli en plein écran.</p></div><div class="btns"><button data-a="install" class="pink">Installer</button><button data-a="later" class="link">Plus tard</button></div></div>` : '';
+const installCard = () => canInstall() && Date.now() > later.get() ? `<div class="inst"><img src="icon.svg?v=2" alt="" width="48" height="48"><div><strong>Installe Mooty Money</strong><p class="note">Une icône sur ton écran d’accueil, et l’appli en plein écran.</p></div><div class="btns"><button data-a="install" class="pink">Installer</button><button data-a="later" class="link">Plus tard</button></div></div>` : '';
 async function install() {
   const e = window.installEvt;
   if (e) { window.installEvt = null; e.prompt(); const { outcome } = await e.userChoice; if (outcome === 'accepted') installed = true; else later.set(); return redraw(); }
