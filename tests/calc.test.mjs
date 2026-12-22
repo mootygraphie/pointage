@@ -26,3 +26,16 @@ test('défis, étoiles et badges', () => {
 test('décembre 2026 est ignoré par défaut', () => { const S = state(); delete S.config.start; S.months['2026-12'] = { opening: -900, done: { ep: { at: 1, livret: 300, tirelire: 0 } } };
   assert.equal(C.firstMonth(S, '2026-12'), '2027-01'); const v = C.view(S, '2027-01'); assert.equal(v.openingKind, 'missing'); assert.equal(v.outs.length, 3);
   assert.deepEqual(C.savingsBalances(S), { livret: 1000, tirelire: 500 }); });
+test('habitudes et annonces', () => {
+  const S = state(), at = (y, m, d) => new Date(y, m - 1, d, 14).getTime(), loyer = S.items[1], tick = (m, t) => { (S.months[m] ??= { done: {} }).done.loyer = { at: t }; };
+  assert.equal(C.habit(S, loyer, '2027-01'), null); assert.equal(C.upcoming(S, '2027-01-03').soon.length, 0);
+  tick('2026-12', at(2026, 12, 5)); let h = C.habit(S, loyer, '2027-01'); assert.deepEqual([h.date, h.sure, h.n], ['2027-01-05', false, 1]);
+  assert.deepEqual(C.upcoming(S, '2027-01-03').soon.map(e => [e.item.id, e.n]), [['loyer', 2]]); assert.deepEqual(C.upcoming(S, '2027-01-08').late.map(e => e.n), [-3]);
+  tick('2027-01', at(2027, 1, 6)); tick('2027-02', at(2027, 2, 5)); h = C.habit(S, loyer, '2027-03'); assert.deepEqual([h.date, h.sure], ['2027-03-05', true]);
+  assert.deepEqual(C.upcoming(S, '2027-02-27').soon.map(e => [e.m, e.n]), [['2027-03', 6]]);
+  tick('2027-02', at(2027, 6, 5)); assert.equal(C.habit(S, loyer, '2027-03').n, 2);
+  // payé fin janvier pour février ; et jour 31 en février
+  S.months = { '2026-12': { done: { loyer: { at: at(2026, 11, 29) } } } }; assert.equal(C.habit(S, loyer, '2027-02').date, '2027-01-30');
+  S.months = { '2027-01': { done: { loyer: { at: at(2027, 1, 31) } } } }; assert.equal(C.habit(S, loyer, '2027-02').date, '2027-02-28');
+  assert.equal(C.habit(S, { ...loyer, day: 31 }, '2027-02').date, '2027-02-28');
+  S.months = { '2026-12': { done: { loyer: { at: at(2026, 12, 5) } } }, '2027-01': { opening: -1900, done: { sal: { at: 1 } } } }; assert.equal(C.upcoming(S, '2027-01-03').short, 500.1); });

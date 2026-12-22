@@ -193,3 +193,42 @@ export function pace(S, m, today = isoDay()) {
   const c = conso(S, m, today); if (m !== today.slice(0, 7) || !(c.budget > 0)) return null;
   return r2(c.budget * +today.slice(8) / daysIn(m) - c.spent);
 }
+
+/* ---------- Habitudes : l'appli apprend les jours où les paiements passent ---------- */
+const dateAt = (m, off) => isoDay(new Date(+m.slice(0, 4), +m.slice(5) - 1, 1 + off));
+const toDate = d => new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8));
+export const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);
+
+/** Date attendue d'un paiement au mois m : jour saisi à la main, sinon médiane des 6 derniers pointages.
+    sure = au moins 3 mois observés, à 3 jours près. null tant que rien n'est connu. */
+export function habit(S, it, m) {
+  if (it.day) return { date: dateAt(m, Math.min(it.day, daysIn(m)) - 1), manual: true, sure: true, n: 0 };
+  const offs = Object.keys(S.months).filter(k => k >= startOf(S) && k < m && S.months[k].done?.[it.id]).sort().slice(-6)
+    // Un pointage fait des semaines après coup n'apprend rien sur la vraie date
+    .map(k => daysBetween(`${k}-01`, isoDay(new Date(S.months[k].done[it.id].at)))).filter(o => o >= -15 && o <= 40).sort((a, b) => a - b);
+  if (!offs.length) return null;
+  const mid = offs[Math.floor((offs.length - 1) / 2)], off = mid >= 0 && mid < 31 ? Math.min(mid, daysIn(m) - 1) : mid;
+  return { date: dateAt(m, off), manual: false, sure: offs.length >= 3 && offs.at(-1) - offs[0] <= 3, n: offs.length };
+}
+
+/** Paiements attendus dans les prochains jours, et ceux qui auraient déjà dû passer */
+export function upcoming(S, today = isoDay(), span = 7) {
+  const now = today.slice(0, 7), first = firstMonth(S, now), late = [], soon = [];
+  for (const m of [now, add(now, 1)].filter(x => x >= first)) for (const l of monthLines(S, m)) {
+    if (l.done || l.skip) continue;
+    const h = habit(S, l.item, m); if (!h) continue;
+    const n = daysBetween(today, h.date), e = { m, item: l.item, amount: l.amount, date: h.date, n, sure: h.sure };
+    if (n < 0) late.push(e); else if (n <= span) soon.push(e);
+  }
+  const by = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.item.order - b.item.order;
+  const out = l => l.filter(e => e.item.dir !== 'in'), v = now >= first ? view(S, now) : null;
+  const need = sum([...out(late), ...out(soon)]), payday = [...late, ...soon].some(e => e.item.dir === 'in');
+  return { late: late.sort(by), soon: soon.sort(by), need, short: v && v.openingKind !== 'missing' && !payday && v.balance < need ? r2(need - v.balance) : 0 };
+}
+
+/** Lieux déjà notés -> dernière catégorie utilisée */
+export function places(S) {
+  const p = new Map();
+  for (const e of Object.values(S.conso ?? {}).flatMap(x => Object.values(x.e ?? {})).sort((a, b) => a.at - b.at)) if (e.n) p.set(e.n.toLowerCase(), { name: e.n, cat: e.c });
+  return p;
+}
