@@ -27,7 +27,7 @@ export function rocket(n, pct, label, fresh) {
   const r = 14 + pct * 52, y = 92, X = r * 1.75, Y = r * .42, B = 2 + r * .1;
   // L'anneau fait le tour : moitié arrière sous la planète, moitié avant dessus
   const half = back => `<path d="M${-X} 0A${X} ${Y} 0 0 ${back} ${X} 0" fill="none" stroke="${back ? '#c98bb8' : '#ffd9ea'}" stroke-width="${B}"/>`;
-  return `<svg class="ship" viewBox="0 0 375 440" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${label}"><defs>${lin('hR', '#fff', '#efe6fb', '#9f86cf')}${lin('bR', '#d7c5ff', '', '#6a48c0')}${lin('kR', '#ffb3d3', '', '#b93a78')}<radialGradient id="dR" cx=".34" cy=".3" r=".8"><stop stop-color="#ffc3dc"/><stop offset=".5" stop-color="#f58abb"/><stop offset="1" stop-color="#8f2a64"/></radialGradient><clipPath id="cR"><circle r="${r}"/></clipPath></defs>
+  return `<svg class="ship" viewBox="0 20 375 384" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${label}"><defs>${lin('hR', '#fff', '#efe6fb', '#9f86cf')}${lin('bR', '#d7c5ff', '', '#6a48c0')}${lin('kR', '#ffb3d3', '', '#b93a78')}<radialGradient id="dR" cx=".34" cy=".3" r=".8"><stop stop-color="#ffc3dc"/><stop offset=".5" stop-color="#f58abb"/><stop offset="1" stop-color="#8f2a64"/></radialGradient><clipPath id="cR"><circle r="${r}"/></clipPath></defs>
   <g transform="translate(187 ${y}) rotate(-16)">${half(1)}<circle r="${r}" fill="url(#dR)"/><g clip-path="url(#cR)"><path d="M${-r} ${-r * .5}Q0 ${-r * .2} ${r} ${-r * .5}v${r * .2}Q0 ${r * .02} ${-r} ${-r * .3}z" fill="#ffd9ea" opacity=".28"/><ellipse cy="${r * .13}" rx="${X}" ry="${Y}" fill="none" stroke="#5c1440" stroke-width="${B}" opacity=".35"/></g>${half(0)}</g>
   <g transform="translate(187 283) scale(${Math.max(1.04, 1.5 - n * .024)})">${rear(n, 'R', fresh)}</g></svg>`;
 }
@@ -35,10 +35,12 @@ let seed = 9, dist = 0, loop = 0;
 const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, stars = Array.from({ length: 170 }, () => [rnd(), rnd(), rnd(), rnd()]);
 /** Étoiles en hyperespace. S'arrête seule quand l'écran change ou que la scène n'est plus visible. */
 export function fly(c, n) {
-  const me = ++loop, x = c.getContext('2d'), v = n ? .55 + n * .05 : .12; let t0 = 0, seen = true, run = false, w = 0, h = 0;
+  const me = ++loop, x = c.getContext('2d'), v = n ? .55 + n * .05 : .12; let t0 = 0, seen = true, run = false, w = 0, h = 0, cy = 0;
   const paint = () => {
-    const d = Math.min(2, devicePixelRatio || 1); if (c.clientWidth !== w || c.clientHeight !== h) { w = c.clientWidth; h = c.clientHeight; c.width = w * d; c.height = h * d; }
-    x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, w, h); x.lineCap = 'round'; const cx = w / 2, k = Math.min(w / 375, h / 440), cy = h / 2 - (220 - 92) * k, sp = Math.max(w, h * .75) * .34;
+    const d = Math.min(2, devicePixelRatio || 1); if (c.clientWidth !== w || c.clientHeight !== h) { w = c.clientWidth; h = c.clientHeight; c.width = w * d; c.height = h * d;
+      // Les étoiles jaillissent de la destination
+      const b = c.parentElement.querySelector('.ship').getBoundingClientRect(), k = Math.min(b.width / 375, b.height / 384); cy = b.top - c.getBoundingClientRect().top + b.height / 2 - 120 * k; }
+    x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, w, h); x.lineCap = 'round'; const cx = w / 2, sp = Math.max(w, h * .75) * .34;
     for (const [a, b, z0, col] of stars) {
       const z = 1 - (z0 + dist * .42) % 1, z2 = Math.min(1, z + .035 + v * .05), A = a * 6.283, r = (.1 + b) * sp, q = r / z, q2 = r / z2; if (q > (w + h) * 1.2) continue;
       x.globalAlpha = Math.min(1, (1 - z) * 1.5); x.strokeStyle = col > .8 ? '#ffb3d3' : col > .6 ? '#a9c9ff' : '#fff'; x.lineWidth = .6 + (1 - z) * 2.4;
