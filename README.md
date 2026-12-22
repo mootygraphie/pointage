@@ -19,3 +19,7 @@ Si tu modifies `firestore.rules`, relance `bash installer.sh` : GitHub ne publie
 
 - Calculs : `node --test tests/*.test.mjs`
 - En local : `npx firebase-tools emulators:start --project demo-comptes`, puis http://localhost:5000
+
+## Code d'accès
+
+Le code à 4 chiffres et l'empreinte (WebAuthn) verrouillent l'écran de l'appli. Le code n'est jamais enregistré en clair : seule une empreinte PBKDF2 salée va dans `config/main`. La protection des données elles-mêmes repose sur la connexion Google et `firestore.rules`.

@@ -39,3 +39,8 @@ test('habitudes et annonces', () => {
   S.months = { '2027-01': { done: { loyer: { at: at(2027, 1, 31) } } } }; assert.equal(C.habit(S, loyer, '2027-02').date, '2027-02-28');
   assert.equal(C.habit(S, { ...loyer, day: 31 }, '2027-02').date, '2027-02-28');
   S.months = { '2026-12': { done: { loyer: { at: at(2026, 12, 5) } } }, '2027-01': { opening: -1900, done: { sal: { at: 1 } } } }; assert.equal(C.upcoming(S, '2027-01-03').short, 500.1); });
+test('essentiel et non-essentiel', () => {
+  const S = state(); S.items.push(L('cb', 310, { name: 'Compte dépenses', cat: 'Vie courante' }), L('tv', 30, { cat: 'Abonnements' }), L('box', 35, { name: 'Box', cat: 'Abonnements' }), L('don', 10, { cat: 'Dons', ess: true })); S.items[1].cat = 'Logement';
+  S.conso = { '2026-12': { e: { a: { d: '2026-12-02', a: 60, c: 'Courses', at: 1 }, b: { d: '2026-12-03', a: 40, c: 'Restos', n: 'Paul', at: 2 }, c: { d: '2026-12-04', a: 10, c: 'Restos', n: 'paul', at: 3 }, d: { d: '2026-12-05', a: 20, c: 'Restos', n: 'Paul', at: 4, s: true } } } };
+  const a = C.analysis(S, ['2026-12']); assert.deepEqual([a.non, a.ess, a.open, a.monthly], [80, 725.1, 180, 30]); assert.deepEqual(a.list.map(x => [x.name.toLowerCase(), x.n, x.total]), [['paul', 2, 50], ['tv', 1, 30]]);
+  assert.deepEqual(a.top, ['Restos', 50]); assert.equal(a.place.n, 3); assert.equal(a.day, null); });

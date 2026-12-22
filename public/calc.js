@@ -232,3 +232,34 @@ export function places(S) {
   for (const e of Object.values(S.conso ?? {}).flatMap(x => Object.values(x.e ?? {})).sort((a, b) => a.at - b.at)) if (e.n) p.set(e.n.toLowerCase(), { name: e.n, cat: e.c });
   return p;
 }
+
+/* ---------- Essentiel ou non ---------- */
+const NEEDS = new Set(['Logement', 'Vie courante', 'Voiture', 'Crédits', 'Prévoyance', 'Courses', 'Essence', 'Santé']);
+/** Choix fait à la main (flag), sinon déduit de la catégorie. Téléphone et internet comptent comme essentiels. */
+export const isEssential = (name, cat, flag) => flag ?? (NEEDS.has(cat) || (cat === 'Abonnements' && /mobile|t[ée]l[ée]phone|forfait|\bbox\b|internet|fibre/i.test(name)));
+
+/** Répartit les dépenses hors épargne. Le virement vers le compte conso est remplacé par le détail des achats CB. */
+export function analysis(S, months, doneOnly = false, today = isoDay()) {
+  const cb = consoItem(S)?.id, g = new Map(), places = new Map(), week = Array(7).fill(0); let ess = 0, non = 0, open = 0, buys = 0;
+  const put = (key, name, cat, a, e, fixed) => {
+    if (e) { ess += a; return; }
+    non += a; const x = g.get(key) ?? g.set(key, { name, cat, fixed, n: 0, total: 0 }).get(key); x.n++; x.total = r2(x.total + a);
+  };
+  for (const m of months) {
+    for (const l of monthLines(S, m)) {
+      if (l.skip || l.item.dir === 'in' || l.item.kind === 'savings' || (doneOnly && !l.done)) continue;
+      if (l.item.id === cb) { open += Math.max(0, l.amount - conso(S, m, today).spent); continue; }
+      put(l.item.id, l.item.name, l.item.cat, l.amount, isEssential(l.item.name, l.item.cat, l.item.ess), true);
+    }
+    for (const e of conso(S, m, today).list) {
+      const name = e.n || e.c; put(`cb:${name.toLowerCase()}|${e.c}`, name, e.c, e.a, isEssential(name, e.c, e.s), false);
+      buys++; week[toDate(e.d).getDay()] += e.a;
+      if (e.n) { const p = places.get(e.n.toLowerCase()) ?? places.set(e.n.toLowerCase(), { name: e.n, n: 0, total: 0 }).get(e.n.toLowerCase()); p.n++; p.total = r2(p.total + e.a); }
+    }
+  }
+  const last = months.at(-1), subs = last ? monthLines(S, last).filter(l => !l.skip && l.item.dir !== 'in' && l.item.kind !== 'savings' && !l.item.count && l.item.id !== cb && !isEssential(l.item.name, l.item.cat, l.item.ess)) : [];
+  const list = [...g.values()].sort((a, b) => b.total - a.total), cats = {}; for (const x of list) cats[x.cat] = r2((cats[x.cat] ?? 0) + x.total);
+  return { ess: r2(ess), non: r2(non), open: r2(open), total: r2(ess + non), list, monthly: sum(subs), subs: subs.length,
+    top: Object.entries(cats).sort((a, b) => b[1] - a[1])[0] ?? null, place: [...places.values()].filter(p => p.n >= 3).sort((a, b) => b.total - a.total)[0] ?? null,
+    day: buys >= 10 ? week.indexOf(Math.max(...week)) : null };
+}

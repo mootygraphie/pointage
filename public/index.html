@@ -25,6 +25,7 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); window.instal
   <p id="gateMsg" role="status">Chargement…</p>
   <button id="login" class="pink" hidden>Continuer avec Google</button>
 </div>
+<div id="lock" hidden></div>
 <div id="app" hidden>
   <header>
     <nav aria-label="Rubriques"><a href="#mois"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Mois</a><a href="#conso"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3"/></svg>Conso</a><a href="#stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V4M19 20v-10"/></svg>Stats</a><a href="#defis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.400 5.100 5.600.700-4.100 3.900 1.100 5.500L12 16.500l-5 2.700 1.100-5.500L4 9.800l5.600-.700z"/></svg>Défis</a><a href="#historique"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>Historique</a></nav>

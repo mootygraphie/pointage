@@ -2,6 +2,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebas
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, connectAuthEmulator } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch, deleteField, terminate, clearIndexedDbPersistence } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import * as C from './calc.js';
+import * as K from './lock.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -47,7 +48,7 @@ let db, auth, S = { items: [], months: {}, conso: {}, config: {} }, loaded = {},
 let cur = null, stat = { a: null, b: null, done: false, cat: '' }, sel = {}, hist = { a: null, b: null };
 
 /* ---------- Connexion ---------- */
-const gate = (msg, login) => { $('#gate').hidden = false; $('#app').hidden = true; $('#gateMsg').textContent = msg; $('#login').hidden = !login; };
+const gate = (msg, login) => { $('#gate').hidden = false; $('#lock').hidden = true; $('#app').hidden = true; $('#gateMsg').textContent = msg; $('#login').hidden = !login; };
 let refused = false;
 try {
   const cfg = await fetch('/__/firebase/init.json').then(r => { if (!r.ok) throw 0; return r.json(); });
@@ -56,7 +57,7 @@ try {
   db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
   if (location.hostname === 'localhost') { connectAuthEmulator(auth, 'http://localhost:9099', { disableWarnings: true }); connectFirestoreEmulator(db, 'localhost', 8080); }
   onAuthStateChanged(auth, u => {
-    unsubs.forEach(f => f()); unsubs = []; loaded = {};
+    unsubs.forEach(f => f()); unsubs = []; loaded = {}; open = false;
     if (!u) { gate(refused ? 'Ce compte Google n’a pas accès à cette application. Choisis un autre compte.' : 'Application privée. Connecte-toi avec le compte Google autorisé.', true); return; }
     refused = false; gate('Ouverture de tes comptes…', false); listen();
   });
@@ -75,20 +76,72 @@ const logout = async () => {
   location.reload();
 };
 
+/* ---------- Verrou ---------- */
+let open = false, stage = '';
+const saveLock = lock => guard(setDoc(doc(db, 'config', 'main'), { lock }, { merge: true }));
+const showLock = o => { $('#gate').hidden = $('#app').hidden = $('#toast').hidden = true; if ($('#dlg').open) $('#dlg').close(); $('#lock').hidden = false; K.pad($('#lock'), o); };
+function unlock() { open = true; stage = ''; $('#lock').hidden = true; $('#lock').innerHTML = ''; if (loaded.i) { $('#app').hidden = false; render(); } else { gate('Ouverture de tes comptes…', false); listenData(); } }
+/** Appelé à chaque lecture de la configuration, tant que l'appli est fermée */
+function lockGate() {
+  if (open || stage === 'new') return;
+  if (S.config.lock) { if (stage !== 'ask') askPin(); } else if (Date.now() > (K.store.get('pinLater') ?? 0)) { if (stage !== 'new') newPin(unlock, true); } else unlock();
+}
+function askPin() {
+  stage = 'ask'; const bio = K.bioOn(S.config.lock);
+  showLock({ title: 'Ton code', text: 'Entre tes 4 chiffres', extra: `${bio ? '<button data-p="bio">Face ID ou empreinte</button>' : ''}<button data-p="lost" class="link">Code oublié</button>`,
+    onPin: async v => { if (K.wait()) return ''; if (await K.check(v, S.config.lock)) { if (S.config.lock.resetAt) saveLock({ resetAt: deleteField() }); unlock(); return null; } return 'Ce n’est pas le bon code.'; },
+    actions: { timed: true, bio: async msg => { if (await K.bioAsk()) unlock(); else msg.textContent = 'Non reconnu. Entre ton code.'; }, lost: lostPin } });
+}
+/** Code oublié : 24 h de délai, pour qu'un téléphone emprunté ne suffise pas à le remplacer */
+function lostPin(msg) {
+  const at = S.config.lock.resetAt;
+  if (!at) { if (msg.dataset.sure) { saveLock({ resetAt: Date.now() + 864e5 }); msg.textContent = 'C’est noté. Reviens dans 24 h pour choisir un nouveau code. Si tu le retrouves avant, la demande s’annule.'; } else { msg.dataset.sure = 1; msg.textContent = 'Tu pourras choisir un nouveau code après 24 h d’attente. Touche encore « Code oublié » pour confirmer.'; } }
+  else if (Date.now() < at) msg.textContent = `Nouveau code possible à partir du ${new Date(at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`;
+  else newPin(unlock);
+}
+function newPin(done, skip) {
+  stage = 'new'; let first = '';
+  const ask = (title, text) => showLock({ title, text, extra: skip ? '<button data-p="later" class="link">Plus tard</button>' : '',
+    onPin: async v => {
+      if (!first) { if (/^(\d)\1{3}$/.test(v) || '01234567890'.includes(v) || '9876543210'.includes(v)) return 'Trop facile à deviner. Choisis-en un autre.'; first = v; ask('Confirme ton code', 'Entre-le une seconde fois'); return null; }
+      if (v !== first) { first = ''; ask('Choisis ton code', 'Les deux codes étaient différents. Recommence.'); return null; }
+      const lock = await K.makeLock(v); S.config = { ...S.config, lock }; guard(setDoc(doc(db, 'config', 'main'), { lock: { ...lock, resetAt: deleteField() } }, { merge: true })); K.store.set('pinTries', null);
+      if (await K.bioReady()) offerBio(lock, done); else done(); return null;
+    }, actions: { later: () => { K.store.set('pinLater', Date.now() + 30 * 864e5); done(); } } });
+  ask('Choisis ton code', '4 chiffres, demandés à chaque ouverture');
+}
+function offerBio(lock, done) {
+  $('#lock').innerHTML = '<div class="pin"><h1>Plus rapide</h1><p id="pinMsg" role="status">Ouvre l’appli avec Face ID ou ton empreinte. Ton code reste valable.</p><div class="pinx"><button data-p="yes">Activer</button><button data-p="no" class="link">Non merci</button></div></div>';
+  $('#lock').onkey = null;
+  $('#lock').onclick = async e => { const p = e.target.closest('button')?.dataset.p; if (p === 'no') done(); if (p === 'yes') { try { await K.bioAdd(lock); done(); } catch { $('#pinMsg').textContent = 'L’activation n’a pas abouti. Tu peux réessayer ou continuer avec le code.'; } } };
+}
+/** Redemande le code actuel avant un réglage sensible */
+function confirmPin(then) {
+  showLock({ title: 'Ton code actuel', text: 'Pour confirmer que c’est bien toi', extra: '<button data-p="no" class="link">Annuler</button>', onPin: async v => { if (K.wait()) return ''; if (await K.check(v, S.config.lock)) { then(); return null; } return 'Ce n’est pas le bon code.'; }, actions: { timed: true, no: unlock } });
+}
+document.addEventListener('keydown', e => { if (!$('#lock').hidden && !e.ctrlKey && !e.metaKey) $('#lock').onkey?.(e); });
+let away = 0;
+document.addEventListener('visibilitychange', () => {
+  const l = S.config.lock; document.body.classList.toggle('veil', document.hidden && !!l && open);
+  if (document.hidden) away = Date.now(); else if (l && open && Date.now() - away > 12e4) { open = false; askPin(); }
+});
+
 function listen() {
-  const fail = e => {
-    if (e.code === 'permission-denied') { refused = true; signOut(auth); }
-    else gate(`Impossible de lire tes données (${e.code}). Recharge la page.`, false);
-  };
-  const got = k => { loaded[k] = true; if (loaded.i && loaded.m && loaded.c && loaded.x) { $('#gate').hidden = true; $('#app').hidden = false; render(); } };
+  unsubs = [onSnapshot(doc(db, 'config', 'main'), { includeMetadataChanges: true }, s => { if (!s.exists() && s.metadata.fromCache) return; S.config = s.data() ?? {}; loaded.c = true; if (open) got(); else lockGate(); }, fail)];
+}
+const fail = e => {
+  if (e.code === 'permission-denied') { refused = true; signOut(auth); }
+  else gate(`Impossible de lire tes données (${e.code}). Recharge la page.`, false);
+};
+const got = k => { if (k) loaded[k] = true; if (open && loaded.i && loaded.m && loaded.c && loaded.x) { $('#gate').hidden = true; if ($('#lock').hidden) $('#app').hidden = false; render(); } };
+function listenData() {
   // Un résultat vide venu du cache ne prouve pas que la base est vide : on attend le serveur.
   const fresh = s => !(s.metadata.fromCache && s.empty);
-  unsubs = [
+  unsubs.push(
     onSnapshot(collection(db, 'items'), { includeMetadataChanges: true }, s => { if (!fresh(s) && !loaded.i) return; S.items = s.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => a.order - b.order); got('i'); }, fail),
     onSnapshot(collection(db, 'months'), s => { S.months = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); got('m'); }, fail),
     onSnapshot(collection(db, 'conso'), s => { S.conso = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); got('x'); }, fail),
-    onSnapshot(doc(db, 'config', 'main'), s => { S.config = s.data() ?? {}; got('c'); }, fail),
-  ];
+  );
 }
 
 /* ---------- Écritures ---------- */
@@ -136,7 +189,7 @@ function startMonth() {
 const tab = () => ({ '#conso': 'conso', '#defis': 'defis', '#stats': 'stats', '#historique': 'historique' })[location.hash] ?? 'mois';
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 
-let lastStars = null;
+let lastStars = null, lastView = '';
 function render() {
   if (!S.items.length) { $('#main').innerHTML = welcome(); return; }
   cur ??= startMonth();
@@ -146,6 +199,7 @@ function render() {
   $('#main').innerHTML = { mois: monthPage, conso: consoPage, defis: gamePage, stats: statsPage, historique: histPage }[tab()]();
   // « Passées » est replié sur téléphone, ouvert sur grand écran
   document.querySelectorAll('details').forEach(d => d.open = seen.get(d.dataset.k) ?? (d.dataset.k === 'passed' && matchMedia('(min-width:821px)').matches));
+  const view = tab() + cur; if (view !== lastView) { lastView = view; $('#main').classList.remove('enter'); void $('#main').offsetWidth; $('#main').classList.add('enter'); clearTimeout(render.t); render.t = setTimeout(() => $('#main').classList.remove('enter'), 900); }
   document.querySelectorAll('.pie').forEach(p => center(p, sel[p.id]));
   if (f && !$('#dlg').open) document.getElementById(f)?.focus({ preventScroll: true });
 }
@@ -209,7 +263,7 @@ function monthPage() {
     ${installCard()}
     ${late.length ? `<div class="warn"><span>${late.length} ${late.length > 1 ? 'paiements ne sont pas passés' : 'paiement n’est pas passé'} en ${esc(mName(prev, { month: 'long' }))}.</span><span><button data-a="go" data-n="-1">Voir</button> <button data-a="carry">Reporter ici</button></span></div>` : ''}
     ${soonCard()}
-    <section><div class="top"><h2>À passer</h2><span class="note">${v.passed.length} sur ${v.outs.length} pointées</span><button data-a="new" class="add"><b aria-hidden="true">+</b>Ajouter</button></div>
+    <section><div class="top"><h2>À passer</h2><span class="note">${v.passed.length} sur ${v.outs.length} pointées</span><button data-a="new" class="add"><b aria-hidden="true">+</b><span>Ajouter</span></button></div>
     ${v.todo.length ? '<div class="cards">' + Object.entries(byCat).map(([c, ls]) => { const g = grouped(ls).sort((x, y) => (x.when?.date ?? '9') < (y.when?.date ?? '9') ? -1 : (x.when?.date ?? '9') > (y.when?.date ?? '9') ? 1 : 0); const all = v.outs.filter(l => l.item.cat === c), ok = all.filter(l => l.done).length; return `<article class="card"><div class="cat">${icon(c, ok / all.length * 100)}<h3>${esc(c)}<small>${ok ? `${ok} passé${ok > 1 ? 's' : ''} sur ${all.length}` : `${all.length} à passer`}</small></h3><span class="num">${eur(ls.reduce((s, l) => s + l.amount, 0))}</span></div>${g.map(x => row(x)).join('')}</article>`; }).join('')+'</div>' : '<div class="empty"><h3>Tout est passé pour ce mois.</h3></div>'}</section></div>
     <div>${extraIn.length ? `<section class="panel"><h2>Autres rentrées</h2>${grouped(extraIn).map((g, i, a) => row(g, i === a.length - 1)).join('')}</section>` : ''}
     <section class="panel"><div class="top"><h2>Épargne</h2><button class="link" data-a="pots">Ajuster</button></div><div class="pots">${ring([{ v: b.livret, color: 'var(--c8)' }, { v: b.tirelire, color: 'var(--c2)' }], `<strong class="num">${eur(b.livret + b.tirelire)}</strong>`, 7)}<div><p><span><i style="background:var(--c8)"></i>Livret</span><b class="num" id="livret">${eur(b.livret)}</b></p><p><span><i style="background:var(--c2)"></i>Tirelire</span><b class="num" id="tirelire">${eur(b.tirelire)}</b></p></div></div></section>
@@ -225,6 +279,29 @@ const period = (r, k) => `<label>Du mois de<select id="${k}A" data-r="${k}" data
 const presets = k => [['Ce mois', 0, 0], ['3 derniers mois', -2, 0], ['12 derniers mois', -11, 0], ['3 prochains mois', 1, 3]].map(([t, a, b]) => `<button data-a="preset" data-r="${k}" data-x="${a}" data-y="${b}">${t}</button>`).join('');
 const pct = (a, b) => b ? Math.round(a / b * 100) + ' %' : '–';
 
+/** Quelques phrases tirées des chiffres de la période */
+function insights(a, months) {
+  const o = [], len = months.length, now = C.nowMonth(), per = C.r2(a.non / len);
+  if (a.total) o.push(`Le non-essentiel pèse <b>${eur(a.non)}</b>, soit ${pct(a.non, a.ess + a.non + a.open)} de tes dépenses.`);
+  if (a.top && a.list.length > 1) o.push(`Premier poste non essentiel : <b>${esc(a.top[0])}</b>, ${eur(a.top[1])}.`);
+  const before = C.range(C.add(months[0], -len), C.add(months[0], -1));
+  if (months.at(-1) < now && before[0] >= C.firstMonth(S, cur)) { const d = C.r2(a.non - C.analysis(S, before, stat.done).non); o.push(d === 0 ? 'Autant de non-essentiel que sur la période précédente.' : `C’est <b>${eur(Math.abs(d))} de ${d > 0 ? 'plus' : 'moins'}</b> que sur la période précédente.`); }
+  if (a.monthly) o.push(`Tes ${a.subs > 1 ? `${a.subs} dépenses mensuelles non essentielles coûtent` : 'dépenses mensuelles non essentielles coûtent'} ${eur(a.monthly)} par mois, soit <b>${eur(C.r2(a.monthly * 12))} par an</b>.`);
+  if (a.place) o.push(`${esc(a.place.name)} : ${a.place.n} passages, ${eur(a.place.total)} au total.`);
+  if (a.day != null) o.push(`Tu dépenses le plus avec ta CB le ${['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'][a.day]}.`);
+  if (per >= 25) o.push(`En réduire un quart mettrait <b>${eur(C.r2(per / 4))} de plus de côté</b> chaque mois.`);
+  return o;
+}
+function analysisCard() {
+  const ms = C.range(stat.a, stat.b), a = C.analysis(S, ms, stat.done), tot = a.ess + a.non + a.open || 1, top = a.list[0]?.total || 1;
+  if (!a.total && !a.open) return '';
+  const part = (c, t, v) => `<li><span><i style="background:${c}"></i>${t}</span><b class="num">${eur(v)}</b><small>${pct(v, tot)}</small></li>`;
+  return `<section class="panel ana"><h2>Analyse</h2><div class="anag"><div><div class="split" aria-hidden="true"><i style="flex:${a.ess};background:var(--c1)"></i><i style="flex:${a.non};background:var(--c2)"></i><i style="flex:${a.open};background:var(--track)"></i></div>
+    <ul class="leg">${part('var(--c1)', 'Essentiel', a.ess)}${part('var(--c2)', 'Non essentiel', a.non)}${a.open ? part('var(--track)', 'Budget CB non détaillé', a.open) : ''}</ul>
+    <ul class="ins">${insights(a, ms).map(t => `<li>${t}</li>`).join('')}</ul></div>
+    <div><h3>Tout le non-essentiel</h3>${a.list.length ? `<div class="nons">${a.list.map(x => `<div>${icon(x.cat)}<div><span>${esc(x.name)}${x.n > 1 ? `<small>${x.n} fois</small>` : ''}</span><div class="pbar" style="--k:${color(x.cat)}"><i style="width:${x.total / top * 100}%"></i></div></div><b class="num">${eur(x.total)}</b></div>`).join('')}</div>` : '<p class="note">Rien de non essentiel sur cette période.</p>'}
+    <p class="note">Tu peux changer le classement d’une dépense avec « ••• », puis « Dépense essentielle ».</p></div></div></section>`;
+}
 function statsPage() {
   stat.a ??= cur; stat.b ??= cur; clampRange(stat);
   const st = C.stats(S, C.range(stat.a, stat.b), stat.done), rest = C.r2(st.income - st.out), spent = C.r2(st.out - st.savings);
@@ -233,7 +310,7 @@ function statsPage() {
   const pm = st.perMonth.map(p => ({ m: p.m, v: stat.cat ? C.r2(p.byCat[stat.cat] ?? 0) : p.total })), mx = Math.max(...pm.map(p => p.v), 1);
   const leg = (c, t, n, x) => `<li><span><i style="background:${c}"></i>${t}</span><b class="num ${n < 0 ? 'neg' : ''}">${eur(n)}</b><small>${x}</small></li>`;
   return `<div class="pad page"><h1>Stats</h1><div class="filters">${period(stat, 'stat')}<div class="scroll">${presets('stat')}</div><label class="check"><input type="checkbox" id="onlyDone" ${stat.done ? 'checked' : ''}>Seulement ce qui est pointé</label></div>
-  <div class="duo"><div class="stack"><section class="panel"><h2>Où vont tes rentrées</h2>${ring([{ v: spent, color: 'var(--c1)' }, { v: st.savings, color: 'var(--c2)' }, { v: Math.max(0, rest), color: 'var(--c3)' }], `<span>Rentrées</span><strong class="num">${eur(st.income)}</strong>`, 8, 'mid-r')}
+  <div class="duo">${analysisCard()}<div class="stack"><section class="panel"><h2>Où vont tes rentrées</h2>${ring([{ v: spent, color: 'var(--c1)' }, { v: st.savings, color: 'var(--c2)' }, { v: Math.max(0, rest), color: 'var(--c3)' }], `<span>Rentrées</span><strong class="num">${eur(st.income)}</strong>`, 8, 'mid-r')}
   <ul class="leg">${leg('var(--c1)', 'Dépenses', spent, pct(spent, st.income))}${leg('var(--c2)', 'Épargne', st.savings, pct(st.savings, st.income))}${leg(rest < 0 ? 'var(--track)' : 'var(--c3)', rest < 0 ? 'Dépassement' : 'Reste', rest, pct(rest, st.income))}</ul></section>
   ${cx.spent ? `<section class="panel"><h2>Achats à la CB</h2><p class="note">${eur(cx.spent)} dépensés sur ${eur(cx.budget)} de budget</p>${pie('pStatConso', cx.cats, cx.spent)}</section>` : ''}</div>
   <section class="panel"><h2>Par catégorie</h2>${st.cats.length ? pie('pCats', st.cats, st.out) : '<p class="note">Rien sur cette période.</p>'}</section></div>
@@ -268,7 +345,7 @@ function consoPage() {
     <div><span>Pointé sur le relevé</span><b class="num" id="cOk">${eur(v.checked)}</b></div>
     ${pc == null ? `<div><span>Achats</span><b class="num">${v.list.length}</b></div>` : `<div><span>${pc < 0 ? 'Au-dessus du rythme' : 'Sous le rythme'}</span><b class="num ${pc < 0 ? 'neg' : ''}">${eur(Math.abs(pc))}</b></div>`}</div></div>
     ${it && has ? `<button class="start" data-a="edit" data-id="${esc(it.id)}"><span>Budget du mois, « ${esc(it.name)} »</span><strong>${eur(v.budget)}</strong></button>` : '<button class="start pink" data-a="link">Choisir mon budget</button>'}</div>
-  <div class="pad cols"><div><section><div class="top"><h2>Achats à la CB</h2><button data-a="buy" class="add"><b aria-hidden="true">+</b>Ajouter</button></div>
+  <div class="pad cols"><div><section><div class="top"><h2>Achats à la CB</h2><button data-a="buy" class="add"><b aria-hidden="true">+</b><span>Ajouter</span></button></div>
     ${[...days].map(([d, es]) => `<article class="card"><div class="cat"><span class="day"><b>${+d.slice(8)}</b>${esc(dayName(d, { month: 'short' }))}</span><h3>${esc(cap(dayName(d, { weekday: 'long' })))}<small>${es.length} achat${es.length > 1 ? 's' : ''}</small></h3><span class="num">${eur(C.r2(es.reduce((s, e) => s + e.a, 0)))}</span></div>${es.map((e, i) => `<div class="row ${i === es.length - 1 ? 'last' : ''}"><button class="tick ${e.ok ? 'done' : ''}" id="k-${esc(e.id)}" data-a="seen" data-id="${esc(e.id)}" aria-pressed="${!!e.ok}" aria-label="Pointer sur le relevé : ${esc(e.n || e.c)}, ${eur(e.a)}">${CHECK}</button><div class="buy">${icon(e.c)}<div>${esc(e.n || e.c)}${e.n ? `<small>${esc(e.c)}</small>` : ''}</div></div><span class="num">${eur(e.a)}</span><button class="more" data-a="buy" data-id="${esc(e.id)}" aria-label="Modifier ${esc(e.n || e.c)}">•••</button></div>`).join('')}</article>`).join('') || '<div class="empty"><h3>Aucun achat noté ce mois-ci.</h3><p class="note">Ajoute tes courses, restos ou pleins au fil de l’eau. Coche-les quand tu les retrouves sur ton relevé.</p></div>'}</section></div>
     <div>${v.cats.length ? `<section class="panel"><h2>Où part l’argent</h2>${pie('pConso', v.cats, v.spent)}</section>` : ''}<p class="note foot">Ces achats ne changent pas ton solde principal : le virement vers ce compte y est déjà compté.</p></div></div>`;
 }
@@ -346,7 +423,7 @@ function histPage() {
     ${ring([{ v: v.passedSum, color: 'var(--c1)' }, { v: v.todoSum, color: 'var(--c2)' }, { v: Math.max(0, v.end), color: 'var(--c3)' }], `<span>Solde de fin</span><strong class="num ${v.end < 0 ? 'neg' : ''}">${eur(v.end)}</strong><span>${n(v)}</span>`, 7, 'mid-r')}
     <dl><dt>Rentrées</dt><dd class="num">${eur(v.income)}</dd><dt>Dépenses</dt><dd class="num">${eur(C.r2(v.out - v.savings))}</dd><dt>Épargne</dt><dd class="num">${eur(v.savings)}</dd><dt>Achats CB</dt><dd class="num">${eur(C.conso(S, v.m).spent)}</dd></dl></article>`).join('')}</div>
   <section class="panel"><h2>Sauvegarde</h2><div class="btns"><button data-a="csv">Exporter la période (CSV)</button><button data-a="csvCb">Exporter les achats CB (CSV)</button><button data-a="json">Tout sauvegarder (JSON)</button></div>
-  <p style="margin-top:20px"><label>Restaurer une sauvegarde JSON<br><input type="file" id="imp" accept=".json,application/json"></label></p></section><section class="btns">${canInstall() ? '<button data-a="install">Installer l’app</button>' : ''}<button data-a="logout">Déconnexion</button></section></div>`;
+  <p style="margin-top:20px"><label>Restaurer une sauvegarde JSON<br><input type="file" id="imp" accept=".json,application/json"></label></p></section><section class="panel"><h2>Sécurité</h2><div class="btns">${S.config.lock ? `<button data-a="lockNow">Verrouiller</button><button data-a="pinNew">Changer le code</button>${bioOk ? `<button data-a="bio">${K.bioOn(S.config.lock) ? 'Désactiver' : 'Activer'} Face ID ou l’empreinte</button>` : ''}<button data-a="pinOff">Supprimer le code</button>` : '<button data-a="pinNew">Créer un code</button>'}</div></section><section class="btns">${canInstall() ? '<button data-a="install">Installer l’app</button>' : ''}<button data-a="logout">Déconnexion</button></section></div>`;
 }
 
 /* ---------- Fenêtres de saisie ---------- */
@@ -427,6 +504,13 @@ const common = (i = {}) => `<label>Nom<input id="fN" maxlength="60" autocomplete
 const catGroup = (i = {}) => `<div class="two"><label>Catégorie<input id="fC" list="lc" maxlength="40" value="${esc(i.cat ?? 'Achats')}"></label><label>Jour du mois (facultatif)<input id="fD" inputmode="numeric" value="${esc(i.day ?? '')}" placeholder="${(h => h ? `Appris : le ${+h.date.slice(8)}` : 'Appris tout seul')(i.id && C.habit(S, { ...i, day: null }, C.add(cur, 1)))}"></label></div>
   <label>Pointer en même temps que (facultatif)<input id="fG" list="lg" maxlength="40" placeholder="Nom du groupe" value="${esc(i.group ?? '')}"></label>
   <datalist id="lc">${allCats().map(c => `<option value="${esc(c)}">`).join('')}</datalist><datalist id="lg">${[...new Set(S.items.map(x => x.group).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
+const essBox = on => `<label class="opt"><input type="checkbox" id="fE" ${on ? 'checked' : ''}>Dépense essentielle</label>`;
+/** La case suit la catégorie tant qu'on n'y touche pas ; renvoie le choix manuel, ou null */
+function essWatch(guess, flag) {
+  const b = $('#fE'); if (!b) return { get: () => null, sync() {} };
+  let mine = flag != null; b.addEventListener('change', () => { mine = true; });
+  return { sync() { if (!mine) b.checked = guess(); }, get: () => mine && b.checked !== guess() ? b.checked : null };
+}
 function readCommon() {
   const d = val('fD'), day = d ? +d : null;
   if (!val('fN')) return 'Donne un nom.';
@@ -435,29 +519,32 @@ function readCommon() {
 }
 
 function newDlg() {
+  let ew;
   const opts = C.range(C.firstMonth(S, cur), C.add(C.nowMonth(), 24)).map(m => `<option value="${m}" ${m === cur ? 'selected' : ''}>${esc(cap(mName(m)))}</option>`).join('');
   openDlg(`<h2>Ajouter une somme</h2>${common()}
   <div class="two">${money('fA', 'Montant', null)}<label>Sens<select id="fW"><option value="out">Dépense</option><option value="in">Rentrée</option></select></label></div>
   <fieldset><legend>Rythme</legend><label class="opt"><input type="radio" name="ry" value="once" checked>Une seule fois</label><label class="opt"><input type="radio" name="ry" value="n">Plusieurs mensualités</label><label class="opt"><input type="radio" name="ry" value="fix">Tous les mois, sans fin</label></fieldset>
   <div class="two"><label>À partir de<select id="fF">${opts}</select></label><label id="lNb">Nombre de mensualités<input id="fNb" inputmode="numeric" value="3"></label></div>
-  <p class="note" id="tot"></p>${catGroup()}${foot('Ajouter')}`, () => {
+  <p class="note" id="tot"></p>${catGroup()}${essBox(false)}${foot('Ajouter')}`, () => {
     const c = readCommon(), a = amt('fA'), ry = form.elements.ry.value, n = +val('fNb');
     if (typeof c === 'string') return c;
     if (!(a > 0)) return 'Indique un montant supérieur à zéro.';
     if (ry === 'n' && !(Number.isInteger(n) && n >= 2 && n <= 360)) return 'Indique entre 2 et 360 mensualités.';
     const id = newId();
-    saveItem(id, { ...c, kind: 'line', dir: val('fW'), from: val('fF'), to: null, count: ry === 'once' ? 1 : ry === 'n' ? n : null, amounts: [{ from: val('fF'), amount: a }], order: Date.now() });
+    saveItem(id, { ...c, ess: ew.get(), kind: 'line', dir: val('fW'), from: val('fF'), to: null, count: ry === 'once' ? 1 : ry === 'n' ? n : null, amounts: [{ from: val('fF'), amount: a }], order: Date.now() });
     toast(`${c.name} ajouté.`, () => guard(deleteDoc(doc(db, 'items', id))));
-  }, () => { const ry = form.elements.ry.value, a = amt('fA'), n = +val('fNb'); $('#lNb').hidden = ry !== 'n'; $('#tot').textContent = ry === 'n' && a > 0 && n > 1 ? `Total : ${eur(C.r2(a * n))}, jusqu’en ${mName(C.add(val('fF'), n - 1))}.` : ''; });
+  }, () => { ew?.sync(); const ry = form.elements.ry.value, a = amt('fA'), n = +val('fNb'); $('#lNb').hidden = ry !== 'n'; $('#tot').textContent = ry === 'n' && a > 0 && n > 1 ? `Total : ${eur(C.r2(a * n))}, jusqu’en ${mName(C.add(val('fF'), n - 1))}.` : ''; });
+  ew = essWatch(() => C.isEssential(val('fN'), val('fC'), null), null); ew.sync();
 }
 
 function editDlg(id) {
+  let ew;
   const l = C.monthLines(S, cur).find(x => x.item.id === id), i = l?.item, m = cur; if (!i) return;
   const lock = i.kind === 'savings' && l.done, once = i.count === 1;
   openDlg(`<h2 tabindex="-1" autofocus>Modifier</h2>${common(i)}${lock ? '<p class="note">Pour changer le montant, dépointe d’abord l’épargne.</p>' : money('fA', 'Montant', l.amount)}
   ${once || lock ? '' : `<fieldset><legend>Ce montant s’applique</legend><label class="opt"><input type="radio" name="sc" value="one" ${S.months[m]?.amt?.[id] != null ? 'checked' : ''}>en ${esc(mName(m))} seulement</label><label class="opt"><input type="radio" name="sc" value="all" ${S.months[m]?.amt?.[id] != null ? '' : 'checked'}>dès ${esc(mName(m))}</label></fieldset>`}
   ${l.done ? `<label>Pointé le<input type="date" id="fAt" value="${C.isoDay(new Date(l.done.at))}"></label>` : ''}
-  ${catGroup(i)}
+  ${catGroup(i)}${i.kind === 'line' && i.dir !== 'in' ? essBox(C.isEssential(i.name, i.cat, i.ess)) : ''}
   <div class="act">${once ? '' : '<button type="button" id="xSkip">Pas ce mois-ci</button>'}<button type="button" id="xStop">${once ? 'Supprimer' : 'Arrêter dès ce mois'}</button></div>${foot('Enregistrer')}`, () => {
     const c = readCommon(); if (typeof c === 'string') return c;
     if (!lock) {
@@ -467,8 +554,10 @@ function editDlg(id) {
     }
     const at = val('fAt');
     if (l.done && at && at !== C.isoDay(new Date(l.done.at))) saveMonth(m, { done: { [id]: { at: new Date(+at.slice(0, 4), +at.slice(5, 7) - 1, +at.slice(8), 12).getTime() } } });
+    if ($('#fE')) c.ess = ew.get();
     patchItem(id, c);
-  });
+  }, () => ew?.sync());
+  ew = essWatch(() => C.isEssential(val('fN'), val('fC'), null), i.ess);
   if ($('#xSkip')) $('#xSkip').onclick = () => { saveMonth(m, { skip: { [id]: true }, done: { [id]: deleteField() } }); dlg.close(); toast(`${i.name} ignoré ce mois-ci.`, () => saveMonth(m, { skip: { [id]: deleteField() }, ...(l.done ? { done: { [id]: l.done } } : {}) })); };
   $('#xStop').onclick = () => { const to = i.to ?? null; patchItem(id, { to: C.add(m, -1) }); dlg.close(); toast(once ? `${i.name} supprimé.` : `${i.name} arrêté.`, () => patchItem(id, { to })); };
 }
@@ -480,16 +569,17 @@ function buyDlg(id) {
   openDlg(`<h2>${e ? 'Modifier l’achat' : 'Nouvel achat'}</h2>${money('fA', 'Montant', e?.a ?? null)}
   <fieldset><legend>Catégorie</legend><div class="chips pick">${cats.map(k => `<button type="button" data-cat="${esc(k)}">${icon(k)}${esc(k)}</button>`).join('')}</div></fieldset>
   <div class="two"><label>Où ? (facultatif)<input id="fN" list="lp" maxlength="60" autocomplete="off" value="${esc(e?.n ?? '')}"></label><label>Date<input type="date" id="fDt" min="${C.firstMonth(S, m)}-01" value="${e?.d ?? (t.startsWith(m) ? t : m < t ? `${m}-${C.daysIn(m)}` : `${m}-01`)}"></label></div>
-  <datalist id="lp">${[...known.values()].map(x => `<option value="${esc(x.name)}">`).join('')}</datalist>${e ? '<div class="act"><button type="button" id="xDel">Supprimer</button></div>' : ''}${foot(e ? 'Enregistrer' : 'Ajouter')}`, () => {
+  <datalist id="lp">${[...known.values()].map(x => `<option value="${esc(x.name)}">`).join('')}</datalist>${essBox(e ? C.isEssential(e.n || e.c, e.c, e.s) : true)}${e ? '<div class="act"><button type="button" id="xDel">Supprimer</button></div>' : ''}${foot(e ? 'Enregistrer' : 'Ajouter')}`, () => {
     const a = amt('fA'), d = val('fDt'), n = d.slice(0, 7);
     if (!(a > 0)) return 'Indique un montant supérieur à zéro.';
     if (!/^\d{4}-\d\d-\d\d$/.test(d) || n < C.firstMonth(S, m)) return `Choisis une date à partir de ${mName(C.firstMonth(S, m))}.`;
     const k = id ?? newId(), was = e ? { ...e } : null; lastCat = c;
     if (e && n !== m) saveConso(m, { [k]: deleteField() });
-    saveConso(n, { [k]: { d, a, c, n: val('fN'), at: e?.at ?? Date.now(), ok: e?.ok ?? false } });
+    saveConso(n, { [k]: { d, a, c, n: val('fN'), at: e?.at ?? Date.now(), ok: e?.ok ?? false, s: ew.get() } });
     toast(`${val('fN') || c} : ${eur(a)}${n !== m ? `, en ${mName(n, { month: 'long' })}` : ''}.`, () => { if (!was || n !== m) saveConso(n, { [k]: deleteField() }); if (was) saveConso(m, { [k]: was }); });
   });
-  const mark = () => form.querySelectorAll('[data-cat]').forEach(x => { const on = x.dataset.cat === c; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+  const paint = () => form.querySelectorAll('[data-cat]').forEach(x => { const on = x.dataset.cat === c; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+  const mark = () => { paint(); ew.sync(); }, ew = essWatch(() => C.isEssential(val('fN') || c, c, null), e?.s);
   form.querySelectorAll('[data-cat]').forEach(x => x.onclick = () => { c = x.dataset.cat; picked = true; mark(); }); mark();
   $('#fN').addEventListener('input', () => { const k = known.get(val('fN').toLowerCase()); if (k && !picked) { c = k.cat; mark(); } });
   if (e) $('#xDel').onclick = () => { const was = { ...e }; saveConso(m, { [id]: deleteField() }); dlg.close(); toast('Achat supprimé.', () => saveConso(m, { [id]: was })); };
@@ -505,7 +595,12 @@ function download(name, text, type) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 const csvCell = s => { s = String(s); if (/^[=+\-@]/.test(s) && !/^-?[\d,]+$/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+let bioOk = false; K.bioReady().then(x => { bioOk = x; });
 const A = {
+  lockNow: () => { open = false; askPin(); },
+  pinNew: () => { const go = () => newPin(() => { unlock(); toast('Code enregistré.'); }); S.config.lock ? confirmPin(go) : go(); },
+  pinOff: () => confirmPin(() => { K.bioOff(); K.store.set('pinLater', Date.now() + 3650 * 864e5); guard(updateDoc(doc(db, 'config', 'main'), { lock: deleteField() })); unlock(); toast('Code supprimé.'); }),
+  bio: () => { if (K.bioOn(S.config.lock)) { K.bioOff(); render(); toast('Désactivé sur cet appareil.'); } else confirmPin(async () => { try { await K.bioAdd(S.config.lock); unlock(); toast('Activé sur cet appareil.'); } catch { unlock(); toast('L’activation n’a pas abouti.'); } }); },
   logout, install,
   slice: (d, b) => { const p = b.closest('.pie'); sel[p.id] = sel[p.id] === d.key ? '' : d.key; center(p, sel[p.id]); },
   goal: goalDlg, buy: d => buyDlg(d.id), link: linkDlg,
@@ -517,6 +612,7 @@ const A = {
   open: d => { cur = d.m; location.hash = '#mois'; },
   salary: salaryDlg, pots: potsDlg, new: newDlg, edit: d => editDlg(d.id),
   tick: d => {
+    navigator.vibrate?.(12);
     const m = cur, ids = d.id.split(' '), ls = C.monthLines(S, m).filter(l => ids.includes(l.item.id));
     const sv = ls.find(l => l.item.kind === 'savings'); if (sv) return savingsDlg(sv);
     const at = Date.now(); saveMonth(m, { done: Object.fromEntries(ids.map(i => [i, { at }])) });
@@ -540,16 +636,16 @@ const A = {
     download(`comptes-${hist.a}-${hist.b}.csv`, '\ufeff' + rows.map(r => r.map(csvCell).join(';')).join('\r\n'), 'text/csv');
   },
   csvCb: () => {
-    const rows = [['Date', 'Lieu', 'Catégorie', 'Montant', 'Pointé']];
-    for (const m of C.range(hist.a, hist.b)) for (const e of C.conso(S, m).list.reverse()) rows.push([e.d, e.n, e.c, field(e.a), e.ok ? 'oui' : 'non']);
+    const rows = [['Date', 'Lieu', 'Catégorie', 'Montant', 'Essentiel', 'Pointé']];
+    for (const m of C.range(hist.a, hist.b)) for (const e of C.conso(S, m).list.reverse()) rows.push([e.d, e.n, e.c, field(e.a), C.isEssential(e.n || e.c, e.c, e.s) ? 'oui' : 'non', e.ok ? 'oui' : 'non']);
     download(`achats-cb-${hist.a}-${hist.b}.csv`, '\ufeff' + rows.map(r => r.map(csvCell).join(';')).join('\r\n'), 'text/csv');
   },
-  json: () => download(`mes-comptes-${C.nowMonth()}.json`, JSON.stringify({ version: 1, ...S }, null, 1), 'application/json'),
+  json: () => download(`mes-comptes-${C.nowMonth()}.json`, JSON.stringify({ version: 1, ...S, config: { ...S.config, lock: undefined } }, null, 1), 'application/json'),
   blank: () => {
     const m = C.nowMonth(), b = writeBatch(db), base = { group: null, day: null, from: m, to: null, count: null, amounts: [{ from: m, amount: 0 }] };
     b.set(doc(db, 'items', 'salaire'), { ...base, name: 'Salaire', cat: 'Revenus', kind: 'salary', dir: 'in', order: 0 });
     b.set(doc(db, 'items', 'epargne'), { ...base, name: 'Épargne', cat: 'Épargne', kind: 'savings', dir: 'out', order: 1 });
-    b.set(doc(db, 'config', 'main'), { livret: 0, tirelire: 0 }); guard(b.commit());
+    b.set(doc(db, 'config', 'main'), { livret: 0, tirelire: 0 }, { merge: true }); guard(b.commit());
   },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset, b); });
@@ -574,7 +670,7 @@ async function importFile(f) {
     // Firestore limite un lot à 500 écritures
     const ops = [...S.items.filter(i => !j.items.some(x => x.id === i.id)).map(i => b => b.delete(doc(db, 'items', i.id))), ...Object.keys(S.months).filter(m => !j.months?.[m]).map(m => b => b.delete(doc(db, 'months', m))),
       ...Object.keys(S.conso).filter(m => !j.conso?.[m]).map(m => b => b.delete(doc(db, 'conso', m))), ...Object.entries(j.conso ?? {}).map(([m, d]) => b => b.set(doc(db, 'conso', m), d)),
-      ...j.items.map(({ id, ...d }) => b => b.set(doc(db, 'items', id), d)), ...Object.entries(j.months ?? {}).map(([m, d]) => b => b.set(doc(db, 'months', m), d)), b => b.set(doc(db, 'config', 'main'), j.config ?? {})];
+      ...j.items.map(({ id, ...d }) => b => b.set(doc(db, 'items', id), d)), ...Object.entries(j.months ?? {}).map(([m, d]) => b => b.set(doc(db, 'months', m), d)), b => b.set(doc(db, 'config', 'main'), { ...j.config, ...(S.config.lock ? { lock: S.config.lock } : {}) })];
     for (let k = 0; k < ops.length; k += 400) { const b = writeBatch(db); ops.slice(k, k + 400).forEach(o => o(b)); guard(b.commit()); }
     cur = null; toast('Données importées.');
   };
