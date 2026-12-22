@@ -23,3 +23,7 @@ Si tu modifies `firestore.rules`, relance `bash installer.sh` : GitHub ne publie
 ## Code d'accès
 
 Le code à 4 chiffres et l'empreinte (WebAuthn) verrouillent l'écran de l'appli. Le code n'est jamais enregistré en clair : seule une empreinte PBKDF2 salée va dans `config/main`. La protection des données elles-mêmes repose sur la connexion Google et `firestore.rules`.
+
+## Scan de ticket et rappels
+
+`ticket.js` lit la photo sur l'appareil avec Tesseract.js (Apache 2.0, fichiers dans `public/ocr/`) : aucune image n'est envoyée. `agenda.js` fabrique le fichier `.ics` et les liens Google Agenda.

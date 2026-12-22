@@ -3,6 +3,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChang
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch, deleteField, terminate, clearIndexedDbPersistence } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import * as C from './calc.js';
 import * as K from './lock.js';
+import * as G from './agenda.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -36,6 +37,7 @@ const color = c => `var(--c${look(c)[0]})`;
 const icon = (c, p) => `<span class="ic ${p == null ? '' : 'prog'}" style="--k:${color(c)};--p:${p ?? 0}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${look(c)[1]}"/></svg></span>`;
 
 /** Anneau : parts = [{v, color, key?, label?}] ; center = HTML au milieu */
+const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 function ring(parts, center = '', w = 9, cls = '') {
   const r = 50 - w / 2, L = 2 * Math.PI * r, tot = parts.reduce((s, p) => s + p.v, 0), live = parts.filter(p => p.v > 0), gap = live.length > 1 ? 1.6 : 0; let at = 0;
   const orbit = cls === 'big' ? '<g class="orb"><circle cx="50" cy="50" r="57" class="path"/><circle cx="107" cy="50" r="2.1" fill="#f58abb"/></g><g class="orb slow"><circle cx="50" cy="50" r="64" class="path"/><circle cx="50" cy="-14" r="1.3" fill="#cbb6ff"/><circle cx="4.700" cy="95.300" r=".8" fill="#fff"/></g>' : '';
@@ -212,6 +214,7 @@ $('#core').addEventListener('click', () => { if (S.items.length) { cur = startMo
 
 let lastStars = null, lastView = '';
 function render() {
+  if (turning) return;
   if (!S.items.length) { $('#main').innerHTML = welcome(); return; }
   cur ??= startMonth(); core();
   const [n] = doneCount(cur); if (lastStars?.m === cur && n > lastStars.n && lastStars.k === S.items.length) burst(); lastStars = { m: cur, n, k: S.items.length };
@@ -299,6 +302,7 @@ function monthPage() {
   <div class="pad home">
     ${installCard()}
     ${late.length ? `<div class="warn"><span>${late.length} ${late.length > 1 ? 'paiements ne sont pas passés' : 'paiement n’est pas passé'} en ${esc(mName(prev, { month: 'long' }))}.</span><span><button data-a="go" data-n="-1">Voir</button> <button data-a="carry">Reporter ici</button></span></div>` : ''}
+    ${recapNew() ? '<button class="card news" data-a="recap"><span class="stars">' + star(true) + '</span><span>Ton bilan de la semaine est prêt<small>Moins d’une minute à parcourir</small></span></button>' : ''}
     ${soonCard()}
     <div class="top"><h2>${v.passed.length} sur ${v.outs.length} pointées</h2><button class="link" id="allBtn" data-a="all">Tout ouvrir</button><button data-a="new" class="add"><b aria-hidden="true">+</b><span>Ajouter</span></button></div>
     <div class="cards">${secs.map(({ c, ls, p }) => fold(c, icon(c), c, p, p.pct === 100 ? `tout est passé, ${eur(p.tot)}` : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`, rows(ls) + (c === potCat ? pots : ''), color(c))).join('')}
@@ -380,7 +384,8 @@ function consoPage() {
     <div><span>Pointé sur le relevé</span><b class="num" id="cOk">${eur(v.checked)}</b></div>
     ${pc == null ? `<div><span>Achats</span><b class="num">${v.list.length}</b></div>` : `<div><span>${pc < 0 ? 'Au-dessus du rythme' : 'Sous le rythme'}</span><b class="num ${pc < 0 ? 'neg' : ''}">${eur(Math.abs(pc))}</b></div>`}</div></div>
     ${it && has ? `<button class="start" data-a="edit" data-id="${esc(it.id)}"><span>Budget du mois, « ${esc(it.name)} »</span><strong>${eur(v.budget)}</strong></button>` : '<button class="start pink" data-a="link">Choisir mon budget</button>'}</div>
-  <div class="pad cols"><div><section><div class="top"><h2>Achats à la CB</h2><button data-a="buy" class="add"><b aria-hidden="true">+</b><span>Ajouter</span></button></div>
+  <div class="pad cols"><div><div class="quick"><button data-a="scan">${ico('M4 8V5.500A1.500 1.500 0 015.500 4H8M16 4h2.500A1.500 1.500 0 0120 5.500V8M20 16v2.500a1.500 1.500 0 01-1.500 1.500H16M8 20H5.500A1.500 1.500 0 014 18.500V16M8 9h8M8 12h8M8 15h5')}<span>Scanner un ticket</span></button><button data-a="wero">${ico('M4 12l16-7-5 15-3.500-6zM11.500 14L20 5')}<span>Préparer un Wero</span></button></div>
+    <section><div class="top"><h2>Achats à la CB</h2><button data-a="buy" class="add"><b aria-hidden="true">+</b><span>Ajouter</span></button></div>
     ${[...days].map(([d, es]) => `<article class="card"><div class="cat"><span class="day"><b>${+d.slice(8)}</b>${esc(dayName(d, { month: 'short' }))}</span><h3>${esc(cap(dayName(d, { weekday: 'long' })))}<small>${es.length} achat${es.length > 1 ? 's' : ''}</small></h3><span class="num">${eur(C.r2(es.reduce((s, e) => s + e.a, 0)))}</span></div>${es.map((e, i) => `<div class="row ${i === es.length - 1 ? 'last' : ''}"><button class="tick ${e.ok ? 'done' : ''}" id="k-${esc(e.id)}" data-a="seen" data-id="${esc(e.id)}" aria-pressed="${!!e.ok}" aria-label="Pointer sur le relevé : ${esc(e.n || e.c)}, ${eur(e.a)}">${CHECK}</button><div class="buy">${icon(e.c)}<div>${esc(e.n || e.c)}${e.n ? `<small>${esc(e.c)}</small>` : ''}</div></div><span class="num">${eur(e.a)}</span><button class="more" data-a="buy" data-id="${esc(e.id)}" aria-label="Modifier ${esc(e.n || e.c)}">•••</button></div>`).join('')}</article>`).join('') || '<div class="empty"><h3>Aucun achat noté ce mois-ci.</h3><p class="note">Ajoute tes courses, restos ou pleins au fil de l’eau. Coche-les quand tu les retrouves sur ton relevé.</p></div>'}</section></div>
     <div>${v.cats.length ? `<section class="panel"><h2>Où part l’argent</h2>${pie('pConso', v.cats, v.spent)}</section>` : ''}<p class="note foot">Ces achats ne changent pas ton solde principal : le virement vers ce compte y est déjà compté.</p></div></div>`;
 }
@@ -428,9 +433,85 @@ function gamePage() {
     <button data-a="goal" class="start ${g.goal ? '' : 'pink'}">${g.goal ? '<span>Changer d’objectif</span><span aria-hidden="true">→</span>' : 'Choisir ma destination'}</button></div>
   <div class="pad cols"><div><section><div class="top"><h2>Défis du mois</h2><span class="note">${esc(cap(mName(cur)))} · ${n} sur ${ms.length}</span></div>
     <div class="mis">${ms.map(x => { const [t, d, c] = T[x.id](x); return `<article class="card ${x.state}">${icon(c)}<div><h3>${esc(t)}</h3><p class="note">${esc(d)}</p><div class="pbar" style="--k:${x.state === 'lost' ? 'var(--c0)' : color(c)}"><i style="width:${x.p * 100}%"></i></div></div><span role="img" aria-label="${{ done: 'Étoile gagnée', open: 'En cours', lost: 'Manqué' }[x.state]}">${star(x.state === 'done')}</span></article>`; }).join('')}</div>${future ? '<p class="note foot">Ce mois n’a pas encore commencé : les étoiles comptent à partir du 1er.</p>' : ''}</section></div>
-    <div><section class="panel rank"><h2>${esc(g.rank)}</h2><p class="note">${g.stars} étoile${g.stars > 1 ? 's' : ''} au total${g.streak > 1 ? `, ${g.streak} mois de suite sous le budget` : ''}</p>${g.next ? `<div class="pbar" style="--k:var(--c4)"><i style="width:${(g.stars - g.from) / (g.next[0] - g.from) * 100}%"></i></div><p class="note">Encore ${g.next[0] - g.stars} pour devenir ${esc(g.next[1])}</p>` : ''}</section>
+    <div><div class="tools">${wheelFold()}${etsiFold()}${stationFold(g)}${bilanFold()}</div><section class="panel rank"><h2>${esc(g.rank)}</h2><p class="note">${g.stars} étoile${g.stars > 1 ? 's' : ''} au total${g.streak > 1 ? `, ${g.streak} mois de suite sous le budget` : ''}</p>${g.next ? `<div class="pbar" style="--k:var(--c4)"><i style="width:${(g.stars - g.from) / (g.next[0] - g.from) * 100}%"></i></div><p class="note">Encore ${g.next[0] - g.stars} pour devenir ${esc(g.next[1])}</p>` : ''}</section>
     <section class="panel"><div class="top"><h2>Badges</h2><span class="note">${won} sur ${BADGES.length}</span></div><div class="bad">${BADGES.map(([k, t, d, i]) => `<div class="${g.badges[k] ? 'won' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${i}"/></svg><b>${t}</b><small>${g.badges[k] ? 'Obtenu' : d}</small></div>`).join('')}</div></section></div></div>`;
 }
+
+const HUES = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c6)', 'var(--c5)'];
+/** Libellé d'un défi de la roue */
+const quest = w => { const [k, c] = w.k.split(':'); return { zero: [`Zéro ${c?.toLowerCase()}`, `Aucun achat « ${c} » jusqu’à dimanche`, c], calm: ['3 jours sans CB', '3 jours sans aucun achat noté cette semaine', 'Loisirs'], cap: [`Moins de ${eur0(w.v ?? 0)} à la CB`, `Rester sous ${eur0(w.v ?? 0)} d’achats cette semaine`, 'Vie courante'],
+  home: ['Cuisine maison', '5 dîners faits maison cette semaine', 'Courses'], list: ['Liste de courses', 'Faire toutes tes courses avec une liste, sans extra', 'Courses'], save: ['10 € de côté', 'Verser 10 € de plus dans la tirelire', 'Épargne'] }[k]; };
+let turning = false;
+const wheelFrom = () => C.monday(`${C.START}-01`);
+function wheelFold() {
+  const mon = C.monday(), w = C.spin(S, mon), all = Object.keys(S.config.wheel ?? {}), won = all.filter(m => C.spin(S, m)?.state === 'done').length;
+  const head = (small, body, side = '') => `<article class="card fold tool"><details data-k="m:roue"><summary>${icon('Loisirs')}<h3>Roue des défis<small>${small}</small></h3>${side}${CHEV}</summary>${body}</details></article>`;
+  if (mon < wheelFrom()) return head(`Premier tour le ${dayName(wheelFrom(), { day: 'numeric', month: 'long' })}`, '<p class="note">Chaque semaine, la roue te donne un défi. Si tu le tiens, tu gagnes une étoile.</p>');
+  if (w && !turning) { const [t, d, c] = quest(w), say = { open: w.manual ? 'En cours, à valider toi-même' : w.kind === 'cap' ? `${eur(w.spent)} dépensés pour l’instant` : w.kind === 'calm' ? `${w.days} jour${w.days > 1 ? 's' : ''} sur 3` : 'Bien parti, tiens jusqu’à dimanche', done: 'Gagné, 1 étoile de plus', lost: 'Manqué cette semaine' }[w.state];
+    return head(`${esc(t)} : ${say.toLowerCase()}`, `<div class="quest">${icon(c)}<div><h3>${esc(t)}</h3><p class="note">${esc(d)}</p></div></div><div class="pbar" style="--k:${w.state === 'lost' ? 'var(--c0)' : color(c)}"><i style="width:${w.p * 100}%"></i></div>${w.manual && w.state === 'open' ? '<div class="btns"><button class="pink" data-a="wheelOk">J’ai réussi</button></div>' : ''}<p class="note">${won} défi${won > 1 ? 's' : ''} gagné${won > 1 ? 's' : ''} sur ${all.length}. Prochain tour lundi.</p>`, `<span role="img" aria-label="${say}">${star(w.state === 'done')}</span>`); }
+  const pool = C.wheelPool(S), pt = t => `${(100 + 92 * Math.sin(t)).toFixed(1)} ${(100 - 92 * Math.cos(t)).toFixed(1)}`;
+  return head('Ton tour est prêt', `<div class="wheel"><svg viewBox="0 0 200 200" id="wh" aria-hidden="true">${pool.map((x, i) => { const t = i * Math.PI / 3 - Math.PI / 6; return `<path d="M100 100L${pt(t)}A92 92 0 0 1 ${pt(t + Math.PI / 3)}z" fill="${HUES[i]}"/><g transform="rotate(${i * 60} 100 100) translate(84 22) scale(1.33)" class="wi"><path d="${look(quest(x)[2])[1]}"/></g>`; }).join('')}<circle cx="100" cy="100" r="17" class="hub"/></svg></div>
+    <ul class="wl">${pool.map((x, i) => `<li><i style="background:${HUES[i]}"></i>${esc(quest(x)[0])}</li>`).join('')}</ul><div class="btns"><button class="pink" data-a="spin">Lancer la roue</button></div>`);
+}
+function turn() {
+  if (turning) return; const mon = C.monday(), pool = C.wheelPool(S), ok = C.winnable(S, pool); if (S.config.wheel?.[mon] || !ok.length) return;
+  const i = ok[crypto.getRandomValues(new Uint32Array(1))[0] % ok.length], still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  turning = true; const b = $('[data-a=spin]'); if (b) b.disabled = true; $('#wh').style.transform = `rotate(${1440 - i * 60}deg)`; navigator.vibrate?.(20);
+  setTimeout(() => { turning = false; S.config = { ...S.config, wheel: { ...S.config.wheel, [mon]: pool[i] } }; guard(setDoc(doc(db, 'config', 'main'), { wheel: { [mon]: { ...pool[i], at: Date.now() } } }, { merge: true })); render(); toast(`Défi de la semaine : ${quest(pool[i])[0]}.`); }, still ? 0 : 3000);
+}
+
+/* Et si… */
+const cuts = {};
+function etsiFold() {
+  const L = C.levers(S), gain = C.r2(L.reduce((s, l) => s + l.amount * (cuts[l.key] ?? 0), 0)), a0 = C.arrival(S), a1 = C.arrival(S, gain), goal = S.config.goal, max = C.r2(L.reduce((s, l) => s + l.amount, 0));
+  const res = !gain ? `Jusqu’à ${eur0(max)} par mois à ta portée` : !goal ? `${eur0(gain)} de plus par mois` : a1 && a0 ? `${a0.n - a1.n ? `${a0.n - a1.n} mois plus tôt` : 'Même mois d’arrivée'}` : `${eur0(gain)} de plus par mois`;
+  return `<article class="card fold tool"><details data-k="m:etsi"><summary>${icon('Prévoyance')}<h3>Et si…<small>${L.length ? res : 'Rien à réduire pour l’instant'}</small></h3>${CHEV}</summary>
+    ${L.length ? `<div class="bill"><span>${goal ? (a1 ? `${esc(goal.name)}, atteint en` : 'Objectif') : 'Mis de côté sur un an'}</span><strong>${goal ? (a1 ? esc(mName(a1.month)) : eur(goal.amount)) : eur(gain * 12)}</strong><span>${gain ? `+ ${eur0(gain)} par mois${a0 && a1 && a0.n > a1.n ? `, au lieu de ${esc(mName(a0.month))}` : ''}` : 'Choisis ce que tu pourrais réduire'}</span></div>
+    ${L.map(l => `<div class="lev"><div>${icon(l.cat)}<span>${esc(l.name)}<small>${l.fixed ? '' : 'environ '}${eur0(l.amount)} par mois</small></span></div><div class="pick4" role="group" aria-label="Réduire ${esc(l.name)}">${(l.fixed ? [0, 1] : [0, .25, .5, 1]).map(v => `<button id="cut-${esc(l.key)}-${v}" data-a="cut" data-id="${esc(l.key)}" data-n="${v}" aria-pressed="${(cuts[l.key] ?? 0) === v}">${l.fixed ? (v ? 'Arrêter' : 'Garder') : v === 1 ? 'Zéro' : v ? `−${v * 100} %` : 'Garder'}</button>`).join('')}</div></div>`).join('')}<p class="note">Une simulation : rien n’est modifié dans tes comptes.</p>` : '<p class="note">Note tes achats CB : l’appli te montrera ce que chaque réduction change.</p>'}</details></article>`;
+}
+
+/* Station spatiale */
+function stationSvg(n) {
+  const g = (i, h) => `<g class="mod ${n > i ? 'on' : ''}">${h}</g>`;
+  return `<svg viewBox="0 0 320 224" role="img" aria-label="Station spatiale, ${n} modules sur ${C.MODULES.length}">${g(6, '<ellipse cx="160" cy="105" rx="86" ry="86" stroke="#8f7ae0" stroke-width="9" fill="none"/><ellipse cx="160" cy="105" rx="86" ry="86" stroke="#ffd9ea" stroke-width="2" stroke-dasharray="3 14" fill="none"/>')}
+  ${g(0, '<path d="M20 88h80v34H20zM220 88h80v34h-80z" fill="#3a6fd0"/><path d="M40 88v34M60 88v34M80 88v34M240 88v34M260 88v34M280 88v34M20 105h80M220 105h80" stroke="#a9c9ff"/><path d="M100 105h30M190 105h30" stroke="#d9cdf0" stroke-width="5"/>')}${g(1, '<path d="M160 74V38" stroke="#d9cdf0" stroke-width="4"/><path d="M142 26a20 20 0 0036 0z" fill="#fff"/><circle cx="160" cy="20" r="4" fill="#ffc44d"/>')}${g(2, '<path d="M126 82a24 24 0 01-32-28 24 24 0 0132 28z" fill="#4fd8b4"/><path d="M112 74c0-8-2-12-7-15" stroke="#0f6b58" stroke-width="2"/>')}
+  ${g(3, '<rect x="146" y="134" width="28" height="40" rx="6" fill="#b79cf5"/><circle cx="160" cy="154" r="7" fill="#170a35"/>')}${g(4, '<path d="M160 176l-10 10h20zM150 188h20l-3 16h-14z" fill="#f58abb"/>')}${g(5, '<path d="M192 82a24 24 0 0032-28 24 24 0 00-32 28z" fill="#ffc44d"/><path d="M206 66l12-14" stroke="#170a35" stroke-width="4"/>')}
+  <rect x="128" y="74" width="64" height="62" rx="18" fill="#f6effc"/><path d="M174 74a18 18 0 0118 18v26a18 18 0 01-18 18z" fill="#cdb9e8"/><circle cx="156" cy="105" r="14" fill="#170a35"/><path d="M148 99a10 10 0 0110-5" stroke="#b79cf5" stroke-width="3"/>${g(7, '<path d="M182 130l58 72 20-14z" fill="#ffe9b0" opacity=".45"/><circle cx="182" cy="128" r="9" fill="#ffc44d"/>')}</svg>`;
+}
+function stationFold(g) {
+  const t = C.station(g.saved);
+  return `<article class="card fold tool"><details data-k="m:station"><summary>${icon('Épargne')}<h3>Ta station spatiale<small>${t.next ? `${esc(t.next[1])} dans ${eur(C.r2(t.next[0] - g.saved))}` : 'Station complète'}</small></h3><span class="pc num">${t.n}/${C.MODULES.length}</span>${CHEV}<span class="pbar" style="--k:var(--c8)"><i style="width:${t.p * 100}%"></i></span></summary>
+    <div class="dock">${stationSvg(t.n)}</div><ul class="wl">${C.MODULES.map(([a, n], i) => `<li class="${i < t.n ? '' : 'off'}">${star(i < t.n)}<span>${n}<small>${eur0(a)}</small></span></li>`).join('')}</ul><p class="note">Elle se construit avec l’épargne que tu pointes : ${eur(g.saved)} versés depuis le début. Un retrait ne la démonte pas.</p></details></article>`;
+}
+
+/* Bilan de la semaine */
+const recapNew = () => { const r = C.recap(S), d = new Date().getDay(); return r?.any && (d === 0 || d === 1) && K.store.get('recap') !== r.mon; };
+const span = r => `du ${dayName(r.mon, r.mon.slice(0, 7) === r.end.slice(0, 7) ? { day: 'numeric' } : { day: 'numeric', month: 'long' })} au ${dayName(r.end, { day: 'numeric', month: 'long' })}`;
+function bilanFold() {
+  const r = C.recap(S);
+  return `<article class="card fold tool"><details data-k="m:bilan"><summary>${icon('Cadeaux')}<h3>Bilan et rappels<small>${r?.any ? `Semaine ${span(r)}` : 'Ton premier bilan arrive dimanche'}</small></h3>${CHEV}</summary><p class="note">Chaque dimanche, le résumé de ta semaine. Et tes paiements dans l’agenda du téléphone, pour être prévenu la veille.</p><div class="btns">${r?.any ? '<button class="pink" data-a="recap">Voir mon bilan</button>' : ''}<button data-a="remind">Mettre mes rappels dans l’agenda</button></div></details></article>`;
+}
+function recapDlg() {
+  const r = C.recap(S); if (!r?.any) return; K.store.set('recap', r.mon); const s = n => n > 1 ? 's' : '';
+  const cmp = r.calmPrev == null ? '' : r.calm > r.calmPrev ? `${r.calm - r.calmPrev} de plus que la semaine d’avant` : r.calm < r.calmPrev ? `${r.calmPrev - r.calm} de moins que la semaine d’avant` : 'Autant que la semaine d’avant', diff = r.budget == null ? null : C.r2(r.budget - r.spent), nx = r.next[0];
+  const P = [['Ta semaine', `${r.calm} jour${s(r.calm)} sans achat`, cmp], r.buys ? ['À la CB', eur(r.spent), diff == null ? `${r.buys} achat${s(r.buys)}` : diff >= 0 ? `${eur(diff)} sous ton rythme` : `${eur(-diff)} au-dessus de ton rythme`] : null, r.buys ? ['Non essentiel', eur(r.non), r.non ? `${pct(r.non, r.spent)} de tes achats` : 'Rien que de l’essentiel, bravo'] : null,
+    r.top ? ['Plus gros achat', eur(r.top.a), `${r.top.name}, ${r.top.ess ? 'essentiel' : 'non essentiel'}`] : null, r.ticked ? ['Pointés', `${r.ticked} paiement${s(r.ticked)}`, r.saved ? `dont ${eur(r.saved)} mis de côté` : ''] : null, ['À venir', nx ? eur(nx.amount) : 'Rien de prévu', nx ? `${nx.item.group || nx.item.name}, ${dayName(nx.date, { weekday: 'long', day: 'numeric' })}` : 'dans les 7 prochains jours']].filter(Boolean);
+  openDlg(`<h2>Semaine ${span(r)}</h2><div class="slides" tabindex="0" aria-label="Bilan de la semaine">${P.map(([a, b, c]) => `<div class="bill"><span>${esc(a)}</span><strong class="num">${esc(b)}</strong><span>${esc(c)}</span></div>`).join('')}</div><div class="pts" aria-hidden="true">${P.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div><div class="act"><button type="button" id="rP">Précédent</button><button type="button" class="pink" id="rN">Suivant</button></div>`, () => {});
+  const box = form.querySelector('.slides'), at = () => Math.round(box.scrollLeft / box.clientWidth), go = n => box.scrollTo({ left: n * box.clientWidth, behavior: 'smooth' });
+  const upd = () => { const i = at(); form.querySelectorAll('.pts i').forEach((x, k) => x.classList.toggle('on', k === i)); $('#rP').disabled = !i; $('#rN').textContent = i === P.length - 1 ? 'Terminer' : 'Suivant'; };
+  box.onscroll = upd; upd(); $('#rP').onclick = () => go(at() - 1); $('#rN').onclick = () => at() === P.length - 1 ? dlg.close() : go(at() + 1);
+  box.onkeydown = e => { const n = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (n) { e.preventDefault(); go(at() + n); } };
+  dlg.addEventListener('close', render, { once: true });
+}
+function remindDlg() {
+  const { list, undated } = C.reminders(S);
+  if (!list.length) return openDlg(`<h2>Rappels de paiement</h2><p>L’appli ne connaît pas encore le jour de tes paiements. Elle l’apprend quand tu pointes, ou tu peux le saisir avec « ••• » puis « Jour du mois ».</p><div class="act"><button class="pink">Compris</button></div>`, () => {});
+  const ev = () => list.map(e => ({ ...e, title: `${e.name}${$('#rM').checked ? `, ${eur(e.amount).replace(/\s/g, ' ')}` : ''}` }));
+  openDlg(`<h2>Rappels de paiement</h2><p>${list.length > 1 ? `${list.length} paiements ont` : 'Un paiement a'} une date connue. Ton téléphone te préviendra la veille à 18 h.</p><label class="opt"><input type="checkbox" id="rM" checked>Afficher les montants</label>
+  <div class="rem">${list.map((e, i) => `<div><span class="day"><b>${+e.date.slice(8)}</b>${esc(dayName(e.date, { month: 'short' }))}</span><span>${esc(e.name)}<small>${eur(e.amount)}${e.count === 1 ? '' : e.count ? `, encore ${e.count} mois` : ', chaque mois'}</small></span><a data-i="${i}" target="_blank" rel="noopener" aria-label="Ajouter ${esc(e.name)} à Google Agenda">Google</a></div>`).join('')}</div>
+  ${undated.length ? `<p class="note">Sans date pour l’instant : ${esc(undated.join(', '))}. Pointe-les, ou saisis leur jour avec « ••• ».</p>` : ''}<p class="note">Sur iPhone, le bouton ajoute tout d’un coup. Sur Android, si l’agenda n’ouvre pas le fichier, utilise les liens « Google », un par paiement ; l’heure du rappel est alors celle réglée dans Google Agenda.</p>${foot('Tout ajouter')}`, () => { download('rappels-mooty-money.ics', G.ics(ev()), 'text/calendar'); }, () => { ev().forEach((e, i) => { const a = form.querySelector(`[data-i="${i}"]`); if (a) a.href = G.google(e); }); });
+}
+
 function goalDlg() {
   const g = S.config.goal, out = C.view(S, cur), fix = out.out - out.savings, up = n => Math.ceil(n / 100) * 100;
   openDlg(`<h2>Ta destination</h2><p>Un projet, un voyage ou une réserve de sécurité.</p><label>Nom<input id="fN" maxlength="30" autocomplete="off" value="${esc(g?.name ?? '')}" placeholder="Voyage, travaux…"></label>${money('fA', 'Montant à atteindre (livret et tirelire)', g?.amount ?? null)}
@@ -608,12 +689,12 @@ function editDlg(id) {
 }
 
 let lastCat = 'Courses';
-function buyDlg(id) {
-  const m = cur, e = id ? S.conso[m]?.e?.[id] : null, t = C.isoDay(), known = C.places(S); let c = e?.c ?? lastCat, picked = !!e;
-  const cats = [...new Set([...CONSO, ...(e ? [e.c] : [])])];
-  openDlg(`<h2>${e ? 'Modifier l’achat' : 'Nouvel achat'}</h2>${money('fA', 'Montant', e?.a ?? null)}
+function buyDlg(id, pre = null) {
+  const m = cur, e = id ? S.conso[m]?.e?.[id] : null, t = C.isoDay(), known = C.places(S); let c = e?.c ?? pre?.c ?? lastCat, picked = !!e || !!pre?.c;
+  const cats = [...new Set([...CONSO, ...(e ? [e.c] : []), ...(pre?.c ? [pre.c] : [])])];
+  openDlg(`<h2>${e ? 'Modifier l’achat' : pre?.title ?? 'Nouvel achat'}</h2>${pre?.note ? `<p class="note">${esc(pre.note)}</p>` : ''}${money('fA', 'Montant', e?.a ?? pre?.a ?? null)}
   <fieldset><legend>Catégorie</legend><div class="chips pick">${cats.map(k => `<button type="button" data-cat="${esc(k)}">${icon(k)}${esc(k)}</button>`).join('')}</div></fieldset>
-  <div class="two"><label>Où ? (facultatif)<input id="fN" list="lp" maxlength="60" autocomplete="off" value="${esc(e?.n ?? '')}"></label><label>Date<input type="date" id="fDt" min="${C.firstMonth(S, m)}-01" value="${e?.d ?? (t.startsWith(m) ? t : m < t ? `${m}-${C.daysIn(m)}` : `${m}-01`)}"></label></div>
+  <div class="two"><label>Où ? (facultatif)<input id="fN" list="lp" maxlength="60" autocomplete="off" value="${esc(e?.n ?? pre?.n ?? '')}"></label><label>Date<input type="date" id="fDt" min="${C.firstMonth(S, m)}-01" value="${e?.d ?? pre?.d ?? (t.startsWith(m) ? t : m < t ? `${m}-${C.daysIn(m)}` : `${m}-01`)}"></label></div>
   <datalist id="lp">${[...known.values()].map(x => `<option value="${esc(x.name)}">`).join('')}</datalist>${essBox(e ? C.isEssential(e.n || e.c, e.c, e.s) : true)}${e ? '<div class="act"><button type="button" id="xDel">Supprimer</button></div>' : ''}${foot(e ? 'Enregistrer' : 'Ajouter')}`, () => {
     const a = amt('fA'), d = val('fDt'), n = d.slice(0, 7);
     if (!(a > 0)) return 'Indique un montant supérieur à zéro.';
@@ -629,6 +710,48 @@ function buyDlg(id) {
   $('#fN').addEventListener('input', () => { const k = known.get(val('fN').toLowerCase()); if (k && !picked) { c = k.cat; mark(); } });
   if (e) $('#xDel').onclick = () => { const was = { ...e }; saveConso(m, { [id]: deleteField() }); dlg.close(); toast('Achat supprimé.', () => saveConso(m, { [id]: was })); };
 }
+
+/* ---------- Scan de ticket : lu sur l'appareil ---------- */
+const picker = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', id: 'cam', hidden: true, ariaLabel: 'Photo du ticket' }); document.body.append(picker);
+picker.onchange = () => { const f = picker.files[0]; picker.value = ''; if (f) scan(f); };
+async function scan(file) {
+  const url = URL.createObjectURL(file); let on = true;
+  openDlg(`<h2>Lecture du ticket</h2><div class="shot"><img src="${url}" alt="Ticket photographié"><i></i></div><div class="pbar" style="--k:var(--c2)"><i id="rd" style="width:4%"></i></div><p class="note" role="status">La photo reste sur ton téléphone, rien n’est envoyé.</p><div class="act"><button type="button" data-a="close">Annuler</button></div>`, null);
+  dlg.addEventListener('close', () => { on = false; URL.revokeObjectURL(url); }, { once: true });
+  let r = null;
+  try { const { read } = await import('./ticket.js'); r = await read(file, p => { const b = $('#rd'); if (b && on) b.style.width = `${Math.round(p * 100)}%`; }, C.isoDay(), C.places(S)); } catch (e) { console.warn(e); }
+  if (!on || !open) return;
+  dlg.close();
+  const first = `${C.firstMonth(S, cur)}-01`, miss = r && [!r.amount && 'le montant', !r.name && 'le lieu', !r.date && 'la date'].filter(Boolean);
+  const note = !r ? 'Lecture impossible. Saisis l’achat à la main, ou reprends une photo nette.' : miss.length === 3 ? 'Je n’ai rien pu lire. Reprends la photo de près, bien à plat, ou saisis l’achat.' : `${miss.length ? `Je n’ai pas pu lire ${miss.join(' ni ')}. ` : ''}Vérifie avant d’ajouter.${r.date && r.date < first ? ' La date du ticket est antérieure au premier mois de l’appli.' : ''}`;
+  buyDlg(null, { title: 'Ticket lu', note, a: r?.amount ?? null, n: r?.name ?? '', c: r?.cat ?? null, d: r?.date >= first ? r.date : null });
+}
+
+/* ---------- Wero : l'appli prépare, la banque envoie ---------- */
+function weroDlg() {
+  const who = [...new Set(Object.values(S.conso).flatMap(x => Object.values(x.e ?? {})).sort((a, b) => b.at - a.at).map(e => /^Wero à (.+?)(?:, |$)/.exec(e.n ?? '')?.[1]).filter(Boolean))].slice(0, 4);
+  openDlg(`<h2>Préparer un Wero</h2><label>À qui ?<input id="wP" maxlength="24" autocomplete="off"></label>${who.length ? `<div class="chips">${who.map(w => `<button type="button" data-g="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}
+  ${money('fA', 'Montant', null)}<div class="two"><label>Pour quoi ?<input id="wM" maxlength="24" autocomplete="off" placeholder="Facultatif"></label><label>Catégorie<select id="wC">${CONSO.map(c => `<option ${c === 'Restos' ? 'selected' : ''}>${c}</option>`).join('')}</select></label></div>
+  <fieldset><legend>Il partira de</legend><label class="opt"><input type="radio" name="wF" value="cb" checked>Mon compte conso</label><label class="opt"><input type="radio" name="wF" value="main">Mon compte principal</label></fieldset>${foot('Continuer')}`, () => {
+    const p = val('wP'), a = amt('fA'), x = { p, a, why: val('wM'), c: val('wC'), from: form.elements.wF.value };
+    if (!p) return 'Indique à qui tu l’envoies.'; if (!(a > 0)) return 'Indique un montant supérieur à zéro.';
+    setTimeout(() => weroSend(x));
+  });
+  form.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { $('#wP').value = b.dataset.g; });
+}
+function weroSend({ p, a, why, c, from }) {
+  openDlg(`<h2>À toi de l’envoyer</h2><div class="bill"><span>Wero à ${esc(p)}</span><strong class="num">${eur(a)}</strong>${why ? `<span>${esc(why)}</span>` : ''}</div>
+  <ol><li>Copie le montant.</li><li>Ouvre l’appli de ta banque, rubrique Wero, et valide l’envoi.</li><li>Reviens ici et confirme : la dépense se note toute seule.</li></ol>
+  <div class="btns"><button type="button" id="wA">Copier le montant</button>${why ? '<button type="button" id="wT">Copier le motif</button>' : ''}</div><div class="act"><button type="button" data-a="close">Pas envoyé</button><button class="pink">C’est envoyé</button></div>`, () => {
+    const first = C.firstMonth(S, cur), now = C.nowMonth(), m = now < first ? first : now, d = now < first ? `${first}-01` : C.isoDay(), n = `Wero à ${p}${why ? `, ${why}` : ''}`, id = newId();
+    if (from === 'cb') saveConso(m, { [id]: { d, a, c, n, at: Date.now(), ok: false, s: null } });
+    else { saveItem(id, { name: n, cat: 'Achats', group: null, day: null, ess: null, kind: 'line', dir: 'out', from: m, to: null, count: 1, amounts: [{ from: m, amount: a }], order: Date.now() }); saveMonth(m, { done: { [id]: stamp() } }); }
+    toast(`${n} : ${eur(a)} noté.`, () => { if (from === 'cb') saveConso(m, { [id]: deleteField() }); else { guard(deleteDoc(doc(db, 'items', id))); saveMonth(m, { done: { [id]: deleteField() } }); } });
+  });
+  const cp = (id, t) => { const b = $(id); if (b) b.onclick = async () => { try { await navigator.clipboard.writeText(t); b.textContent = 'Copié'; } catch { b.textContent = t; } }; };
+  cp('#wA', field(a)); cp('#wT', why);
+}
+
 function linkDlg() {
   const l = C.monthLines(S, cur).filter(x => x.item.dir === 'out' && x.item.kind === 'line' && !x.item.count);
   if (!l.length) return toast('Ajoute d’abord une dépense mensuelle pour ce compte, dans l’onglet Mois.');
@@ -648,7 +771,9 @@ const A = {
   bio: () => { if (K.bioOn(S.config.lock)) { K.bioOff(); render(); toast('Désactivé sur cet appareil.'); } else confirmPin(async () => { try { await K.bioAdd(S.config.lock); unlock(); toast('Activé sur cet appareil.'); } catch { unlock(); toast('L’activation n’a pas abouti.'); } }); },
   logout, install,
   slice: (d, b) => { const p = b.closest('.pie'); sel[p.id] = sel[p.id] === d.key ? '' : d.key; center(p, sel[p.id]); },
-  goal: goalDlg, buy: d => buyDlg(d.id), link: linkDlg,
+  goal: goalDlg, buy: d => buyDlg(d.id), scan: () => picker.click(), wero: weroDlg, spin: turn, recap: recapDlg, remind: remindDlg,
+  wheelOk: () => { const m = C.monday(); guard(setDoc(doc(db, 'config', 'main'), { wheel: { [m]: { ok: true } } }, { merge: true })); burst(); toast('Défi réussi, une étoile de plus.', () => guard(setDoc(doc(db, 'config', 'main'), { wheel: { [m]: { ok: deleteField() } } }, { merge: true }))); },
+  cut: d => { cuts[d.id] = +d.n; render(); }, link: linkDlg,
   seen: d => { const e = S.conso[cur].e[d.id]; saveConso(cur, { [d.id]: { ok: !e.ok } }); },
   later: () => { later.set(); render(); },
   close: () => dlg.close(),

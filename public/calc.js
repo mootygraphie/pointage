@@ -177,14 +177,10 @@ export function game(S, today = isoDay()) {
     calmRun = Math.max(calmRun, calmDays(S, m, today).best);
   }
   for (const mo of monthsOf(S)) for (const i of S.items) if (i.kind === 'savings' && mo.done?.[i.id]) saved += mo.done[i.id].livret + mo.done[i.id].tirelire;
+  stars += Object.keys(S.config.wheel ?? {}).filter(w => spin(S, w, today)?.state === 'done').length;
   const b = savingsBalances(S), total = r2(b.livret + b.tirelire), goal = S.config.goal ?? null, pct = goal?.amount > 0 ? Math.max(0, Math.min(1, total / goal.amount)) : 0;
   const k = RANKS.findLastIndex(r => stars >= r[0]);
-  // Rythme : versement mensuel actuellement prévu
-  const ref = now < first ? first : now, plan = r2(S.items.filter(i => i.kind === 'savings' && !i.count && active(i, ref)).reduce((s, i) => s + amountAt(i, ref, null), 0));
-  const wait = goal && total < goal.amount && plan > 0 ? Math.ceil((goal.amount - total) / plan) : null;
-  // Versement du mois déjà fait : le prochain est le mois suivant
-  const paid = monthLines(S, ref).some(l => l.item.kind === 'savings' && l.done);
-  return { stars, streak, rank: RANKS[k][1], next: RANKS[k + 1] ?? null, from: RANKS[k][0], total, goal, pct, eta: wait && wait <= 600 ? add(ref, wait - (paid ? 0 : 1)) : null,
+  return { stars, streak, rank: RANKS[k][1], next: RANKS[k + 1] ?? null, from: RANKS[k][0], total, saved: r2(saved), goal, pct, eta: arrival(S, 0, today)?.month ?? null,
     badges: { liftoff: saved > 0, calm: calmRun >= 7, thrifty, streak: bestStreak >= 3, perfect, half: pct >= .5, thousand: saved >= 1000, arrived: pct >= 1 } };
 }
 
@@ -283,3 +279,86 @@ export function progress(lines) {
   const n = lines.length, k = lines.filter(l => l.done).length, tot = r2(lines.reduce((s, l) => s + l.amount, 0)), ok = r2(lines.filter(l => l.done).reduce((s, l) => s + l.amount, 0));
   return { n, k, tot, ok, left: r2(tot - ok), pct: n && k === n ? 100 : Math.min(99, Math.floor(tot > 0 ? ok / tot * 100 : n ? k / n * 100 : 0)) };
 }
+
+/** Mois d'arrivée à l'objectif si on verse extra de plus chaque mois. null sans objectif, sans versement ou au-delà de 50 ans. */
+export function arrival(S, extra = 0, today = isoDay()) {
+  const goal = S.config.goal, b = savingsBalances(S), total = b.livret + b.tirelire, now = today.slice(0, 7), first = firstMonth(S, now), ref = now < first ? first : now;
+  const plan = r2(S.items.filter(i => i.kind === 'savings' && !i.count && active(i, ref)).reduce((s, i) => s + amountAt(i, ref, null), 0) + extra);
+  if (!goal || total >= goal.amount || !(plan > 0)) return null;
+  const n = Math.ceil(r2(goal.amount - total) / plan); if (n > 600) return null;
+  // Versement du mois déjà fait : le prochain est le mois suivant
+  const paid = monthLines(S, ref).some(l => l.item.kind === 'savings' && l.done);
+  return { n, plan, month: add(ref, n - (paid ? 0 : 1)) };
+}
+
+/* ---------- Et si… : ce qu'on pourrait réduire ---------- */
+/** Dépenses non essentielles ramenées au mois : fixes en cours, et achats CB des 90 derniers jours par catégorie */
+export function levers(S, today = isoDay()) {
+  const now = today.slice(0, 7), first = firstMonth(S, now), ref = now < first ? first : now, cb = consoItem(S)?.id, out = [], cats = {};
+  for (const l of monthLines(S, ref)) if (!l.skip && l.item.kind === 'line' && l.item.dir !== 'in' && !l.item.count && l.item.id !== cb && !isEssential(l.item.name, l.item.cat, l.item.ess)) out.push({ key: l.item.id, name: l.item.name, cat: l.item.cat, amount: l.amount, fixed: true });
+  const f = firstBuy(S);
+  if (f && f <= today) {
+    const from = addDays(today, -89) > f ? addDays(today, -89) : f, span = Math.max(30, daysBetween(from, today) + 1);
+    for (const e of buysBetween(S, from, today)) if (!isEssential(e.n || e.c, e.c, e.s)) cats[e.c] = (cats[e.c] ?? 0) + e.a;
+    for (const [c, a] of Object.entries(cats)) out.push({ key: `cb:${c}`, name: c, cat: c, amount: Math.round(a / span * 30.44), fixed: false });
+  }
+  return out.filter(x => x.amount > 0).sort((a, b) => b.amount - a.amount);
+}
+
+/* ---------- Semaines : roue des défis et bilan ---------- */
+export const addDays = (d, n) => isoDay(new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8) + n));
+export const monday = (d = isoDay()) => addDays(d, -((toDate(d).getDay() + 6) % 7));
+const buysBetween = (S, a, b) => range(a.slice(0, 7), b.slice(0, 7)).flatMap(m => Object.values(S.conso?.[m]?.e ?? {})).filter(e => e.d >= a && e.d <= b);
+/** Jours finis de la semaine sans achat noté */
+const quiet = (S, mon, today) => { const f = firstBuy(S), days = new Set(buysBetween(S, mon, addDays(mon, 6)).map(e => e.d)); let n = 0; if (f) for (let i = 0; i < 7; i++) { const d = addDays(mon, i); if (d >= f && d < today && !days.has(d)) n++; } return n; };
+
+/** Les 6 cases de la semaine, adaptées aux dépenses des 60 derniers jours */
+export function wheelPool(S, today = isoDay()) {
+  const non = {}; for (const e of buysBetween(S, addDays(today, -60), today)) if (!isEssential(e.n || e.c, e.c, e.s)) non[e.c] = (non[e.c] ?? 0) + e.a;
+  const top = [...Object.keys(non).sort((a, b) => non[b] - non[a]), 'Restos', 'Shopping', 'Loisirs'].filter((c, i, l) => l.indexOf(c) === i).slice(0, 2);
+  const m = today.slice(0, 7), v = conso(S, m, today).budget, cap = v > 0 ? Math.max(5, Math.floor(v * 7 / daysIn(m) * .8 / 5) * 5) : null;
+  return [{ k: `zero:${top[0]}` }, { k: 'calm' }, { k: 'home' }, { k: `zero:${top[1]}` }, cap ? { k: 'cap', v: cap } : { k: 'list' }, { k: 'save' }];
+}
+/** État d'un défi tiré. Les défis « à la main » (home, list, save) se valident d'un bouton ; les autres se jugent sur les achats notés. */
+export function spin(S, mon, today = isoDay(), w = S.config.wheel?.[mon]) {
+  if (!w) return null;
+  const end = addDays(mon, 6), over = today > end, bs = buysBetween(S, mon, end), f = firstBuy(S), used = !!f && f <= end, [k, cat] = w.k.split(':');
+  const r = (state, p, x = {}) => ({ ...w, kind: k, cat, end, state, p: Math.max(0, Math.min(1, p)), ...x }), gone = Math.min(7, Math.max(0, daysBetween(mon, today))) / 7;
+  if (k === 'zero') return bs.some(e => e.c === cat) ? r('lost', gone) : r(over ? (used ? 'done' : 'lost') : 'open', gone);
+  if (k === 'cap') { const s = r2(bs.reduce((t, e) => t + e.a, 0)); return r(s > w.v ? 'lost' : over ? (used ? 'done' : 'lost') : 'open', s / w.v, { spent: s }); }
+  if (k === 'calm') { const n = quiet(S, mon, today), left = over ? 0 : 7 - Math.max(0, daysBetween(mon, today)); return r(n >= 3 ? 'done' : n + left < 3 ? 'lost' : 'open', n / 3, { days: n }); }
+  return r(w.ok ? 'done' : over ? 'lost' : 'open', w.ok ? 1 : 0, { manual: true });
+}
+/** Cases encore gagnables : on ne tire jamais un défi déjà perdu */
+export const winnable = (S, pool, today = isoDay()) => pool.map((w, i) => [w, i]).filter(([w]) => spin(S, monday(today), today, w).state === 'open').map(x => x[1]);
+
+/** Bilan d'une semaine : celle qui finit ce dimanche, sinon la précédente. null avant la première semaine. */
+export function recap(S, today = isoDay()) {
+  const m0 = monday(today), mon = toDate(today).getDay() === 0 ? m0 : addDays(m0, -7), end = addDays(mon, 6), start = `${startOf(S)}-01`; if (end < start) return null;
+  const from = mon < start ? start : mon, bs = buysBetween(S, from, end), prev = addDays(mon, -7), eve = addDays(end, 1);
+  const ticked = monthsOf(S).flatMap(mo => Object.entries(mo.done ?? {})).filter(([, d]) => { const x = isoDay(new Date(d.at)); return x >= from && x <= end; });
+  const days = {}; for (let i = 0; i < 7; i++) { const d = addDays(mon, i), m = d.slice(0, 7); if (d >= start) days[m] = (days[m] ?? 0) + 1; }
+  const budget = Object.entries(days).reduce((s, [m, n]) => { const b = conso(S, m, today).budget; return b == null || s == null ? null : s + b / daysIn(m) * n; }, 0);
+  const spent = r2(bs.reduce((s, e) => s + e.a, 0)), top = [...bs].sort((a, b) => b.a - a.a)[0] ?? null;
+  return { mon, end, any: bs.length + ticked.length > 0, calm: quiet(S, mon, eve), calmPrev: prev >= start ? quiet(S, prev, mon) : null, buys: bs.length, spent, budget: budget == null ? null : r2(budget),
+    non: r2(bs.filter(e => !isEssential(e.n || e.c, e.c, e.s)).reduce((s, e) => s + e.a, 0)), top: top && { name: top.n || top.c, a: top.a, ess: isEssential(top.n || top.c, top.c, top.s) },
+    ticked: new Set(ticked.map(x => x[0])).size, saved: r2(ticked.reduce((s, [, d]) => s + (d.livret ?? 0) + (d.tirelire ?? 0), 0)), next: upcoming(S, today, 7).soon };
+}
+
+/** Paiements à dater dans l'agenda : prochain passage, et mensualités restantes. undated : ceux dont le jour est inconnu. */
+export function reminders(S, today = isoDay()) {
+  const now = today.slice(0, 7), first = firstMonth(S, now), from = now < first ? first : now, g = new Map(), undated = new Set();
+  for (const i of S.items) {
+    if (i.dir === 'in' || (i.to && i.to < from)) continue;
+    const m = [from, add(from, 1), i.from].filter(x => x >= from && active(i, x)).sort().find(x => { const h = habit(S, i, x); return !h || (h.date >= today && !S.months[x]?.done?.[i.id] && !S.months[x]?.skip?.[i.id]); });
+    if (!m) continue;
+    const h = habit(S, i, m), name = i.group || i.name; if (!h) { undated.add(name); continue; }
+    const last = i.count ? add(i.from, i.count - 1) : i.to, count = last ? idx(last) - idx(m) + 1 : null, k = `${name}|${h.date}|${count}`;
+    const x = g.get(k) ?? g.set(k, { id: i.group ? `g-${i.group}` : i.id, name, date: h.date, amount: 0, count }).get(k); x.amount = r2(x.amount + amountAt(i, m, S.months[m]));
+  }
+  return { list: [...g.values()].sort((a, b) => a.date < b.date ? -1 : 1), undated: [...undated] };
+}
+
+/* ---------- Station spatiale : un module par palier d'épargne versée ---------- */
+export const MODULES = [[200, 'Panneaux solaires'], [500, 'Antenne'], [900, 'Serre'], [1400, 'Laboratoire'], [2000, 'Quai de fusée'], [2600, 'Observatoire'], [3600, 'Anneau de vie'], [5000, 'Phare stellaire']];
+export function station(saved) { const n = MODULES.filter(m => saved >= m[0]).length, next = MODULES[n] ?? null, from = n ? MODULES[n - 1][0] : 0; return { n, next, p: next ? (saved - from) / (next[0] - from) : 1 }; }

@@ -52,3 +52,22 @@ test('santé du mois et avancement', () => {
   assert.equal(C.health(S, '2026-12', '2026-11-05').state, 'good'); assert.equal(C.view(S, '2027-01').income, C.view(S, '2026-12').income - 500);
   S.months['2026-12'].opening = -e - 600; const h = C.health(S, '2026-12', '2026-11-05'); assert.deepEqual([h.state, h.end], ['bad', -100]);
   const l = (amount, done) => ({ amount, done }); assert.equal(C.progress([l(999, {}), l(1, null)]).pct, 99); assert.equal(C.progress([l(5, {}), l(1, {})]).pct, 100); assert.equal(C.progress([l(5, null)]).pct, 0); });
+test('roue, bilan, et si, agenda, station', async () => {
+  const S = state(); S.items.push(L('cb', 310, { name: 'Compte dépenses' }), L('tv', 30, { cat: 'Abonnements' })); S.config.goal = { name: 'x', amount: 3000 };
+  assert.equal(C.monday('2026-12-13'), '2026-12-07'); assert.equal(C.monday('2026-12-07'), '2026-12-07');
+  const buy = (id, d, a, c, x = {}) => { ((S.conso ??= {})[d.slice(0, 7)] ??= { e: {} }).e[id] = { d, a, c, at: 1, ...x }; };
+  buy('a', '2026-12-02', 40, 'Courses'); buy('b', '2026-12-08', 30, 'Shopping'); buy('c', '2026-12-09', 12, 'Courses');
+  const pool = C.wheelPool(S, '2026-12-09'); assert.equal(pool.length, 6); assert.equal(pool[0].k, 'zero:Shopping'); assert.deepEqual(pool[4], { k: 'cap', v: 55 }); assert.ok(!C.winnable(S, pool, '2026-12-09').includes(0));
+  const w = (k, today, x) => C.spin(S, '2026-12-07', today, { k, ...x }).state;
+  assert.deepEqual([w('zero:Restos', '2026-12-10'), w('zero:Restos', '2026-12-14'), w('zero:Shopping', '2026-12-08'), w('cap', '2026-12-14', { v: 55 }), w('cap', '2026-12-10', { v: 40 }), w('calm', '2026-12-10'), w('calm', '2026-12-12'), w('home', '2026-12-10'), w('home', '2026-12-14'), w('home', '2026-12-20', { ok: true })], ['open', 'done', 'lost', 'done', 'lost', 'open', 'done', 'open', 'lost', 'done']);
+  const g0 = C.game(S, '2026-12-14').stars; S.config.wheel = { '2026-12-07': { k: 'zero:Restos' } }; assert.equal(C.game(S, '2026-12-14').stars, g0 + 1);
+  const r = C.recap(S, '2026-12-13'); assert.deepEqual([r.mon, r.spent, r.budget, r.non, r.calm, r.calmPrev, r.top.name], ['2026-12-07', 42, 70, 30, 5, null, 'Shopping']); assert.equal(C.recap(S, '2026-12-15').mon, '2026-12-07'); assert.equal(C.recap(S, '2026-12-03'), null); });
+test('et si, agenda, station', async () => {
+  const S = state(); S.items.push(L('cb', 310, { name: 'Compte dépenses' }), L('tv', 30, { cat: 'Abonnements', day: 31 })); S.config.goal = { name: 'x', amount: 3000 };
+  S.conso = { '2026-12': { e: { a: { d: '2026-12-02', a: 60, c: 'Restos', at: 1 } } } };
+  assert.deepEqual(C.levers(S, '2026-12-20').map(x => [x.key, x.amount]).filter(x => /cb:|tv/.test(x[0])), [['cb:Restos', 61], ['tv', 30]]);
+  assert.deepEqual([C.arrival(S, 0, '2026-12-05').month, C.arrival(S, 200, '2026-12-05').month], ['2027-04', '2027-02']);
+  const R = C.reminders(S, '2026-12-05'); assert.ok(R.undated.includes('loyer')); const tv = R.list.find(x => x.name === 'tv'); assert.deepEqual([tv.date, tv.count], ['2026-12-31', null]);
+  const { ics, rule, google } = await import('../public/agenda.js'); assert.equal(rule(tv), 'FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1'); assert.equal(rule({ date: '2027-01-05', count: 3 }), 'FREQ=MONTHLY;BYMONTHDAY=5;COUNT=3'); assert.equal(rule({ date: '2027-01-05', count: 1 }), null);
+  const f = ics([{ ...tv, title: 'Télé, 30 €; ' + 'é'.repeat(60) }]); assert.ok(f.includes('DTEND;VALUE=DATE:20270101')); assert.ok(f.split('\r\n').every(l => Buffer.byteLength(l) <= 75)); assert.ok(f.includes('Télé\\, 30 €\\;')); assert.ok(google({ ...tv, title: 'a&b' }).includes('text=a%26b'));
+  assert.deepEqual([C.station(0).n, C.station(950).n, C.station(9999).next], [0, 3, null]); });
