@@ -278,7 +278,7 @@ const byDate = (x, y) => (x.when?.date ?? '9') < (y.when?.date ?? '9') ? -1 : (x
 const rows = ls => [...grouped(ls.filter(l => !l.done)).sort(byDate), ...grouped(ls.filter(l => l.done)).sort((x, y) => y.ls[0].done.at - x.ls[0].done.at)].map(g => row(g)).join('');
 
 function moodCard(v) {
-  const h = C.health(S, cur), t = { opening: 'Saisis ton solde avant le salaire pour savoir où tu en es.', end: `${h.lim?.od ? (h.state === 'bad' && -h.end > h.lim.od ? `Tu finiras le mois à ${eur(h.end)}, soit ${eur(C.r2(-h.end - h.lim.od))} au-delà de ton découvert autorisé` : `Tu finiras le mois à ${eur(h.end)}, dans ton découvert autorisé de ${eur0(h.lim.od)}`) : `Il manquera ${eur(-h.end)} en fin de mois`}${h.over ? ', dépassement CB compris' : ''}.`,
+  const h = C.health(S, cur), t = { opening: 'Saisis le solde de ton compte pour savoir où tu en es.', end: `${h.lim?.od ? (h.state === 'bad' && -h.end > h.lim.od ? `Tu finiras le mois à ${eur(h.end)}, soit ${eur(C.r2(-h.end - h.lim.od))} au-delà de ton découvert autorisé` : `Tu finiras le mois à ${eur(h.end)}, dans ton découvert autorisé de ${eur0(h.lim.od)}`) : `Il manquera ${eur(-h.end)} en fin de mois`}${h.over ? ', dépassement CB compris' : ''}.`,
     short: `Il manque ${eur(h.amount ?? 0)} sur le compte pour les ${span7()} prochains jours${h.lim?.od || S.config.set?.od ? ', découvert compris' : ''}.`, over: `Ton budget CB est dépassé de ${eur(h.amount ?? 0)}.`, pace: `Tu dépenses trop vite avec ta CB : ${eur(h.amount ?? 0)} au-dessus du rythme.`, thin: `La marge est mince : ${eur(h.end)} en fin de mois.`, low: `Il restera ${eur(h.end)} en fin de mois, sous ton seuil rouge de ${eur0(h.lim?.red ?? 0)}.` }[h.why] ?? `Tout est couvert, il te restera ${eur(h.end)}.`;
   return h.state === 'unknown' ? '' : `<div class="mood" data-s="${h.state}"><i></i><p><strong>${MOOD[h.state]}</strong>${t}</p>${h.state === 'bad' ? `<button data-a="income" data-n="${C.r2(h.lim.red - h.end)}">Ajouter une rentrée</button>` : ''}</div>`;
 }
@@ -286,7 +286,7 @@ function moodCard(v) {
 function monthPage() {
   const v = C.view(S, cur), sal = v.ins.find(l => l.item.kind === 'salary'), b = C.savingsBalances(S), cb = C.conso(S, cur);
   const parts = [{ v: Math.max(0, -v.opening), color: 'var(--h-over)' }, { v: v.passedSum, color: 'var(--h-pass)' }, { v: v.todoSum, color: 'var(--h-todo)' }, { v: Math.max(0, v.end), color: 'var(--h-left)' }];
-  const typed = v.openingKind === 'typed', openBtn = `<button id="bOpen" data-a="salary" class="start ${typed ? '' : 'pink'}">${v.openingKind === 'missing' ? '<span>Saisir mon découvert et mon salaire</span>' : `<span>${v.opening < 0 ? '<i style="background:var(--h-over)"></i>Découvert' : 'Solde'} avant le salaire${typed ? '' : ', estimé'}</span><strong>${eur(v.opening)}</strong>`}</button>`;
+  const typed = v.openingKind === 'typed', openBtn = `<button id="bOpen" data-a="salary" class="start ${typed ? '' : 'pink'}">${v.openingKind === 'missing' ? '<span>Saisir mon salaire et mon solde</span>' : `<span>${v.opening < 0 ? '<i style="background:var(--h-over)"></i>Découvert' : 'Solde'} avant le salaire${typed ? '' : ', estimé'}</span><strong>${eur(v.opening)}</strong>`}</button>`;
   // Restes du mois précédent, seulement quand le mois affiché a vraiment commencé
   const prev = C.add(cur, -1), first = C.firstMonth(S, cur);
   const late = prev >= first && (cur <= C.nowMonth() || sal?.done) ? C.view(S, prev).todo : [];
@@ -422,7 +422,7 @@ function gamePage() {
     budget: x => ['Rester sous le budget CB', x.state === 'lost' ? (x.left < 0 ? `Dépassé de ${eur(-x.left)}` : 'Aucun achat noté ce mois-là') : x.state === 'done' ? `${eur(x.left)} non dépensés` : `Encore ${eur(x.left)} disponibles. Étoile en fin de mois.`, 'Vie courante'],
     save: x => ['Mettre de côté', x.state === 'done' ? `${eur(x.put)} versés` : `${eur(x.put)} versés sur ${eur(x.plan)}`, 'Épargne'],
     calm: x => [`${C.CALM} jours sans achat`, `${x.days} jour${x.days > 1 ? 's' : ''} sans achat noté`, 'Loisirs'],
-    plus: x => ['Finir le mois en positif', !x.known ? 'Renseigne d’abord ton solde avant le salaire' : `Solde prévu : ${eur(x.end)}`, 'Crédits'],
+    plus: x => ['Finir le mois en positif', !x.known ? 'Renseigne d’abord ton salaire et ton solde' : `Solde prévu : ${eur(x.end)}`, 'Crédits'],
   };
   const won = Object.values(g.badges).filter(Boolean).length;
   const lv = C.level(g.total), to = g.goal ? g.pct : Math.min(1, Math.max(0, g.total) / C.LEVELS.at(-1)[0]), was = K.store.get('lvl'), gain = was != null && lv.k > was, euro = n => Number.isInteger(n) ? eur0(n) : eur(n); K.store.set('lvl', lv.k);
@@ -638,34 +638,41 @@ const amt = id => C.parseAmount(val(id));
 const foot = t => `<div class="act"><button type="button" data-a="close">Annuler</button><button class="pink">${t}</button></div>`;
 const money = (id, label, v) => `<label>${label}<input id="${id}" inputmode="decimal" autocomplete="off" value="${field(v)}"></label>`;
 
+/** On recopie le solde de la banque. La situation d'avant le salaire, découvert compris, s'en déduit. */
 function salaryDlg() {
   const v = C.view(S, cur), l = v.ins.find(x => x.item.kind === 'salary'), typed = v.openingKind === 'typed', m = cur;
   if (!l) return toast('Aucun salaire pour ce mois.');
-  const neg = v.opening <= 0, od = S.config.set?.od ?? 0, isNeg = () => form.elements.sg.value === 'neg';
-  const read = () => { const a = amt('fO'); return a == null ? null : isNeg() ? -Math.abs(a) || 0 : Math.abs(a); };
+  const od = S.config.set?.od ?? 0, others = C.r2(v.balance - v.opening - (l.done ? l.amount : 0)), here = () => $('#fR').checked, sign = () => form.elements.sg.value === 'neg' ? -1 : 1;
+  const put = () => here() ? amt('fS') ?? 0 : 0, read = () => { const a = amt('fO'); return a == null ? null : C.r2(sign() * Math.abs(a) - others - put()); };
+  let mine = v.openingKind === 'missing';
   openDlg(`<h2>Salaire, ${esc(mName(m, { month: 'long' }))}</h2>
-  <fieldset><legend>Juste avant le virement, ton compte est</legend><div class="seg sign" role="radiogroup" aria-label="État du compte">${[['neg', 'À découvert'], ['pos', 'En positif']].map(([k, t]) => `<label><input type="radio" name="sg" value="${k}" ${(k === 'neg') === neg ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
-  <label><span id="fOl"></span><input id="fO" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${v.openingKind === 'missing' ? '' : field(Math.abs(v.opening))}"></label>
-  <div class="warnl" id="big" role="status" hidden><p></p><button type="button">Non, mon compte est en positif</button></div>
-  ${money('fS', 'Salaire versé', l.amount)}
+  ${sBox(sSw('fR', l.done || !typed, 'Le salaire est arrivé'))}
+  ${money('fS', 'Montant du salaire', l.amount)}
   <label class="opt"><input type="checkbox" id="fK">Garder ce salaire pour les mois suivants</label>
-  <label class="opt"><input type="checkbox" id="fR" ${l.done || !typed ? 'checked' : ''}>Le salaire est arrivé</label>
-  <div class="prev"><div><span>Avant le salaire</span><strong id="p0"></strong></div><div><span>Après le salaire</span><strong id="p1"></strong></div><div><span>Fin de mois prévue</span><strong id="p2"></strong></div></div>${foot('Enregistrer')}`,
+  <fieldset class="solde"><legend>Solde du compte affiché par ta banque</legend><div class="seg sign" role="radiogroup" aria-label="Signe du solde">${[['pos', 'En positif'], ['neg', 'En négatif']].map(([k, t]) => `<label><input type="radio" name="sg" value="${k}" ${k === 'pos' ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+  <input id="fO" aria-label="Solde du compte" inputmode="decimal" autocomplete="off" placeholder="0,00"><p class="note" id="fOn"></p></fieldset>
+  <div class="warnl" id="big" role="status" hidden><p></p><button type="button"></button></div>
+  <div class="prev"><div><span id="p0l"></span><strong id="p0"></strong></div><div><span>Fin de mois prévue</span><strong id="p2"></strong></div></div>${foot('Enregistrer')}`,
   () => {
     const o = read(), s = amt('fS');
-    if (o == null) return `Indique ${isNeg() ? 'ton découvert' : 'ton solde'}, par exemple 250,40. Mets 0 si ton compte est à zéro.`;
     if (s == null || s < 0) return 'Indique un salaire valide.';
+    if (o == null) return 'Indique le solde de ton compte, par exemple 1 250,40.';
     const id = l.item.id, keep = $('#fK').checked;
-    saveMonth(m, { opening: o, done: { [id]: $('#fR').checked ? (l.done ?? stamp()) : deleteField() }, amt: { [id]: !keep && s !== l.amount ? s : keep ? deleteField() : S.months[m]?.amt?.[id] ?? deleteField() } });
+    saveMonth(m, { opening: o, done: { [id]: here() ? (l.done ?? stamp()) : deleteField() }, amt: { [id]: !keep && s !== l.amount ? s : keep ? deleteField() : S.months[m]?.amt?.[id] ?? deleteField() } });
     if (keep) patchItem(id, { amounts: setFrom(l.item, m, s) });
     toast('Salaire et solde enregistrés.');
-  }, () => {
-    // Un signe moins tapé à la main bascule l'interrupteur
+  }, e => {
+    if (e?.target && (e.target.id === 'fO' || e.target.name === 'sg')) mine = true;
+    // Tant que le solde n'a pas été retouché, il suit le salaire coché ou modifié
+    if (!mine) { const b = C.r2(v.opening + others + put()); $('#fO').value = field(Math.abs(b)); form.elements.sg.value = b < 0 ? 'neg' : 'pos'; }
     if (/^\s*[-−]/.test($('#fO').value)) { $('#fO').value = $('#fO').value.replace(/[-−\s]/g, ''); form.elements.sg.value = 'neg'; }
-    const o = read(), s = amt('fS'), n = isNeg(), over = n && od > 0 && o < -od; $('#fOl').textContent = n ? 'Montant du découvert' : 'Solde du compte';
-    $('#big').hidden = !over; if (over) $('#big p').textContent = `Un découvert de ${eur(-o)} dépasse les ${eur0(od)} autorisés. C’est bien ça ?`;
-    $('#p0').textContent = o == null ? '–' : eur(o); $('#p0').className = o < 0 ? 'neg' : ''; $('#p1').textContent = o == null || s == null ? '–' : eur(C.r2(o + s)); $('#p2').textContent = o == null || s == null ? '–' : eur(C.r2(v.end - v.opening - l.amount + o + s)); });
-  $('#big button').onclick = () => { form.elements.sg.value = 'pos'; form.oninput({}); };
+    const o = read(), s = amt('fS'), ok = o != null && s != null, over = ok && od > 0 && o < -od;
+    $('#fOn').textContent = here() ? 'Avec le salaire déjà dessus.' : 'Avant l’arrivée du salaire.';
+    $('#p0l').textContent = ok && o < 0 ? 'Découvert avant le salaire' : 'Avant le salaire'; $('#p0').textContent = ok ? eur(o) : '–'; $('#p0').className = o < 0 ? 'neg' : '';
+    $('#p2').textContent = ok ? eur(C.r2(v.end - v.opening - l.amount + o + s)) : '–';
+    $('#big').hidden = !over; if (over) { $('#big p').textContent = `Cela donne un découvert de ${eur(-o)} avant le salaire, au-delà des ${eur0(od)} autorisés.`; $('#big button').textContent = here() ? 'Le salaire n’est pas encore dessus' : 'Mon compte est en positif'; }
+  });
+  $('#big button').onclick = () => { if (here()) $('#fR').checked = false; else form.elements.sg.value = 'pos'; form.oninput({}); };
 }
 const setFrom = (it, m, a) => [...it.amounts.filter(x => x.from < m), { from: m, amount: a }];
 
