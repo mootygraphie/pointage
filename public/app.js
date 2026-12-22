@@ -37,7 +37,7 @@ $('#login').onclick = async () => {
   try { await signInWithPopup(auth, p); }
   catch (e) { if (!/popup-closed|cancelled/.test(e.code)) $('#gateMsg').textContent = e.code === 'auth/popup-blocked' ? 'Le navigateur a bloqué la fenêtre Google. Autorise les fenêtres surgissantes, puis réessaie.' : `Connexion impossible (${e.code}).`; }
 };
-$('#logout').onclick = async () => {
+const logout = async () => {
   // Efface aussi la copie locale, pour ne rien laisser sur un appareil partagé
   unsubs.forEach(f => f()); unsubs = [];
   await signOut(auth);
@@ -78,7 +78,7 @@ function toast(msg, undo) {
 /* ---------- Affichage ---------- */
 const salary = () => S.items.find(i => i.kind === 'salary');
 function startMonth() {
-  const n = C.nowMonth(), nx = C.add(n, 1), s = salary();
+  const now = C.nowMonth(), first = C.firstMonth(S, now), n = now < first ? first : now, nx = C.add(n, 1), s = salary();
   return s && S.months[nx]?.done?.[s.id] ? nx : n;
 }
 const tab = () => ({ '#stats': 'stats', '#historique': 'historique' })[location.hash] ?? 'mois';
@@ -88,16 +88,17 @@ function render() {
   if (!S.items.length) { $('#main').innerHTML = welcome(); return; }
   cur ??= startMonth();
   document.querySelectorAll('nav a').forEach(a => a.hash === '#' + tab() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  const open = [...document.querySelectorAll('details[open]')].map(d => d.dataset.k), f = document.activeElement?.id;
+  const seen = new Map([...document.querySelectorAll('details')].map(d => [d.dataset.k, d.open])), f = document.activeElement?.id;
   $('#main').innerHTML = { mois: monthPage, stats: statsPage, historique: histPage }[tab()]();
-  document.querySelectorAll('details').forEach(d => d.open = open.includes(d.dataset.k));
+  // « Passées » est replié sur téléphone, ouvert sur grand écran
+  document.querySelectorAll('details').forEach(d => d.open = seen.get(d.dataset.k) ?? (d.dataset.k === 'passed' && matchMedia('(min-width:821px)').matches));
   if (f && !$('#dlg').open) document.getElementById(f)?.focus({ preventScroll: true });
 }
 
 const welcome = () => `<div class="pad page"><div class="empty"><h2>Bienvenue</h2>
   <p>Importe ton fichier <strong>mes-donnees.json</strong> pour retrouver tes dépenses fixes déjà saisies.</p>
   <label>Fichier de données<br><input type="file" id="imp" accept=".json,application/json"></label>
-  <button data-a="blank">Commencer sans fichier</button></div></div>`;
+  <button data-a="blank">Commencer sans fichier</button><button class="link" data-a="logout">Déconnexion</button></div></div>`;
 
 function grouped(lines) { // une ligne par dépense, ou par groupe pointé ensemble
   const g = new Map();
@@ -127,23 +128,23 @@ function monthPage() {
   const prev = C.add(cur, -1), first = C.firstMonth(S, cur);
   const late = prev >= first && (cur <= C.nowMonth() || sal?.done) ? C.view(S, prev).todo : [];
   return `<div class="hero pad">
-    <div class="month"><button data-a="go" data-n="-1" id="mPrev" aria-label="Mois précédent">←</button><h1>${esc(cap(mName(cur)))}</h1><button data-a="go" data-n="1" id="mNext" aria-label="Mois suivant">→</button>${cur !== startMonth() ? '<button class="link" data-a="today">Mois en cours</button>' : ''}</div>
+    <div class="month"><button data-a="go" data-n="-1" id="mPrev" aria-label="Mois précédent"${cur <= C.firstMonth(S, cur) ? ' disabled' : ''}>←</button><h1>${esc(cap(mName(cur)))}</h1><button data-a="go" data-n="1" id="mNext" aria-label="Mois suivant">→</button>${cur !== startMonth() ? '<button class="link" data-a="today">Mois en cours</button>' : ''}</div>
     <div class="end"><div><p>Solde prévu en fin de mois</p><div class="num ${v.end < 0 ? 'neg' : ''}" id="end">${eur(v.end)}</div><p class="note">${note}</p></div></div>
     <div class="bar" aria-hidden="true">${seg.map(([c, n]) => `<i class="${c}" style="width:${n / base * 100}%"></i>`).join('')}</div>
     <div class="key">
-      <div><span><i class="b-over"></i>Avant le salaire</span><div class="num ${v.opening < 0 ? 'neg' : ''}">${v.openingKind === 'missing' ? '–' : eur(v.opening)}</div><button id="bOpen" data-a="salary" class="${sal?.done || v.openingKind === 'typed' ? '' : 'pink'}">${v.openingKind === 'typed' ? 'Modifier' : 'Saisir mon découvert'}</button></div>
-      <div><span>Salaire ${sal?.done ? 'reçu' : 'attendu'}</span><div class="num">${eur(sal?.amount ?? 0)}</div></div>
-      <div><span><i class="b-pass"></i>Déjà passé</span><div class="num">${eur(v.passedSum)}</div></div>
       <div><span><i class="b-todo"></i>Reste à passer</span><div class="num" id="todo">${eur(v.todoSum)}</div></div>
-      <div><span>Sur le compte maintenant</span><div class="num ${v.balance < 0 ? 'neg' : ''}" id="bal">${eur(v.balance)}</div></div>
-    </div></div>
+      <div><span><i class="b-pass"></i>Déjà passé</span><div class="num">${eur(v.passedSum)}</div></div>
+      <div><span>Sur le compte</span><div class="num ${v.balance < 0 ? 'neg' : ''}" id="bal">${eur(v.balance)}</div></div>
+      <div><span>Salaire ${sal?.done ? 'reçu' : 'attendu'}</span><div class="num">${eur(sal?.amount ?? 0)}</div></div>
+    </div>
+    <button id="bOpen" data-a="salary" class="start ${v.openingKind === 'typed' ? '' : 'pink'}">${v.openingKind === 'missing' ? '<span>Saisir mon découvert et mon salaire</span>' : `<span>${v.opening < 0 ? '<i class="b-over"></i>Découvert' : 'Solde'} avant le salaire</span><strong>${eur(v.opening)}</strong>`}</button></div>
   <div class="pad cols"><div>
     ${late.length ? `<div class="warn"><span>${late.length} ${late.length > 1 ? 'paiements ne sont pas passés' : 'paiement n’est pas passé'} en ${esc(mName(prev, { month: 'long' }))}.</span><span><button data-a="go" data-n="-1">Voir</button> <button data-a="carry">Reporter ici</button></span></div>` : ''}
-    <section><div class="top"><h2>À passer</h2><button data-a="new" class="solid">Ajouter une somme</button></div>
+    <section><div class="top"><h2>À passer</h2><span class="note">${v.passed.length} sur ${v.outs.length} pointées</span><button data-a="new" class="add"><b aria-hidden="true">+</b>Ajouter</button></div>
     ${v.todo.length ? Object.entries(byCat).map(([c, ls]) => { const g = grouped(ls).sort((x, y) => (x.day ?? 99) - (y.day ?? 99)); return `<div class="cat"><h3>${esc(c)}</h3><span>${eur(ls.reduce((s, l) => s + l.amount, 0))}</span></div>${g.map((x, i) => row(x, i === g.length - 1)).join('')}`; }).join('') : '<div class="empty"><h3>Tout est passé pour ce mois.</h3></div>'}</section></div>
     <div>${extraIn.length ? `<section><h2>Autres rentrées</h2><div class="cat"></div>${grouped(extraIn).map((g, i, a) => row(g, i === a.length - 1)).join('')}</section>` : ''}
     <section><div class="top"><h2>Épargne</h2><button class="link" data-a="pots">Ajuster</button></div><div class="pots"><div>Livret<div class="num" id="livret">${eur(b.livret)}</div></div><div>Tirelire<div class="num" id="tirelire">${eur(b.tirelire)}</div></div></div></section>
-    <section class="done"><h2>Passées</h2>${v.passed.length ? grouped(v.passed).sort((x, y) => y.ls[0].done.at - x.ls[0].done.at).map(g => row(g)).join('') : '<p class="note">Rien n’est encore pointé.</p>'}</section>
+    <section class="done"><details data-k="passed"><summary><h2 class="n">Passées</h2><span class="note">${eur(v.passedSum)}</span></summary>${v.passed.length ? grouped(v.passed).sort((x, y) => y.ls[0].done.at - x.ls[0].done.at).map(g => row(g)).join('') : '<p class="note">Rien n’est encore pointé.</p>'}</details></section>
     ${v.skipped.length ? `<section><h2>Ignorées ce mois-ci</h2>${v.skipped.map(l => `<div class="cat"><span>${esc(l.item.name)}, ${eur(l.amount)}</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('')}</section>` : ''}</div></div>`;
 }
 
@@ -158,7 +159,7 @@ function statsPage() {
   const st = C.stats(S, C.range(stat.a, stat.b), stat.done), top = st.cats[0]?.total || 1;
   if (!st.cats.some(c => c.name === stat.cat)) stat.cat = '';
   const pm = st.perMonth.map(p => ({ m: p.m, v: stat.cat ? C.r2(p.byCat[stat.cat] ?? 0) : p.total })), mx = Math.max(...pm.map(p => p.v), 1);
-  return `<div class="pad page"><h1>Stats</h1><div class="filters">${period(stat, 'stat')}${presets('stat')}<label class="check"><input type="checkbox" id="onlyDone" ${stat.done ? 'checked' : ''}>Seulement ce qui est pointé</label></div>
+  return `<div class="pad page"><h1>Stats</h1><div class="filters">${period(stat, 'stat')}<div class="scroll">${presets('stat')}</div><label class="check"><input type="checkbox" id="onlyDone" ${stat.done ? 'checked' : ''}>Seulement ce qui est pointé</label></div>
   <div class="figs"><div>Rentrées<div class="num">${eur(st.income)}</div></div><div>Dépenses<div class="num">${eur(st.out - st.savings)}</div></div><div>Épargne<div class="num">${eur(st.savings)}</div><span class="note">${pct(st.savings, st.income)} des rentrées</span></div><div>Reste<div class="num ${st.income < st.out ? 'neg' : ''}">${eur(C.r2(st.income - st.out))}</div></div></div>
   <section><h2>Répartition par catégorie</h2><p class="note">Touche une catégorie pour voir le détail.</p>
   ${st.cats.map(c => `<details data-k="${esc(c.name)}"><summary class="hb ${c.name === 'Épargne' ? 'save' : ''}"><span class="n">${esc(c.name)}</span><span class="t"><i style="width:${c.total / top * 100}%"></i></span><span class="v">${eur(c.total)} <small>${pct(c.total, st.out)}</small></span></summary><ul>${c.items.map(([n, a]) => `<li><span>${esc(n)}</span><span>${eur(a)}</span></li>`).join('')}</ul></details>`).join('') || '<p>Rien sur cette période.</p>'}</section>
@@ -170,12 +171,12 @@ function histRows() { return C.range(hist.a, hist.b).map(m => C.view(S, m)); }
 function histPage() {
   hist.a ??= C.firstMonth(S, cur); hist.b ??= cur > C.nowMonth() ? cur : C.nowMonth(); clampRange(hist);
   const vs = histRows(), t = k => eur(C.r2(vs.reduce((s, v) => s + v[k], 0))), n = v => `${v.passed.length} sur ${v.outs.length}`;
-  return `<div class="pad page"><h1>Historique</h1><div class="filters">${period(hist, 'hist')}${presets('hist')}</div>
+  return `<div class="pad page"><h1>Historique</h1><div class="filters">${period(hist, 'hist')}<div class="scroll">${presets('hist')}</div></div>
   <table><thead><tr><th>Mois</th><th>Rentrées</th><th>Dépenses et épargne</th><th>dont épargne</th><th>Solde de fin</th><th>Pointées</th></tr></thead>
   <tbody>${vs.slice().reverse().map(v => `<tr><td><button class="link" data-a="open" data-m="${v.m}">${esc(cap(mName(v.m)))}</button></td><td data-l="Rentrées">${eur(v.income)}</td><td data-l="Dépenses et épargne">${eur(v.out)}</td><td data-l="dont épargne">${eur(v.savings)}</td><td data-l="Solde de fin" class="${v.end < 0 ? 'neg' : ''}">${eur(v.end)}</td><td data-l="Pointées">${n(v)}</td></tr>`).join('')}</tbody>
   ${vs.length > 1 ? `<tfoot><tr><td>Total</td><td data-l="Rentrées">${t('income')}</td><td data-l="Dépenses et épargne">${t('out')}</td><td data-l="dont épargne">${t('savings')}</td><td></td><td></td></tr></tfoot>` : ''}</table>
   <section><h2>Sauvegarde</h2><div class="btns"><button data-a="csv">Exporter la période (CSV)</button><button data-a="json">Tout sauvegarder (JSON)</button></div>
-  <p style="margin-top:20px"><label>Restaurer une sauvegarde JSON<br><input type="file" id="imp" accept=".json,application/json"></label></p></section></div>`;
+  <p style="margin-top:20px"><label>Restaurer une sauvegarde JSON<br><input type="file" id="imp" accept=".json,application/json"></label></p></section><section><button data-a="logout">Déconnexion</button></section></div>`;
 }
 
 /* ---------- Fenêtres de saisie ---------- */
@@ -230,7 +231,7 @@ function savingsDlg(l) {
     form.querySelectorAll('[data-mode]').forEach(x => { x.classList.toggle('on', x.dataset.mode === mode); x.setAttribute('aria-pressed', x.dataset.mode === mode); });
     $('#sL').textContent = `+ ${eur(li)} → ${eur(C.r2(b.livret + li))}`; $('#sT').textContent = `+ ${eur(ti)} → ${eur(C.r2(b.tirelire + ti))}`;
   };
-  openDlg(`<h2>Répartir l’épargne</h2>${money('fA', 'Montant épargné ce mois-ci', l.amount)}
+  openDlg(`<h2 tabindex="-1" autofocus>Répartir l’épargne</h2>${money('fA', 'Montant épargné ce mois-ci', l.amount)}
   <div class="chips">${modes.map(([k, t]) => `<button type="button" data-mode="${k}">${t}</button>`).join('')}</div>
   <label>Part du livret<input type="range" id="fL" min="0" max="${l.amount}" step="0.01"></label>
   <div class="prev"><div><span>Livret</span><strong id="sL"></strong></div><div><span>Tirelire</span><strong id="sT"></strong></div></div>${foot('Pointer l’épargne')}`,
@@ -283,7 +284,7 @@ function newDlg() {
 function editDlg(id) {
   const l = C.monthLines(S, cur).find(x => x.item.id === id), i = l?.item, m = cur; if (!i) return;
   const lock = i.kind === 'savings' && l.done, once = i.count === 1;
-  openDlg(`<h2>Modifier</h2>${common(i)}${lock ? '<p class="note">Pour changer le montant, dépointe d’abord l’épargne.</p>' : money('fA', 'Montant', l.amount)}
+  openDlg(`<h2 tabindex="-1" autofocus>Modifier</h2>${common(i)}${lock ? '<p class="note">Pour changer le montant, dépointe d’abord l’épargne.</p>' : money('fA', 'Montant', l.amount)}
   ${once || lock ? '' : `<fieldset><legend>Ce montant s’applique</legend><label class="opt"><input type="radio" name="sc" value="one" ${S.months[m]?.amt?.[id] != null ? 'checked' : ''}>à ${esc(mName(m))} seulement</label><label class="opt"><input type="radio" name="sc" value="all" ${S.months[m]?.amt?.[id] != null ? '' : 'checked'}>à partir de ${esc(mName(m))}</label></fieldset>`}
   ${catGroup(i)}
   <div class="act">${once ? '' : '<button type="button" id="xSkip">Pas ce mois-ci</button>'}<button type="button" id="xStop">${once ? 'Supprimer' : 'Arrêter dès ce mois'}</button></div>${foot('Enregistrer')}`, () => {
@@ -305,8 +306,9 @@ function download(name, text, type) {
 }
 const csvCell = s => { s = String(s); if (/^[=+\-@]/.test(s) && !/^-?[\d,]+$/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
 const A = {
+  logout,
   close: () => dlg.close(),
-  go: d => { cur = C.add(cur, +d.n); render(); },
+  go: d => { const m = C.add(cur, +d.n); if (m >= C.firstMonth(S, cur)) { cur = m; render(); } },
   today: () => { cur = startMonth(); render(); },
   open: d => { cur = d.m; location.hash = '#mois'; },
   salary: salaryDlg, pots: potsDlg, new: newDlg, edit: d => editDlg(d.id),
