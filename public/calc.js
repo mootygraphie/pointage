@@ -102,3 +102,28 @@ export function stats(S, months, doneOnly = false) {
     cats: Object.entries(cats).map(([name, c]) => ({ name, total: r2(c.total),
       items: Object.entries(c.items).map(([n, v]) => [n, r2(v)]).sort((a, b) => b[1] - a[1]) })).sort((a, b) => b.total - a.total) };
 }
+
+/* ---------- Compte consommation (CB) ---------- */
+export const daysIn = m => new Date(+m.slice(0, 4), +m.slice(5), 0).getDate();
+export const isoDay = (d = new Date()) => `${nowMonth(d)}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Ligne mensuelle qui alimente le compte (« Compte dépenses ») */
+export const consoItem = S => S.items.find(i => i.id === S.config.conso) ?? S.items.find(i => i.dir === 'out' && /^compte (d[ée]penses|conso)/i.test(i.name));
+
+/** Achats du mois comparés au budget. Ils ne touchent pas au compte principal : le virement y est déjà compté. */
+export function conso(S, m, today = isoDay()) {
+  const l = monthLines(S, m).find(x => x.item.id === consoItem(S)?.id && !x.skip);
+  const list = Object.entries(S.conso?.[m]?.e ?? {}).map(([id, e]) => ({ id, ...e })).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : b.at - a.at);
+  const budget = l ? l.amount : null, spent = sum(list.map(e => ({ amount: e.a }))), cats = {};
+  for (const e of list) cats[e.c] = r2((cats[e.c] ?? 0) + e.a);
+  const now = today.slice(0, 7), days = m > now ? daysIn(m) : m === now ? daysIn(m) - +today.slice(8) + 1 : 0;
+  const left = budget == null ? null : r2(budget - spent);
+  return { list, budget, spent, left, days, perDay: left > 0 && days ? Math.floor(left / days * 100) / 100 : null,
+    checked: sum(list.filter(e => e.ok).map(e => ({ amount: e.a }))),
+    cats: Object.entries(cats).map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total) };
+}
+export function consoRange(S, months) {
+  const all = months.map(m => conso(S, m)), cats = {};
+  for (const v of all) for (const c of v.cats) cats[c.name] = r2((cats[c.name] ?? 0) + c.total);
+  return { spent: r2(all.reduce((s, v) => s + v.spent, 0)), budget: r2(all.reduce((s, v) => s + (v.budget ?? 0), 0)), cats: Object.entries(cats).map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total) };
+}
