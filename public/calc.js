@@ -208,7 +208,7 @@ export function habit(S, it, m) {
 }
 
 /** Paiements attendus dans les prochains jours, et ceux qui auraient déjà dû passer */
-export function upcoming(S, today = isoDay(), span = 7) {
+export function upcoming(S, today = isoDay(), span = S.config.set?.span ?? 7) {
   const now = today.slice(0, 7), first = firstMonth(S, now), late = [], soon = [];
   for (const m of [now, add(now, 1)].filter(x => x >= first)) for (const l of monthLines(S, m)) {
     if (l.done || l.skip) continue;
@@ -262,15 +262,18 @@ export function analysis(S, months, doneOnly = false, today = isoDay()) {
 
 /* ---------- Santé du mois : ce que dit la couleur du bouton central ---------- */
 /** state : 'unknown' (solde de départ absent), 'good', 'warn' ou 'bad'. why : première raison, la plus grave. */
+/** Seuils du bouton : vert à partir de green, rouge sous red, orange entre les deux */
+export function limits(S, income) { const c = S.config.set ?? {}, red = c.red ?? 0; return { red, green: Math.max(red, c.green ?? Math.round(income * .03)), early: c.early !== false }; }
 export function health(S, m, today = isoDay()) {
   const v = view(S, m), c = conso(S, m, today), over = Math.max(0, -(c.left ?? 0)), end = r2(v.end - over);
   if (v.openingKind === 'missing') return { state: 'unknown', end, over, why: 'opening' };
-  if (end < 0) return { state: 'bad', end, over, why: 'end' };
+  const lim = limits(S, v.income);
+  if (end < lim.red) return { state: 'bad', end, over, why: end < 0 ? 'end' : 'low', lim };
   const now = m === today.slice(0, 7), short = now ? upcoming(S, today).short : 0, p = now ? pace(S, m, today) : null;
-  if (short > 0) return { state: 'warn', end, over, why: 'short', amount: short };
-  if (over > 0) return { state: 'warn', end, over, why: 'over', amount: over };
-  if (p != null && p < -c.budget * .1) return { state: 'warn', end, over, why: 'pace', amount: -p };
-  if (end < v.income * .03) return { state: 'warn', end, over, why: 'thin' };
+  if (lim.early && short > 0) return { state: 'warn', end, over, why: 'short', amount: short };
+  if (lim.early && over > 0) return { state: 'warn', end, over, why: 'over', amount: over };
+  if (lim.early && p != null && p < -c.budget * .1) return { state: 'warn', end, over, why: 'pace', amount: -p };
+  if (end < lim.green) return { state: 'warn', end, over, why: end < 0 ? 'end' : 'thin', lim };
   return { state: 'good', end, over, why: null };
 }
 

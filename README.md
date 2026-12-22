@@ -27,3 +27,5 @@ Le code à 4 chiffres et l'empreinte (WebAuthn) verrouillent l'écran de l'appli
 ## Scan de ticket et rappels
 
 `ticket.js` lit la photo sur l'appareil avec Tesseract.js (Apache 2.0, fichiers dans `public/ocr/`) : aucune image n'est envoyée. `agenda.js` fabrique le fichier `.ics` et les liens Google Agenda.
+
+`sw.js` affiche des notifications locales, sans serveur, sur les navigateurs qui savent réveiller une appli installée (Chrome sur Android). Ailleurs, l'agenda prend le relais.

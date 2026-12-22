@@ -71,3 +71,12 @@ test('et si, agenda, station', async () => {
   const { ics, rule, google } = await import('../public/agenda.js'); assert.equal(rule(tv), 'FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1'); assert.equal(rule({ date: '2027-01-05', count: 3 }), 'FREQ=MONTHLY;BYMONTHDAY=5;COUNT=3'); assert.equal(rule({ date: '2027-01-05', count: 1 }), null);
   const f = ics([{ ...tv, title: 'Télé, 30 €; ' + 'é'.repeat(60) }]); assert.ok(f.includes('DTEND;VALUE=DATE:20270101')); assert.ok(f.split('\r\n').every(l => Buffer.byteLength(l) <= 75)); assert.ok(f.includes('Télé\\, 30 €\\;')); assert.ok(google({ ...tv, title: 'a&b' }).includes('text=a%26b'));
   assert.deepEqual([C.station(0).n, C.station(950).n, C.station(9999).next], [0, 3, null]); assert.deepEqual([C.station(850).n, C.station(-20)], [2, { n: 0, next: C.MODULES[0], p: 0 }]); });
+
+test('réglages : seuils du bouton et heure du rappel', async () => {
+  const S = state(), at = x => { S.months['2026-12'] = { opening: 0 }; S.months['2026-12'].opening = x - C.view(S, '2026-12').end; const h = C.health(S, '2026-12', '2026-11-05'); return [h.state, h.why]; };
+  S.config.set = { red: 50, green: 300 };
+  assert.deepEqual([at(300), at(299), at(50), at(49), at(-1)], [['good', null], ['warn', 'thin'], ['warn', 'thin'], ['bad', 'low'], ['bad', 'end']]);
+  S.config.set = { red: -200, green: 0 }; assert.deepEqual([at(0), at(-150), at(-201)], [['good', null], ['warn', 'end'], ['bad', 'end']]);
+  const { ics } = await import('../public/agenda.js'), e = [{ id: 'a', title: 'A', date: '2027-01-05', count: 1 }];
+  assert.match(ics(e), /TRIGGER:-PT6H/); assert.match(ics(e, { days: 0, hour: 8 }), /TRIGGER:PT8H/); assert.match(ics(e, { days: 2, hour: 9 }), /TRIGGER:-PT39H/);
+});
