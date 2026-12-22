@@ -17,6 +17,7 @@ const CATS = ['Logement', 'Vie courante', 'Voiture', 'Abonnements', 'Crédits', 
 const CHECK = '<i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4.5 4.5L18.5 7.5"/></svg></i>';
 // Chaque catégorie garde toujours sa couleur (--c1 à --c8, --c0 = neutre) et son icône
 const LOOK = {
+  'Rentrées': [6, 'M12 4v11M7.500 10.500L12 15l4.500-4.500M5 19.500h14'],
   'Logement': [1, 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6'], 'Vie courante': [2, 'M4 5h2l2.2 10.5h9.3L20 8H7M9.5 19.5h.01M16.5 19.5h.01'],
   'Voiture': [3, 'M4 16v-4l2-6h12l2 6v4zM4 12h16M7 16v2.5M17 16v2.5M7.5 14h.01M16.5 14h.01'], 'Abonnements': [4, 'M4 6h16v10H4zM9 20h6M12 16v4'],
   'Crédits': [5, 'M4 10l8-5 8 5zM6 10v7M10 10v7M14 10v7M18 10v7M4 19.5h16'], 'Prévoyance': [6, 'M12 4l7 2.5v5c0 4.500-3 7-7 8.500-4-1.500-7-4-7-8.500v-5z'],
@@ -189,16 +190,36 @@ function startMonth() {
 const tab = () => ({ '#conso': 'conso', '#defis': 'defis', '#stats': 'stats', '#historique': 'historique' })[location.hash] ?? 'mois';
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 
+/** Sections de l'accueil : fermées par défaut, l'appareil retient celles qu'on ouvre ('*' = toutes) */
+let opened = new Set(K.store.get('open') ?? []);
+const isOpen = k => opened.has('*') || opened.has(k);
+document.addEventListener('toggle', e => {
+  if (!e.target.dataset?.k?.startsWith('m:')) return;
+  const all = [...document.querySelectorAll('details[data-k^="m:"]')], here = new Set(all.map(d => d.dataset.k));
+  opened = new Set([...[...opened].filter(k => k !== '*' && !here.has(k)), ...all.filter(d => d.open).map(d => d.dataset.k)]); K.store.set('open', [...opened]);
+  const b = $('#allBtn'); if (b) b.textContent = all.some(d => d.open) ? 'Tout fermer' : 'Tout ouvrir';
+}, true);
+
+const MOOD = { unknown: 'Mois', good: 'Tranquille', warn: 'Serré', bad: 'Mal barré' };
+const whole = n => (n < 0 ? '−' : '+') + eur0(Math.abs(n)).replace(/[−-]/, '');
+/** Bouton central : couleur et solde prévu du mois en cours */
+function core() {
+  const h = C.health(S, startMonth()), a = $('#core');
+  a.dataset.s = h.state; a.querySelector('b').textContent = h.state === 'unknown' ? '' : whole(h.end); a.querySelector('em').textContent = MOOD[h.state];
+  a.setAttribute('aria-label', h.state === 'unknown' ? 'Mois en cours' : `Mois en cours : ${MOOD[h.state].toLowerCase()}, ${whole(h.end)} prévus en fin de mois`);
+}
+$('#core').addEventListener('click', () => { if (S.items.length) { cur = startMonth(); if (tab() === 'mois') { render(); scrollTo({ top: 0, behavior: 'smooth' }); } } });
+
 let lastStars = null, lastView = '';
 function render() {
   if (!S.items.length) { $('#main').innerHTML = welcome(); return; }
-  cur ??= startMonth();
+  cur ??= startMonth(); core();
   const [n] = doneCount(cur); if (lastStars?.m === cur && n > lastStars.n && lastStars.k === S.items.length) burst(); lastStars = { m: cur, n, k: S.items.length };
   document.querySelectorAll('nav a').forEach(a => a.hash === '#' + tab() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const seen = new Map([...document.querySelectorAll('details')].map(d => [d.dataset.k, d.open])), f = document.activeElement?.id;
   $('#main').innerHTML = { mois: monthPage, conso: consoPage, defis: gamePage, stats: statsPage, historique: histPage }[tab()]();
-  // « Passées » est replié sur téléphone, ouvert sur grand écran
-  document.querySelectorAll('details').forEach(d => d.open = seen.get(d.dataset.k) ?? (d.dataset.k === 'passed' && matchMedia('(min-width:821px)').matches));
+  document.querySelectorAll('details').forEach(d => d.open = d.dataset.k.startsWith('m:') ? isOpen(d.dataset.k) : seen.get(d.dataset.k) ?? false);
+  if ($('#allBtn')) $('#allBtn').textContent = document.querySelector('details[data-k^="m:"][open]') ? 'Tout fermer' : 'Tout ouvrir';
   const view = tab() + cur; if (view !== lastView) { lastView = view; $('#main').classList.remove('enter'); void $('#main').offsetWidth; $('#main').classList.add('enter'); clearTimeout(render.t); render.t = setTimeout(() => $('#main').classList.remove('enter'), 900); }
   document.querySelectorAll('.pie').forEach(p => center(p, sel[p.id]));
   if (f && !$('#dlg').open) document.getElementById(f)?.focus({ preventScroll: true });
@@ -233,44 +254,58 @@ function soonCard() {
   if (!all.length) return S.items.some(i => C.habit(S, i, C.add(cur, 1))) ? '' : '<p class="note learn">L’appli retient le jour où tu pointes chaque paiement. Dès le mois suivant, elle te les annonce ici une semaine à l’avance.</p>';
   const g = new Map(); for (const e of all) { const k = `${e.date}|${e.item.group || e.item.id}`; const x = g.get(k) ?? g.set(k, { ...e, name: e.item.group || e.item.name, amount: 0 }).get(k); x.amount = C.r2(x.amount + e.amount); }
   const say = n => n < -1 ? `attendu il y a ${-n} jours` : n === -1 ? 'attendu hier' : n === 0 ? 'aujourd’hui' : n === 1 ? 'demain' : `dans ${n} jours`;
-  return `<section class="panel soon"><div class="top"><h2>À venir</h2><span class="note">${eur(u.need)} d’ici 7 jours</span></div>
-    ${u.short ? `<p class="alert">Il manquera ${eur(u.short)} sur ton compte pour couvrir ces paiements.</p>` : ''}
-    ${[...g.values()].map(e => `<div class="up ${e.n < 0 ? 'late' : ''}"><span class="day"><b>${+e.date.slice(8)}</b>${esc(dayName(e.date, { month: 'short' }))}</span><div>${esc(e.name)}<small>${say(e.n)}${e.sure ? '' : ', à peu près'}</small></div><span class="num">${e.item.dir === 'in' ? '+ ' : ''}${eur(e.amount)}</span></div>`).join('')}</section>`;
+  const f = [...g.values()].find(e => e.n >= 0) ?? [...g.values()][0], late = [...g.values()].filter(e => e.n < 0).length, rest = g.size - 1;
+  return `<section class="card fold soon"><details data-k="m:soon"><summary><span class="day"><b>${+f.date.slice(8)}</b>${esc(dayName(f.date, { month: 'short' }))}</span><h3>${esc(f.name)} ${say(f.n)}<small>${late && f.n >= 0 ? `${late} en retard, ` : ''}${rest ? `${g.size} paiements, ` : ''}${eur(u.need)} d’ici 7 jours</small></h3>${CHEV}</summary>
+    ${[...g.values()].map(e => `<div class="up ${e.n < 0 ? 'late' : ''}"><span class="day"><b>${+e.date.slice(8)}</b>${esc(dayName(e.date, { month: 'short' }))}</span><div>${esc(e.name)}<small>${say(e.n)}${e.sure ? '' : ', à peu près'}</small></div><span class="num">${e.item.dir === 'in' ? '+ ' : ''}${eur(e.amount)}</span></div>`).join('')}</details>${u.short ? `<p class="alert">Il manquera ${eur(u.short)} sur ton compte pour couvrir ces paiements.</p>` : ''}</section>`;
+}
+
+const CHEV = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>';
+/** Section repliable : nom, reste, barre et pourcentage */
+function fold(key, ic, title, p, text, body, k) {
+  return `<article class="card fold ${p.pct === 100 ? 'full' : ''}"><details data-k="m:${esc(key)}"><summary>${ic}<h3>${esc(title)}<small>${text}</small></h3><span class="pc num">${p.pct} %</span>${CHEV}<span class="pbar" role="img" aria-label="${esc(title)} : ${p.pct} % passé" style="--k:${k}"><i style="width:${p.pct}%"></i></span></summary>${body}</details></article>`;
+}
+const byDate = (x, y) => (x.when?.date ?? '9') < (y.when?.date ?? '9') ? -1 : (x.when?.date ?? '9') > (y.when?.date ?? '9') ? 1 : 0;
+/** Lignes d'une section : à passer d'abord, déjà passées ensuite */
+const rows = ls => [...grouped(ls.filter(l => !l.done)).sort(byDate), ...grouped(ls.filter(l => l.done)).sort((x, y) => y.ls[0].done.at - x.ls[0].done.at)].map(g => row(g)).join('');
+
+function moodCard(v) {
+  const h = C.health(S, cur), t = { opening: 'Saisis ton solde avant le salaire pour savoir où tu en es.', end: `Il manquera ${eur(-h.end)} en fin de mois${h.over ? ', dépassement CB compris' : ''}.`,
+    short: `Il manque ${eur(h.amount ?? 0)} sur le compte pour les 7 prochains jours.`, over: `Ton budget CB est dépassé de ${eur(h.amount ?? 0)}.`, pace: `Tu dépenses trop vite avec ta CB : ${eur(h.amount ?? 0)} au-dessus du rythme.`, thin: `La marge est mince : ${eur(h.end)} en fin de mois.` }[h.why] ?? `Tout est couvert, il te restera ${eur(h.end)}.`;
+  return h.state === 'unknown' ? '' : `<div class="mood" data-s="${h.state}"><i></i><p><strong>${MOOD[h.state]}</strong>${t}</p>${h.state === 'bad' ? `<button data-a="income" data-n="${-h.end}">Ajouter une rentrée</button>` : ''}</div>`;
 }
 
 function monthPage() {
   const v = C.view(S, cur), sal = v.ins.find(l => l.item.kind === 'salary'), b = C.savingsBalances(S), cb = C.conso(S, cur);
-  const over = Math.max(0, -v.opening);
-  const parts = [{ v: over, color: 'var(--h-over)' }, { v: v.passedSum, color: 'var(--h-pass)' }, { v: v.todoSum, color: 'var(--h-todo)' }, { v: Math.max(0, v.end), color: 'var(--h-left)' }];
-  const note = { typed: '', estimated: 'Solde de départ estimé d’après le mois précédent.', missing: 'Sans compter ton découvert ou ton solde de départ, encore à renseigner.' }[v.openingKind];
-  const byCat = {}; for (const l of v.todo) (byCat[l.item.cat] ??= []).push(l);
-  const extraIn = v.ins.filter(l => l.item.kind !== 'salary');
+  const parts = [{ v: Math.max(0, -v.opening), color: 'var(--h-over)' }, { v: v.passedSum, color: 'var(--h-pass)' }, { v: v.todoSum, color: 'var(--h-todo)' }, { v: Math.max(0, v.end), color: 'var(--h-left)' }];
+  const typed = v.openingKind === 'typed', openBtn = `<button id="bOpen" data-a="salary" class="start ${typed ? '' : 'pink'}">${v.openingKind === 'missing' ? '<span>Saisir mon découvert et mon salaire</span>' : `<span>${v.opening < 0 ? '<i style="background:var(--h-over)"></i>Découvert' : 'Solde'} avant le salaire${typed ? '' : ', estimé'}</span><strong>${eur(v.opening)}</strong>`}</button>`;
   // Restes du mois précédent, seulement quand le mois affiché a vraiment commencé
   const prev = C.add(cur, -1), first = C.firstMonth(S, cur);
   const late = prev >= first && (cur <= C.nowMonth() || sal?.done) ? C.view(S, prev).todo : [];
+  const cats = new Map(); for (const l of v.outs) (cats.get(l.item.cat) ?? cats.set(l.item.cat, []).get(l.item.cat)).push(l);
+  const pots = `<div class="pots">${ring([{ v: b.livret, color: 'var(--c8)' }, { v: b.tirelire, color: 'var(--c2)' }], `<strong class="num">${eur(b.livret + b.tirelire)}</strong>`, 7)}<div><p><span><i style="background:var(--c8)"></i>Livret</span><b class="num" id="livret">${eur(b.livret)}</b></p><p><span><i style="background:var(--c2)"></i>Tirelire</span><b class="num" id="tirelire">${eur(b.tirelire)}</b></p><button class="link" data-a="pots">Ajuster</button></div></div>`;
+  const hasPots = v.outs.some(l => l.item.kind === 'savings'), potCat = v.outs.find(l => l.item.kind === 'savings')?.item.cat;
+  // Les sections finies passent en bas
+  const secs = [...cats].map(([c, ls], i) => ({ c, ls, i, p: C.progress(ls) })).sort((x, y) => (x.p.pct === 100) - (y.p.pct === 100) || x.i - y.i);
+  const inP = C.progress(v.ins), extra = v.ins.filter(l => l !== sal);
+  const salRow = sal ? `<div class="row"><button class="tick ${sal.done ? 'done' : ''}" id="t-salaire" data-a="salary" aria-label="Salaire">${CHECK}</button><div><strong>${esc(sal.item.name)}</strong><small>${sal.done ? 'reçu' : 'attendu'}</small></div><span class="num">+ ${eur(sal.amount)}</span><button class="more" data-a="salary" aria-label="Modifier le salaire">•••</button></div>` : '';
   return `<div class="hero pad">
     ${monthNav()}
     <div class="sum">${ring(parts, `<span>Fin de mois</span><strong class="num ${v.end < 0 ? 'neg' : ''}" id="end">${eur(v.end)}</strong><span>prévu</span>`, 5, 'big')}
-    <div class="key">
-      <div><span><i style="background:var(--h-todo)"></i>Reste à passer</span><b class="num" id="todo">${eur(v.todoSum)}</b></div>
-      <div><span><i style="background:var(--h-pass)"></i>Déjà passé</span><b class="num">${eur(v.passedSum)}</b></div>
+    <div class="side"><div class="key three">
+      <div><span><i style="background:var(--h-todo)"></i>À passer</span><b class="num" id="todo">${eur(v.todoSum)}</b></div>
+      <div><span><i style="background:var(--h-pass)"></i>Passé</span><b class="num">${eur(v.passedSum)}</b></div>
       <div><span>Sur le compte</span><b class="num ${v.balance < 0 ? 'neg' : ''}" id="bal">${eur(v.balance)}</b></div>
-      <div><span>Salaire ${sal?.done ? 'reçu' : 'attendu'}</span><b class="num">${eur(sal?.amount ?? 0)}</b></div>
-    </div></div>
-    ${note ? `<p class="note">${note}</p>` : ''}
-    <button id="bOpen" data-a="salary" class="start ${v.openingKind === 'typed' ? '' : 'pink'}">${v.openingKind === 'missing' ? '<span>Saisir mon découvert et mon salaire</span>' : `<span>${v.opening < 0 ? '<i style="background:var(--h-over)"></i>Découvert' : 'Solde'} avant le salaire</span><strong>${eur(v.opening)}</strong>`}</button></div>
-  <div class="pad cols"><div>
+    </div>${moodCard(v)}${typed ? '' : openBtn}</div></div></div>
+  <div class="pad home">
     ${installCard()}
     ${late.length ? `<div class="warn"><span>${late.length} ${late.length > 1 ? 'paiements ne sont pas passés' : 'paiement n’est pas passé'} en ${esc(mName(prev, { month: 'long' }))}.</span><span><button data-a="go" data-n="-1">Voir</button> <button data-a="carry">Reporter ici</button></span></div>` : ''}
     ${soonCard()}
-    <section><div class="top"><h2>À passer</h2><span class="note">${v.passed.length} sur ${v.outs.length} pointées</span><button data-a="new" class="add"><b aria-hidden="true">+</b><span>Ajouter</span></button></div>
-    ${v.todo.length ? '<div class="cards">' + Object.entries(byCat).map(([c, ls]) => { const g = grouped(ls).sort((x, y) => (x.when?.date ?? '9') < (y.when?.date ?? '9') ? -1 : (x.when?.date ?? '9') > (y.when?.date ?? '9') ? 1 : 0); const all = v.outs.filter(l => l.item.cat === c), ok = all.filter(l => l.done).length; return `<article class="card"><div class="cat">${icon(c, ok / all.length * 100)}<h3>${esc(c)}<small>${ok ? `${ok} passé${ok > 1 ? 's' : ''} sur ${all.length}` : `${all.length} à passer`}</small></h3><span class="num">${eur(ls.reduce((s, l) => s + l.amount, 0))}</span></div>${g.map(x => row(x)).join('')}</article>`; }).join('')+'</div>' : '<div class="empty"><h3>Tout est passé pour ce mois.</h3></div>'}</section></div>
-    <div>${extraIn.length ? `<section class="panel"><h2>Autres rentrées</h2>${grouped(extraIn).map((g, i, a) => row(g, i === a.length - 1)).join('')}</section>` : ''}
-    <section class="panel"><div class="top"><h2>Épargne</h2><button class="link" data-a="pots">Ajuster</button></div><div class="pots">${ring([{ v: b.livret, color: 'var(--c8)' }, { v: b.tirelire, color: 'var(--c2)' }], `<strong class="num">${eur(b.livret + b.tirelire)}</strong>`, 7)}<div><p><span><i style="background:var(--c8)"></i>Livret</span><b class="num" id="livret">${eur(b.livret)}</b></p><p><span><i style="background:var(--c2)"></i>Tirelire</span><b class="num" id="tirelire">${eur(b.tirelire)}</b></p></div></div></section>
-    ${starCard()}
-    ${cb.budget != null ? `<section><a class="pots cb" href="#conso">${ring([{ v: cb.spent, color: 'var(--c2)' }, { v: Math.max(0, cb.left), color: 'var(--c1)' }], '', 12, 'small')}<span>Compte conso<small>${cb.left < 0 ? `dépassé de ${eur(-cb.left)}` : `reste ${eur(cb.left)} sur ${eur(cb.budget)}`}</small></span><span aria-hidden="true">→</span></a></section>` : ''}
-    <section class="done panel"><details data-k="passed"><summary><h2 class="n">Passées</h2><span class="note">${eur(v.passedSum)}</span></summary>${v.passed.length ? grouped(v.passed).sort((x, y) => y.ls[0].done.at - x.ls[0].done.at).map(g => row(g)).join('') : '<p class="note">Rien n’est encore pointé.</p>'}</details></section>
-    ${v.skipped.length ? `<section class="panel"><h2>Ignorées ce mois-ci</h2>${v.skipped.map(l => `<div class="cat"><span>${esc(l.item.name)}, ${eur(l.amount)}</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('')}</section>` : ''}</div></div>`;
+    <div class="top"><h2>${v.passed.length} sur ${v.outs.length} pointées</h2><button class="link" id="allBtn" data-a="all">Tout ouvrir</button><button data-a="new" class="add"><b aria-hidden="true">+</b><span>Ajouter</span></button></div>
+    <div class="cards">${secs.map(({ c, ls, p }) => fold(c, icon(c), c, p, p.pct === 100 ? `tout est passé, ${eur(p.tot)}` : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`, rows(ls) + (c === potCat ? pots : ''), color(c))).join('')}
+      ${fold('in', icon('Rentrées'), 'Rentrées', inP, inP.pct === 100 ? `tout est reçu, ${eur(inP.tot)}` : inP.k ? `encore ${eur(inP.left)} attendus` : `${eur(inP.tot)} attendus`, salRow + rows(extra) + `<div class="btns">${typed ? openBtn : ''}<button data-a="income">Ajouter une rentrée</button></div>`, 'var(--c6)').replace('% passé"', '% reçu"')}
+      ${hasPots ? '' : `<article class="card fold"><details data-k="m:pots"><summary>${icon('Épargne')}<h3>Épargne<small>${eur(b.livret + b.tirelire)} de côté</small></h3>${CHEV}</summary>${pots}</details></article>`}
+      ${v.skipped.length ? `<article class="card fold"><details data-k="m:skip"><summary>${icon('Autre')}<h3>Ignorées ce mois-ci<small>${v.skipped.length} dépense${v.skipped.length > 1 ? 's' : ''}</small></h3>${CHEV}</summary>${v.skipped.map(l => `<div class="cat"><span>${esc(l.item.name)}, ${eur(l.amount)}</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('')}</details></article>` : ''}</div>
+    <div class="twin">${starCard()}${cb.budget != null ? `<section><a class="pots cb" href="#conso">${ring([{ v: cb.spent, color: 'var(--c2)' }, { v: Math.max(0, cb.left), color: 'var(--c1)' }], '', 12, 'small')}<span>Compte conso<small>${cb.left < 0 ? `dépassé de ${eur(-cb.left)}` : `reste ${eur(cb.left)}`}</small></span></a></section>` : ''}</div></div>`;
 }
 
 const monthOpts = sel => C.range(C.firstMonth(S, cur), C.add(C.nowMonth(), 12)).map(m => `<option value="${m}" ${m === sel ? 'selected' : ''}>${esc(cap(mName(m)))}</option>`).join('');
@@ -354,7 +389,7 @@ function consoPage() {
 const STAR = 'M12 4l2.400 5.100 5.600.700-4.100 3.900 1.100 5.500L12 16.500l-5 2.700 1.100-5.500L4 9.800l5.600-.700z';
 const star = on => `<svg class="star ${on ? 'on' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR}"/></svg>`;
 const doneCount = m => { const ms = C.missions(S, m); return [ms.filter(x => x.state === 'done').length, ms.length]; };
-const starCard = () => { const [n, t] = doneCount(cur); return `<section><a class="pots cb" href="#defis"><span class="stars">${Array.from({ length: t }, (_, i) => star(i < n)).join('')}</span><span>Défis du mois<small>${n} étoile${n > 1 ? 's' : ''} sur ${t}</small></span><span aria-hidden="true">→</span></a></section>`; };
+const starCard = () => { const [n, t] = doneCount(cur); return `<section><a class="pots cb" href="#defis"><span class="stars">${Array.from({ length: t }, (_, i) => star(i < n)).join('')}</span><span>Défis du mois<small>${n} étoile${n > 1 ? 's' : ''} sur ${t}</small></span></a></section>`; };
 
 /** Trajet vers l'objectif : la fusée avance avec l'épargne */
 function journey(p) {
@@ -518,22 +553,32 @@ function readCommon() {
   return { name: val('fN'), cat: val('fC') || 'Achats', group: val('fG') || null, day };
 }
 
-function newDlg() {
+const GAINS = ['Prime', 'Remboursement', 'Vente', 'Aide', 'Cadeau'];
+function newDlg(dir = 'out', need = null) {
   let ew;
-  const opts = C.range(C.firstMonth(S, cur), C.add(C.nowMonth(), 24)).map(m => `<option value="${m}" ${m === cur ? 'selected' : ''}>${esc(cap(mName(m)))}</option>`).join('');
-  openDlg(`<h2>Ajouter une somme</h2>${common()}
-  <div class="two">${money('fA', 'Montant', null)}<label>Sens<select id="fW"><option value="out">Dépense</option><option value="in">Rentrée</option></select></label></div>
-  <fieldset><legend>Rythme</legend><label class="opt"><input type="radio" name="ry" value="once" checked>Une seule fois</label><label class="opt"><input type="radio" name="ry" value="n">Plusieurs mensualités</label><label class="opt"><input type="radio" name="ry" value="fix">Tous les mois, sans fin</label></fieldset>
-  <div class="two"><label>À partir de<select id="fF">${opts}</select></label><label id="lNb">Nombre de mensualités<input id="fNb" inputmode="numeric" value="3"></label></div>
-  <p class="note" id="tot"></p>${catGroup()}${essBox(false)}${foot('Ajouter')}`, () => {
-    const c = readCommon(), a = amt('fA'), ry = form.elements.ry.value, n = +val('fNb');
+  const opts = C.range(C.firstMonth(S, cur), C.add(C.nowMonth(), 24)).map(m => `<option value="${m}" ${m === cur ? 'selected' : ''}>${esc(cap(mName(m)))}</option>`).join(''), v = C.view(S, cur), way = () => form.elements.dw.value;
+  openDlg(`<h2>Ajouter</h2><div class="seg" role="radiogroup" aria-label="Type">${[['out', 'Dépense'], ['in', 'Rentrée d’argent']].map(([k, t]) => `<label><input type="radio" name="dw" value="${k}" ${k === dir ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>${common()}
+  <div class="chips" data-w="in">${GAINS.map(g => `<button type="button" data-g="${g}">${g}</button>`).join('')}</div>
+  ${money('fA', 'Montant', need)}
+  <fieldset><legend>Rythme</legend><label class="opt"><input type="radio" name="ry" value="once" checked>Une seule fois</label><label class="opt"><input type="radio" name="ry" value="n">Plusieurs mois</label><label class="opt"><input type="radio" name="ry" value="fix">Tous les mois, sans fin</label></fieldset>
+  <div class="two"><label>À partir de<select id="fF">${opts}</select></label><label id="lNb">Nombre de mois<input id="fNb" inputmode="numeric" value="3"></label></div>
+  <p class="note" id="tot"></p><div class="sect" data-w="out">${catGroup()}${essBox(false)}</div>
+  <div class="sect" data-w="in"><label class="opt"><input type="checkbox" id="fR" checked>L’argent est déjà arrivé</label></div><div class="prev"><div><span>Fin de mois, ${esc(mName(cur, { month: 'long' }))}</span><strong id="p2"></strong></div></div>${foot('Ajouter')}`, () => {
+    const isIn = way() === 'in', c = readCommon(), a = amt('fA'), ry = form.elements.ry.value, n = +val('fNb'), from = val('fF');
     if (typeof c === 'string') return c;
     if (!(a > 0)) return 'Indique un montant supérieur à zéro.';
-    if (ry === 'n' && !(Number.isInteger(n) && n >= 2 && n <= 360)) return 'Indique entre 2 et 360 mensualités.';
-    const id = newId();
-    saveItem(id, { ...c, ess: ew.get(), kind: 'line', dir: val('fW'), from: val('fF'), to: null, count: ry === 'once' ? 1 : ry === 'n' ? n : null, amounts: [{ from: val('fF'), amount: a }], order: Date.now() });
-    toast(`${c.name} ajouté.`, () => guard(deleteDoc(doc(db, 'items', id))));
-  }, () => { ew?.sync(); const ry = form.elements.ry.value, a = amt('fA'), n = +val('fNb'); $('#lNb').hidden = ry !== 'n'; $('#tot').textContent = ry === 'n' && a > 0 && n > 1 ? `Total : ${eur(C.r2(a * n))}, jusqu’en ${mName(C.add(val('fF'), n - 1))}.` : ''; });
+    if (ry === 'n' && !(Number.isInteger(n) && n >= 2 && n <= 360)) return 'Indique entre 2 et 360 mois.';
+    const id = newId(), got = isIn && $('#fR').checked;
+    saveItem(id, { ...c, ...(isIn ? { cat: 'Revenus', group: null, day: null } : {}), ess: isIn ? null : ew.get(), kind: 'line', dir: way(), from, to: null, count: ry === 'once' ? 1 : ry === 'n' ? n : null, amounts: [{ from, amount: a }], order: Date.now() });
+    if (got) saveMonth(from, { done: { [id]: stamp() } });
+    toast(`${c.name} ajouté.`, () => { guard(deleteDoc(doc(db, 'items', id))); if (got) saveMonth(from, { done: { [id]: deleteField() } }); });
+  }, () => {
+    ew?.sync(); const isIn = way() === 'in', ry = form.elements.ry.value, a = amt('fA'), n = +val('fNb'), from = val('fF');
+    form.querySelectorAll('[data-w]').forEach(x => { x.hidden = x.dataset.w !== way(); });
+    $('#lNb').hidden = ry !== 'n'; $('#tot').textContent = ry === 'n' && a > 0 && n > 1 ? `Total : ${eur(C.r2(a * n))}, jusqu’en ${mName(C.add(from, n - 1))}.` : '';
+    const here = from === cur || (from < cur && ry !== 'once'); $('#p2').textContent = !(a > 0) || !here ? eur(v.end) : `${eur(v.end)} → ${eur(C.r2(v.end + (isIn ? a : -a)))}`;
+  });
+  form.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { $('#fN').value = b.dataset.g; });
   ew = essWatch(() => C.isEssential(val('fN'), val('fC'), null), null); ew.sync();
 }
 
@@ -610,7 +655,8 @@ const A = {
   go: d => { const m = C.add(cur, +d.n); if (m >= C.firstMonth(S, cur)) { cur = m; render(); } },
   today: () => { cur = startMonth(); render(); },
   open: d => { cur = d.m; location.hash = '#mois'; },
-  salary: salaryDlg, pots: potsDlg, new: newDlg, edit: d => editDlg(d.id),
+  salary: salaryDlg, pots: potsDlg, new: () => newDlg(), income: d => newDlg('in', d.n ? +d.n : null),
+  all: () => { const ds = [...document.querySelectorAll('details[data-k^="m:"]')], o = !ds.some(d => d.open); ds.forEach(d => { d.open = o; }); }, edit: d => editDlg(d.id),
   tick: d => {
     navigator.vibrate?.(12);
     const m = cur, ids = d.id.split(' '), ls = C.monthLines(S, m).filter(l => ids.includes(l.item.id));

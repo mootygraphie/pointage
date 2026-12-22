@@ -263,3 +263,23 @@ export function analysis(S, months, doneOnly = false, today = isoDay()) {
     top: Object.entries(cats).sort((a, b) => b[1] - a[1])[0] ?? null, place: [...places.values()].filter(p => p.n >= 3).sort((a, b) => b.total - a.total)[0] ?? null,
     day: buys >= 10 ? week.indexOf(Math.max(...week)) : null };
 }
+
+/* ---------- Santé du mois : ce que dit la couleur du bouton central ---------- */
+/** state : 'unknown' (solde de départ absent), 'good', 'warn' ou 'bad'. why : première raison, la plus grave. */
+export function health(S, m, today = isoDay()) {
+  const v = view(S, m), c = conso(S, m, today), over = Math.max(0, -(c.left ?? 0)), end = r2(v.end - over);
+  if (v.openingKind === 'missing') return { state: 'unknown', end, over, why: 'opening' };
+  if (end < 0) return { state: 'bad', end, over, why: 'end' };
+  const now = m === today.slice(0, 7), short = now ? upcoming(S, today).short : 0, p = now ? pace(S, m, today) : null;
+  if (short > 0) return { state: 'warn', end, over, why: 'short', amount: short };
+  if (over > 0) return { state: 'warn', end, over, why: 'over', amount: over };
+  if (p != null && p < -c.budget * .1) return { state: 'warn', end, over, why: 'pace', amount: -p };
+  if (end < v.income * .03) return { state: 'warn', end, over, why: 'thin' };
+  return { state: 'good', end, over, why: null };
+}
+
+/** Avancement d'une section, en montant. 100 seulement quand tout est passé. */
+export function progress(lines) {
+  const n = lines.length, k = lines.filter(l => l.done).length, tot = r2(lines.reduce((s, l) => s + l.amount, 0)), ok = r2(lines.filter(l => l.done).reduce((s, l) => s + l.amount, 0));
+  return { n, k, tot, ok, left: r2(tot - ok), pct: n && k === n ? 100 : Math.min(99, Math.floor(tot > 0 ? ok / tot * 100 : n ? k / n * 100 : 0)) };
+}

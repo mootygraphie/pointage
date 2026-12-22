@@ -44,3 +44,11 @@ test('essentiel et non-essentiel', () => {
   S.conso = { '2026-12': { e: { a: { d: '2026-12-02', a: 60, c: 'Courses', at: 1 }, b: { d: '2026-12-03', a: 40, c: 'Restos', n: 'Paul', at: 2 }, c: { d: '2026-12-04', a: 10, c: 'Restos', n: 'paul', at: 3 }, d: { d: '2026-12-05', a: 20, c: 'Restos', n: 'Paul', at: 4, s: true } } } };
   const a = C.analysis(S, ['2026-12']); assert.deepEqual([a.non, a.ess, a.open, a.monthly], [80, 725.1, 180, 30]); assert.deepEqual(a.list.map(x => [x.name.toLowerCase(), x.n, x.total]), [['paul', 2, 50], ['tv', 1, 30]]);
   assert.deepEqual(a.top, ['Restos', 50]); assert.equal(a.place.n, 3); assert.equal(a.day, null); });
+test('santé du mois et avancement', () => {
+  const S = state(); assert.equal(C.health(S, '2026-12', '2026-12-05').state, 'unknown');
+  S.months['2026-12'] = { opening: 0 }; const e = C.view(S, '2026-12').end; assert.equal(C.health(S, '2026-12', '2026-12-05').state, 'good');
+  S.months['2026-12'].opening = 10 - e; assert.deepEqual([C.health(S, '2026-12', '2026-11-05').state, C.health(S, '2026-12', '2026-11-05').why], ['warn', 'thin']);
+  S.items.push({ id: 'prime', name: 'Prime', cat: 'Revenus', kind: 'line', dir: 'in', from: '2026-12', to: null, count: 1, amounts: [{ from: '2026-12', amount: 500 }], order: 9 });
+  assert.equal(C.health(S, '2026-12', '2026-11-05').state, 'good'); assert.equal(C.view(S, '2027-01').income, C.view(S, '2026-12').income - 500);
+  S.months['2026-12'].opening = -e - 600; const h = C.health(S, '2026-12', '2026-11-05'); assert.deepEqual([h.state, h.end], ['bad', -100]);
+  const l = (amount, done) => ({ amount, done }); assert.equal(C.progress([l(999, {}), l(1, null)]).pct, 99); assert.equal(C.progress([l(5, {}), l(1, {})]).pct, 100); assert.equal(C.progress([l(5, null)]).pct, 0); });
