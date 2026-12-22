@@ -479,9 +479,9 @@ function stationSvg(n) {
   <rect x="128" y="74" width="64" height="62" rx="18" fill="#f6effc"/><path d="M174 74a18 18 0 0118 18v26a18 18 0 01-18 18z" fill="#cdb9e8"/><circle cx="156" cy="105" r="14" fill="#170a35"/><path d="M148 99a10 10 0 0110-5" stroke="#b79cf5" stroke-width="3"/>${g(7, '<path d="M182 130l58 72 20-14z" fill="#ffe9b0" opacity=".45"/><circle cx="182" cy="128" r="9" fill="#ffc44d"/>')}</svg>`;
 }
 function stationFold(g) {
-  const t = C.station(g.saved);
-  return `<article class="card fold tool"><details data-k="m:station"><summary>${icon('Épargne')}<h3>Ta station spatiale<small>${t.next ? `${esc(t.next[1])} dans ${eur(C.r2(t.next[0] - g.saved))}` : 'Station complète'}</small></h3><span class="pc num">${t.n}/${C.MODULES.length}</span>${CHEV}<span class="pbar" style="--k:var(--c8)"><i style="width:${t.p * 100}%"></i></span></summary>
-    <div class="dock">${stationSvg(t.n)}</div><ul class="wl">${C.MODULES.map(([a, n], i) => `<li class="${i < t.n ? '' : 'off'}">${star(i < t.n)}<span>${n}<small>${eur0(a)}</small></span></li>`).join('')}</ul><p class="note">Elle se construit avec l’épargne que tu pointes : ${eur(g.saved)} versés depuis le début. Un retrait ne la démonte pas.</p></details></article>`;
+  const t = C.station(g.total);
+  return `<article class="card fold tool"><details data-k="m:station"><summary>${icon('Épargne')}<h3>Ta station spatiale<small>${t.next ? `${esc(t.next[1])} dans ${eur(C.r2(t.next[0] - g.total))}` : 'Station complète'}</small></h3><span class="pc num">${t.n}/${C.MODULES.length}</span>${CHEV}<span class="pbar" style="--k:var(--c8)"><i style="width:${t.p * 100}%"></i></span></summary>
+    <div class="dock">${stationSvg(t.n)}</div><ul class="wl">${C.MODULES.map(([a, n], i) => `<li class="${i < t.n ? '' : 'off'}">${star(i < t.n)}<span>${n}<small>${eur0(a)}</small></span></li>`).join('')}</ul><p class="note">Elle suit ce que tu as vraiment de côté : ${eur(g.total)} entre le livret et la tirelire. Après un retrait, ajuste tes soldes : les modules s’éteignent, puis se rallument quand l’épargne remonte.</p><div class="btns"><button data-a="pots">Ajuster les soldes</button></div></details></article>`;
 }
 
 /* Bilan de la semaine */

@@ -70,4 +70,4 @@ test('et si, agenda, station', async () => {
   const R = C.reminders(S, '2026-12-05'); assert.ok(R.undated.includes('loyer')); const tv = R.list.find(x => x.name === 'tv'); assert.deepEqual([tv.date, tv.count], ['2026-12-31', null]);
   const { ics, rule, google } = await import('../public/agenda.js'); assert.equal(rule(tv), 'FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1'); assert.equal(rule({ date: '2027-01-05', count: 3 }), 'FREQ=MONTHLY;BYMONTHDAY=5;COUNT=3'); assert.equal(rule({ date: '2027-01-05', count: 1 }), null);
   const f = ics([{ ...tv, title: 'Télé, 30 €; ' + 'é'.repeat(60) }]); assert.ok(f.includes('DTEND;VALUE=DATE:20270101')); assert.ok(f.split('\r\n').every(l => Buffer.byteLength(l) <= 75)); assert.ok(f.includes('Télé\\, 30 €\\;')); assert.ok(google({ ...tv, title: 'a&b' }).includes('text=a%26b'));
-  assert.deepEqual([C.station(0).n, C.station(950).n, C.station(9999).next], [0, 3, null]); });
+  assert.deepEqual([C.station(0).n, C.station(950).n, C.station(9999).next], [0, 3, null]); assert.deepEqual([C.station(850).n, C.station(-20)], [2, { n: 0, next: C.MODULES[0], p: 0 }]); });

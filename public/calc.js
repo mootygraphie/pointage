@@ -361,4 +361,4 @@ export function reminders(S, today = isoDay()) {
 
 /* ---------- Station spatiale : un module par palier d'épargne versée ---------- */
 export const MODULES = [[200, 'Panneaux solaires'], [500, 'Antenne'], [900, 'Serre'], [1400, 'Laboratoire'], [2000, 'Quai de fusée'], [2600, 'Observatoire'], [3600, 'Anneau de vie'], [5000, 'Phare stellaire']];
-export function station(saved) { const n = MODULES.filter(m => saved >= m[0]).length, next = MODULES[n] ?? null, from = n ? MODULES[n - 1][0] : 0; return { n, next, p: next ? (saved - from) / (next[0] - from) : 1 }; }
+export function station(total) { const saved = Math.max(0, total), n = MODULES.filter(m => saved >= m[0]).length, next = MODULES[n] ?? null, from = n ? MODULES[n - 1][0] : 0; return { n, next, p: next ? (saved - from) / (next[0] - from) : 1 }; }
