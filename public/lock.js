@@ -1,15 +1,17 @@
-// Verrou de l'appli : code à 4 chiffres, et Face ID / empreinte en option.
+// Verrou de l'appli : code à 6 chiffres, et Face ID / empreinte en option.
 // C'est un verrou d'écran. La vraie barrière reste la connexion Google et les règles de la base.
 const b64 = u => btoa(String.fromCharCode(...new Uint8Array(u))), raw = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const rnd = n => crypto.getRandomValues(new Uint8Array(n));
 const box = { get: k => { try { return JSON.parse(localStorage[k] ?? 'null'); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage[k] = JSON.stringify(v); } catch { /* stockage bloqué */ } } };
 export const store = box;
+/** Longueur des nouveaux codes. Un code créé avant, sans longueur enregistrée, en a 4. */
+export const LEN = 6, size = lock => lock?.len ?? 4;
 
 async function derive(pin, salt) {
   const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
   return b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: raw(salt), iterations: 200000 }, k, 256));
 }
-export async function makeLock(pin) { const salt = b64(rnd(16)); return { salt, hash: await derive(pin, salt) }; }
+export async function makeLock(pin) { const salt = b64(rnd(16)); return { salt, hash: await derive(pin, salt), len: pin.length }; }
 
 /** Essais ratés : 5 libres, puis une attente qui double de 30 s à 15 min */
 export const wait = () => Math.max(0, Math.ceil(((box.get('pinTries')?.until ?? 0) - Date.now()) / 1000));
@@ -35,16 +37,16 @@ export async function bioAsk() {
 }
 
 /** Clavier : résout avec le code saisi. onPin renvoie null si c'est bon, sinon le message à afficher. */
-export function pad(root, { title, text = '', extra = '', onPin, actions = {} }) {
+export function pad(root, { title, text = '', extra = '', onPin, len = LEN, actions = {} }) {
   let v = '', busy = false, tick;
-  root.innerHTML = `<div class="pin"><h1>${title}</h1><p id="pinMsg" role="status">${text}</p><div class="dots" role="img" aria-label="Code">${'<i></i>'.repeat(4)}</div>
+  root.innerHTML = `<div class="pin"><h1>${title}</h1><p id="pinMsg" role="status">${text}</p><div class="dots" role="img" aria-label="Code">${'<i></i>'.repeat(len)}</div>
     <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-n="${n}">${n}</button>`).join('')}<span></span><button data-n="0">0</button><button data-n="x" aria-label="Effacer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.500h11v13H9L3 12zM12 9.500l5 5M17 9.500l-5 5"/></svg></button></div><div class="pinx">${extra}</div></div>`;
   const msg = root.querySelector('#pinMsg'), dots = [...root.querySelectorAll('.dots i')], draw = () => dots.forEach((d, i) => d.classList.toggle('on', i < v.length));
   const hold = () => { clearInterval(tick); const f = () => { const s = wait(); if (!root.contains(msg)) return clearInterval(tick); if (s) msg.textContent = `Trop d’essais. Réessaie dans ${s > 90 ? `${Math.ceil(s / 60)} min` : `${s} s`}.`; else { msg.textContent = text; clearInterval(tick); } }; f(); tick = setInterval(f, 1000); };
   async function key(k) {
     if (busy) return;
-    if (k === 'x') v = v.slice(0, -1); else if (v.length < 4) v += k;
-    draw(); if (v.length < 4 || k === 'x') return;
+    if (k === 'x') v = v.slice(0, -1); else if (v.length < len) v += k;
+    draw(); if (v.length < len || k === 'x') return;
     busy = true; const e = await onPin(v); busy = false; if (e == null) return;
     v = ''; draw(); msg.textContent = e; const d = root.querySelector('.dots'); d?.classList.remove('no'); void d?.offsetWidth; d?.classList.add('no'); if (wait()) hold();
   }

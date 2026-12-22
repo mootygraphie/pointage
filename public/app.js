@@ -93,7 +93,7 @@ function lockGate() {
 }
 function askPin() {
   stage = 'ask'; const bio = K.bioOn(S.config.lock);
-  showLock({ title: 'Ton code', text: 'Entre tes 4 chiffres', extra: `${bio ? '<button data-p="bio">Face ID ou empreinte</button>' : ''}<button data-p="lost" class="link">Code oublié</button>`,
+  showLock({ title: 'Ton code', len: K.size(S.config.lock), text: `Entre tes ${K.size(S.config.lock)} chiffres`, extra: `${bio ? '<button data-p="bio">Face ID ou empreinte</button>' : ''}<button data-p="lost" class="link">Code oublié</button>`,
     onPin: async v => { if (K.wait()) return ''; if (await K.check(v, S.config.lock)) { if (S.config.lock.resetAt) saveLock({ resetAt: deleteField() }); unlock(); return null; } return 'Ce n’est pas le bon code.'; },
     actions: { timed: true, bio: async msg => { if (await K.bioAsk()) unlock(); else msg.textContent = 'Non reconnu. Entre ton code.'; }, lost: lostPin } });
 }
@@ -108,12 +108,12 @@ function newPin(done, skip) {
   stage = 'new'; let first = '';
   const ask = (title, text) => showLock({ title, text, extra: skip ? '<button data-p="later" class="link">Plus tard</button>' : '',
     onPin: async v => {
-      if (!first) { if (/^(\d)\1{3}$/.test(v) || '01234567890'.includes(v) || '9876543210'.includes(v)) return 'Trop facile à deviner. Choisis-en un autre.'; first = v; ask('Confirme ton code', 'Entre-le une seconde fois'); return null; }
+      if (!first) { if (/^(\d{1,3})\1+$/.test(v) || '01234567890'.includes(v) || '9876543210'.includes(v)) return 'Trop facile à deviner. Choisis-en un autre.'; first = v; ask('Confirme ton code', 'Entre-le une seconde fois'); return null; }
       if (v !== first) { first = ''; ask('Choisis ton code', 'Les deux codes étaient différents. Recommence.'); return null; }
       const lock = await K.makeLock(v); S.config = { ...S.config, lock }; guard(setDoc(doc(db, 'config', 'main'), { lock: { ...lock, resetAt: deleteField() } }, { merge: true })); K.store.set('pinTries', null);
       if (await K.bioReady()) offerBio(lock, done); else done(); return null;
     }, actions: { later: () => { K.store.set('pinLater', Date.now() + 30 * 864e5); done(); } } });
-  ask('Choisis ton code', '4 chiffres, demandés à chaque ouverture');
+  ask('Choisis ton code', `${K.LEN} chiffres, demandés à chaque ouverture`);
 }
 function offerBio(lock, done) {
   $('#lock').innerHTML = '<div class="pin"><h1>Plus rapide</h1><p id="pinMsg" role="status">Ouvre l’appli avec Face ID ou ton empreinte. Ton code reste valable.</p><div class="pinx"><button data-p="yes">Activer</button><button data-p="no" class="link">Non merci</button></div></div>';
@@ -122,7 +122,7 @@ function offerBio(lock, done) {
 }
 /** Redemande le code actuel avant un réglage sensible */
 function confirmPin(then) {
-  showLock({ title: 'Ton code actuel', text: 'Pour confirmer que c’est bien toi', extra: '<button data-p="no" class="link">Annuler</button>', onPin: async v => { if (K.wait()) return ''; if (await K.check(v, S.config.lock)) { then(); return null; } return 'Ce n’est pas le bon code.'; }, actions: { timed: true, no: unlock } });
+  showLock({ title: 'Ton code actuel', len: K.size(S.config.lock), text: 'Pour confirmer que c’est bien toi', extra: '<button data-p="no" class="link">Annuler</button>', onPin: async v => { if (K.wait()) return ''; if (await K.check(v, S.config.lock)) { then(); return null; } return 'Ce n’est pas le bon code.'; }, actions: { timed: true, no: unlock } });
 }
 document.addEventListener('keydown', e => { if (!$('#lock').hidden && !e.ctrlKey && !e.metaKey) $('#lock').onkey?.(e); });
 let away = 0;
@@ -585,8 +585,8 @@ function setDlg(page = '') {
       };
       $('#sA').onclick = remindDlg;
     },
-    sec: () => show('Sécurité', lock ? `<p class="note">Ton code est demandé à chaque ouverture, et après 2 minutes en arrière-plan.</p>${sBox(sRow('data-a="lockNow"', sico('sec', 'var(--c6)'), 'Verrouiller maintenant', '', ''))}${sBox(sRow('data-a="pinNew"', '', 'Changer le code'), bioOk && sRow('data-a="bio"', '', 'Face ID ou empreinte', 'Sur cet appareil', `<span class="sw ${bio ? 'on' : ''}" aria-hidden="true"></span>`).replace('<button', `<button role="switch" aria-checked="${!!bio}"`))}${sBox(sRow('data-a="pinOff"', '', 'Supprimer le code', '', '', 'danger'))}`
-      : `<p class="note">Un code à 4 chiffres protège l’appli, même si quelqu’un a ton téléphone en main.</p>${sBox(sRow('data-a="pinNew"', sico('sec', 'var(--c6)'), 'Créer un code'))}`),
+    sec: () => show('Sécurité', lock ? `<p class="note">Ton code est demandé à chaque ouverture, et après 2 minutes en arrière-plan.</p>${sBox(sRow('data-a="lockNow"', sico('sec', 'var(--c6)'), 'Verrouiller maintenant', '', ''))}${sBox(sRow('data-a="pinNew"', '', 'Changer le code', K.size(lock) < K.LEN ? 'Passe à 6 chiffres, plus sûr' : ''), bioOk && sRow('data-a="bio"', '', 'Face ID ou empreinte', 'Sur cet appareil', `<span class="sw ${bio ? 'on' : ''}" aria-hidden="true"></span>`).replace('<button', `<button role="switch" aria-checked="${!!bio}"`))}${sBox(sRow('data-a="pinOff"', '', 'Supprimer le code', '', '', 'danger'))}`
+      : `<p class="note">Un code à 6 chiffres protège l’appli, même si quelqu’un a ton téléphone en main.</p>${sBox(sRow('data-a="pinNew"', sico('sec', 'var(--c6)'), 'Créer un code'))}`),
   };
   P[page]();
 }
