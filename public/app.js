@@ -4,6 +4,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import * as C from './calc.js';
 import * as K from './lock.js';
 import * as G from './agenda.js';
+import { orb, ORBS } from './orb.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -205,10 +206,11 @@ document.addEventListener('toggle', e => {
 const MOOD = { unknown: 'Mois', good: 'Tranquille', warn: 'Serré', bad: 'Mal barré' };
 const whole = n => (n < 0 ? '−' : '+') + eur0(Math.abs(n)).replace(/[−-]/, '');
 /** Bouton central : couleur et solde prévu du mois en cours */
+let coreKey = '';
 function core() {
-  const h = C.health(S, startMonth()), a = $('#core');
-  a.dataset.s = h.state; a.querySelector('b').textContent = h.state === 'unknown' ? '' : whole(h.end); a.querySelector('em').textContent = MOOD[h.state];
-  a.setAttribute('aria-label', h.state === 'unknown' ? 'Mois en cours' : `Mois en cours : ${MOOD[h.state].toLowerCase()}, ${whole(h.end)} prévus en fin de mois`);
+  const m = startMonth(), h = C.health(S, m), l = C.limits(S, C.view(S, m).income), p = C.margin(h, l), kind = S.config.set?.btn ?? 'anneau', a = $('#core'), k = `${kind}${h.state}${p.toFixed(3)}`;
+  a.dataset.s = h.state; a.setAttribute('aria-label', h.state === 'unknown' ? 'Mois en cours' : `Mois en cours : ${MOOD[h.state].toLowerCase()}, ${whole(h.end)} prévus en fin de mois`);
+  if (k !== coreKey) { coreKey = k; a.querySelector('span').innerHTML = orb(kind, h.state, p); }
 }
 $('#core').addEventListener('click', () => { if (S.items.length) { cur = startMonth(); if (tab() === 'mois') { render(); scrollTo({ top: 0, behavior: 'smooth' }); } } });
 
@@ -259,7 +261,7 @@ function soonCard() {
   const say = n => n < -1 ? `attendu il y a ${-n} jours` : n === -1 ? 'attendu hier' : n === 0 ? 'aujourd’hui' : n === 1 ? 'demain' : `dans ${n} jours`;
   const f = [...g.values()].find(e => e.n >= 0) ?? [...g.values()][0], late = [...g.values()].filter(e => e.n < 0).length, rest = g.size - 1;
   return `<section class="card fold soon"><details data-k="m:soon"><summary><span class="day"><b>${+f.date.slice(8)}</b>${esc(dayName(f.date, { month: 'short' }))}</span><h3>${esc(f.name)} ${say(f.n)}<small>${late && f.n >= 0 ? `${late} en retard, ` : ''}${rest ? `${g.size} paiements, ` : ''}${eur(u.need)} d’ici ${span7()} jours</small></h3>${CHEV}</summary>
-    ${[...g.values()].map(e => `<div class="up ${e.n < 0 ? 'late' : ''}"><span class="day"><b>${+e.date.slice(8)}</b>${esc(dayName(e.date, { month: 'short' }))}</span><div>${esc(e.name)}<small>${say(e.n)}${e.sure ? '' : ', à peu près'}</small></div><span class="num">${e.item.dir === 'in' ? '+ ' : ''}${eur(e.amount)}</span></div>`).join('')}</details>${u.short ? `<p class="alert">Il manquera ${eur(u.short)} sur ton compte pour couvrir ces paiements.</p>` : ''}</section>`;
+    ${[...g.values()].map(e => `<div class="up ${e.n < 0 ? 'late' : ''}"><span class="day"><b>${+e.date.slice(8)}</b>${esc(dayName(e.date, { month: 'short' }))}</span><div>${esc(e.name)}<small>${say(e.n)}${e.sure ? '' : ', à peu près'}</small></div><span class="num">${e.item.dir === 'in' ? '+ ' : ''}${eur(e.amount)}</span></div>`).join('')}</details>${u.short ? `<p class="alert">Il manquera ${eur(u.short)} sur ton compte pour couvrir ces paiements${S.config.set?.od ? ', même avec ton découvert' : ''}.</p>` : ''}</section>`;
 }
 
 const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/></svg>';
@@ -273,8 +275,8 @@ const byDate = (x, y) => (x.when?.date ?? '9') < (y.when?.date ?? '9') ? -1 : (x
 const rows = ls => [...grouped(ls.filter(l => !l.done)).sort(byDate), ...grouped(ls.filter(l => l.done)).sort((x, y) => y.ls[0].done.at - x.ls[0].done.at)].map(g => row(g)).join('');
 
 function moodCard(v) {
-  const h = C.health(S, cur), t = { opening: 'Saisis ton solde avant le salaire pour savoir où tu en es.', end: `Il manquera ${eur(-h.end)} en fin de mois${h.over ? ', dépassement CB compris' : ''}.`,
-    short: `Il manque ${eur(h.amount ?? 0)} sur le compte pour les ${span7()} prochains jours.`, over: `Ton budget CB est dépassé de ${eur(h.amount ?? 0)}.`, pace: `Tu dépenses trop vite avec ta CB : ${eur(h.amount ?? 0)} au-dessus du rythme.`, thin: `La marge est mince : ${eur(h.end)} en fin de mois.`, low: `Il restera ${eur(h.end)} en fin de mois, sous ton seuil rouge de ${eur0(h.lim?.red ?? 0)}.` }[h.why] ?? `Tout est couvert, il te restera ${eur(h.end)}.`;
+  const h = C.health(S, cur), t = { opening: 'Saisis ton solde avant le salaire pour savoir où tu en es.', end: `${h.lim?.od ? (h.state === 'bad' && -h.end > h.lim.od ? `Tu finiras le mois à ${eur(h.end)}, soit ${eur(C.r2(-h.end - h.lim.od))} au-delà de ton découvert autorisé` : `Tu finiras le mois à ${eur(h.end)}, dans ton découvert autorisé de ${eur0(h.lim.od)}`) : `Il manquera ${eur(-h.end)} en fin de mois`}${h.over ? ', dépassement CB compris' : ''}.`,
+    short: `Il manque ${eur(h.amount ?? 0)} sur le compte pour les ${span7()} prochains jours${h.lim?.od || S.config.set?.od ? ', découvert compris' : ''}.`, over: `Ton budget CB est dépassé de ${eur(h.amount ?? 0)}.`, pace: `Tu dépenses trop vite avec ta CB : ${eur(h.amount ?? 0)} au-dessus du rythme.`, thin: `La marge est mince : ${eur(h.end)} en fin de mois.`, low: `Il restera ${eur(h.end)} en fin de mois, sous ton seuil rouge de ${eur0(h.lim?.red ?? 0)}.` }[h.why] ?? `Tout est couvert, il te restera ${eur(h.end)}.`;
   return h.state === 'unknown' ? '' : `<div class="mood" data-s="${h.state}"><i></i><p><strong>${MOOD[h.state]}</strong>${t}</p>${h.state === 'bad' ? `<button data-a="income" data-n="${C.r2(h.lim.red - h.end)}">Ajouter une rentrée</button>` : ''}</div>`;
 }
 
@@ -304,6 +306,7 @@ function monthPage() {
   <div class="pad home">
     ${installCard()}
     ${late.length ? `<div class="warn"><span>${late.length} ${late.length > 1 ? 'paiements ne sont pas passés' : 'paiement n’est pas passé'} en ${esc(mName(prev, { month: 'long' }))}.</span><span><button data-a="go" data-n="-1">Voir</button> <button data-a="carry">Reporter ici</button></span></div>` : ''}
+    ${S.config.set?.od == null ? `<form class="card ask" id="odF"><label>Quel est ton découvert autorisé ?<input id="odI" inputmode="decimal" autocomplete="off" placeholder="0,00"></label><button class="pink">Enregistrer</button><p class="note">Le bouton ne passera au rouge qu’au-delà. Mets 0 si tu n’en as pas.</p></form>` : ''}
     ${recapNew() ? '<button class="card news" data-a="recap"><span class="stars">' + star(true) + '</span><span>Ton bilan de la semaine est prêt<small>Moins d’une minute à parcourir</small></span></button>' : ''}
     ${soonCard()}
     <div class="top"><h2>${v.passed.length} sur ${v.outs.length} pointées</h2><button class="link" id="allBtn" data-a="all">Tout ouvrir</button><button data-a="new" class="add"><b aria-hidden="true">+</b><span>Ajouter</span></button></div>
@@ -515,6 +518,12 @@ function remindDlg() {
 }
 
 /* ---------- Réglages ---------- */
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'odF') return; e.preventDefault();
+  const v = amt('odI'); if (v == null) return toast('Indique un montant, ou 0.');
+  const od = Math.abs(v), c = S.config.set ?? {}, set = { ...c, od, red: !c.red ? -od : c.red };
+  S.config = { ...S.config, set }; guard(setDoc(doc(db, 'config', 'main'), { set }, { merge: true })); render(); toast(od ? `C’est noté : le rouge commence sous ${eur0(-od)}.` : 'C’est noté : pas de découvert.');
+});
 const WHEN = ['Le jour même', 'La veille', '2 jours avant', '3 jours avant'];
 const span7 = () => S.config.set?.span ?? 7;
 const rem = () => ({ days: S.config.set?.days ?? 1, hour: S.config.set?.hour ?? 18, amounts: S.config.set?.amounts !== false });
@@ -544,16 +553,19 @@ async function notifyStart() {
 function setDlg() {
   const c = S.config.set ?? {}, r = rem(), lim = C.limits(S, C.view(S, startMonth()).income), box = (id, on, t) => `<label class="opt"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}>${t}</label>`, sel = (id, v, l) => `<select id="${id}">${l.map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
   const lv = (id, t, v) => `<label>${t}<input id="${id}" inputmode="text" autocomplete="off" value="${v < 0 ? '-' : ''}${field(Math.abs(v))}"></label>`;
-  openDlg(`<h2>Réglages</h2><fieldset class="setf"><legend>Couleur du bouton du milieu</legend><p class="note">Selon le solde prévu en fin de mois.</p><div class="two">${lv('sR', 'Rouge en dessous de', lim.red)}${lv('sG', 'Vert à partir de', lim.green)}</div><div class="lims" id="lims"></div>${box('sE', lim.early, 'Passer aussi à l’orange si un paiement proche n’est pas couvert, ou si la CB va trop vite')}</fieldset>
+  openDlg(`<h2>Réglages</h2><fieldset class="setf"><legend>Bouton du milieu</legend><div class="orbs">${Object.entries(ORBS).map(([k, t]) => `<label><input type="radio" name="sO" value="${k}" ${k === (c.btn ?? 'anneau') ? 'checked' : ''}><span data-o="${k}"></span>${t}</label>`).join('')}</div></fieldset>
+  <fieldset class="setf"><legend>Couleurs et découvert</legend><p class="note">Selon le solde prévu en fin de mois.</p>${lv('sV', 'Découvert autorisé', lim.od)}<div class="two">${lv('sR', 'Rouge en dessous de', lim.red)}${lv('sG', 'Vert à partir de', lim.green)}</div><div class="lims" id="lims"></div>${box('sE', lim.early, 'Passer aussi à l’orange si un paiement proche n’est pas couvert, ou si la CB va trop vite')}</fieldset>
   <fieldset class="setf"><legend>Dans l’appli</legend>${box('sS', c.soon !== false, 'Annoncer les paiements à venir')}<label>Combien de temps à l’avance${sel('sN', span7(), [[3, '3 jours'], [7, '7 jours'], [14, '14 jours']])}</label>${box('sB', c.recap !== false, 'Annoncer le bilan de la semaine')}</fieldset>
   <fieldset class="setf"><legend>Rappels sur le téléphone</legend><div class="two"><label>Me prévenir${sel('sD', r.days, WHEN.map((t, i) => [i, t]))}</label><label>Heure (agenda)${sel('sH', r.hour, [8, 9, 12, 18, 19, 20].map(h => [h, `${h} h`]))}</label></div>${box('sM', r.amounts, 'Afficher les montants')}
   ${canNotify ? `${box('sP', notifyOn(), 'Notifications de l’appli sur cet appareil')}<p class="note">L’appli doit être installée. Le téléphone choisit le moment de l’envoi : pour une heure précise, utilise l’agenda.</p>` : '<p class="note">Ce navigateur ne permet pas à l’appli d’envoyer des notifications quand elle est fermée. L’agenda s’en charge.</p>'}<div class="btns"><button type="button" id="sA">Mettre mes rappels dans l’agenda</button></div></fieldset>${foot('Enregistrer')}`, () => {
-    const red = amt('sR'), green = amt('sG'); if (red == null || green == null) return 'Indique deux seuils valides.'; if (green < red) return 'Le seuil vert doit être au moins égal au seuil rouge.';
-    const on = id => $(id).checked, set = { red, green, early: on('#sE'), soon: on('#sS'), span: +val('sN'), recap: on('#sB'), days: +val('sD'), hour: +val('sH'), amounts: on('#sM') };
+    const red = amt('sR'), green = amt('sG'), od = amt('sV'); if (red == null || green == null || od == null) return 'Indique deux seuils valides.'; if (green < red) return 'Le seuil vert doit être au moins égal au seuil rouge.';
+    const on = id => $(id).checked, set = { btn: form.elements.sO.value, od: Math.abs(od), red, green, early: on('#sE'), soon: on('#sS'), span: +val('sN'), recap: on('#sB'), days: +val('sD'), hour: +val('sH'), amounts: on('#sM') };
     S.config = { ...S.config, set }; guard(setDoc(doc(db, 'config', 'main'), { set }, { merge: true })); render();
     const want = !!$('#sP')?.checked; if (want && !notifyOn()) notifyStart(); else if (!want && notifyOn()) notifyOff();
     if (rem().days !== r.days || rem().hour !== r.hour) toast('Réglages enregistrés. Si tu avais déjà mis tes rappels dans l’agenda, ajoute-les de nouveau.'); else toast('Réglages enregistrés.');
-  }, () => { const a = amt('sR'), b = amt('sG'), ok = a != null && b != null && b >= a; $('#lims').innerHTML = ok ? `<span data-s="bad">moins de ${eur0(a)}</span>${b > a ? `<span data-s="warn">entre les deux</span>` : ''}<span data-s="good">${eur0(b)} et plus</span>` : ''; });
+  }, () => { const a = amt('sR'), b = amt('sG'), ok = a != null && b != null && b >= a; $('#lims').innerHTML = ok ? `<span data-s="bad">sous ${eur0(a)}</span>${b > a ? `<span data-s="warn">entre les deux</span>` : ''}<span data-s="good">${eur0(b)} et plus</span>` : ''; });
+  let od0 = lim.od; $('#sV').addEventListener('input', () => { const v = amt('sV'); if (v == null) return; if (amt('sR') === -od0 || amt('sR') === 0) { $('#sR').value = v ? `-${field(Math.abs(v))}` : field(0); od0 = Math.abs(v); } });
+  const st = C.health(S, startMonth()), sp = C.margin(st, lim); form.querySelectorAll('[data-o]').forEach(x => x.innerHTML = orb(x.dataset.o, st.state === 'unknown' ? 'good' : st.state, st.state === 'unknown' ? .7 : sp));
   $('#sA').onclick = () => { form.requestSubmit(); if (!dlg.open) remindDlg(); };
 }
 

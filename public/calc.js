@@ -219,7 +219,7 @@ export function upcoming(S, today = isoDay(), span = S.config.set?.span ?? 7) {
   const by = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.item.order - b.item.order;
   const out = l => l.filter(e => e.item.dir !== 'in'), v = now >= first ? view(S, now) : null;
   const need = sum([...out(late), ...out(soon)]), payday = [...late, ...soon].some(e => e.item.dir === 'in');
-  return { late: late.sort(by), soon: soon.sort(by), need, short: v && v.openingKind !== 'missing' && !payday && v.balance < need ? r2(need - v.balance) : 0 };
+  return { late: late.sort(by), soon: soon.sort(by), need, short: v && v.openingKind !== 'missing' && !payday && v.balance + (S.config.set?.od ?? 0) < need ? r2(need - v.balance - (S.config.set?.od ?? 0)) : 0 };
 }
 
 /** Lieux déjà notés -> dernière catégorie utilisée */
@@ -263,7 +263,13 @@ export function analysis(S, months, doneOnly = false, today = isoDay()) {
 /* ---------- Santé du mois : ce que dit la couleur du bouton central ---------- */
 /** state : 'unknown' (solde de départ absent), 'good', 'warn' ou 'bad'. why : première raison, la plus grave. */
 /** Seuils du bouton : vert à partir de green, rouge sous red, orange entre les deux */
-export function limits(S, income) { const c = S.config.set ?? {}, red = c.red ?? 0; return { red, green: Math.max(red, c.green ?? Math.round(income * .03)), early: c.early !== false }; }
+export function limits(S, income) { const c = S.config.set ?? {}, od = c.od ?? 0, red = c.red ?? -od; return { od, red, green: Math.max(red, c.green ?? Math.round(income * .03)), early: c.early !== false }; }
+/** Marge de 0 à 1 : 0 au seuil rouge, un tiers au seuil vert. En rouge, profondeur du dépassement. */
+export function margin(h, l) {
+  const k = x => Math.max(0, Math.min(1, x));
+  if (h.state === 'unknown') return 0; if (h.end < l.red) return k((l.red - h.end) / 400);
+  return h.end < l.green ? k((h.end - l.red) / (l.green - l.red)) / 3 : k(1 / 3 + (h.end - l.green) / 600);
+}
 export function health(S, m, today = isoDay()) {
   const v = view(S, m), c = conso(S, m, today), over = Math.max(0, -(c.left ?? 0)), end = r2(v.end - over);
   if (v.openingKind === 'missing') return { state: 'unknown', end, over, why: 'opening' };
@@ -274,7 +280,7 @@ export function health(S, m, today = isoDay()) {
   if (lim.early && over > 0) return { state: 'warn', end, over, why: 'over', amount: over };
   if (lim.early && p != null && p < -c.budget * .1) return { state: 'warn', end, over, why: 'pace', amount: -p };
   if (end < lim.green) return { state: 'warn', end, over, why: end < 0 ? 'end' : 'thin', lim };
-  return { state: 'good', end, over, why: null };
+  return { state: 'good', end, over, why: null, lim };
 }
 
 /** Avancement d'une section, en montant. 100 seulement quand tout est passé. */

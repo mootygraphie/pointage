@@ -80,3 +80,10 @@ test('réglages : seuils du bouton et heure du rappel', async () => {
   const { ics } = await import('../public/agenda.js'), e = [{ id: 'a', title: 'A', date: '2027-01-05', count: 1 }];
   assert.match(ics(e), /TRIGGER:-PT6H/); assert.match(ics(e, { days: 0, hour: 8 }), /TRIGGER:PT8H/); assert.match(ics(e, { days: 2, hour: 9 }), /TRIGGER:-PT39H/);
 });
+
+test('découvert autorisé et marge du bouton', () => {
+  const S = state(), at = x => { S.months['2026-12'] = { opening: 0 }; S.months['2026-12'].opening = x - C.view(S, '2026-12').end; const h = C.health(S, '2026-12', '2026-11-05'); return [h.state, Math.round(C.margin(h, h.lim) * 100)]; };
+  S.config.set = { od: 400, green: 200 }; assert.equal(C.limits(S, 3000).red, -400);
+  assert.deepEqual([at(800), at(200), at(-100), at(-400), at(-600)], [['good', 100], ['good', 33], ['warn', 17], ['warn', 0], ['bad', 50]]);
+  assert.equal(C.limits({ config: { set: { od: 400, red: -100 } } }, 3000).red, -100);
+});
