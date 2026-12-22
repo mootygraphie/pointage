@@ -1,0 +1,10 @@
+node_modules
+.firebase
+*.log
+# Données personnelles : jamais sur GitHub
+mes-donnees*.json
+mes-comptes-*.json
+*-key.json
+firebase.local.json
+firestore.local.rules
+.firebaserc

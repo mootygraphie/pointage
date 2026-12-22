@@ -1,0 +1,10 @@
+// Montants fictifs. Lancer : node --test tests/
+import test from 'node:test'; import assert from 'node:assert/strict';
+import * as C from '../public/calc.js';
+const L = (id, amount, x = {}) => ({ id, name: id, cat: 'A', kind: 'line', dir: 'out', from: '2026-12', to: null, count: null, amounts: [{ from: '2026-12', amount }], ...x });
+const state = () => ({ config: { livret: 1000, tirelire: 500 }, months: {}, items: [L('sal', 2000, { kind: 'salary', dir: 'in' }), L('loyer', 600.1), L('ep', 300, { kind: 'savings' }), L('x3', 20.2, { from: '2027-01', count: 3, amounts: [{ from: '2027-01', amount: 20.2 }] })] });
+test('montants saisis', () => { assert.equal(C.parseAmount('1 234,56 €'), 1234.56); assert.equal(C.parseAmount('-12.5'), -12.5); assert.equal(C.parseAmount('abc'), null); assert.equal(C.parseAmount(''), null); });
+test('mensualités limitées dans le temps', () => { const i = state().items[3]; assert.deepEqual(['2026-12', '2027-01', '2027-03', '2027-04'].map(m => C.active(i, m)), [false, true, true, false]); });
+test('découvert, solde et projection', () => { const S = state(); S.months['2026-12'] = { opening: -250, done: { sal: { at: 1 }, loyer: { at: 1 } } }; const v = C.view(S, '2026-12'); assert.equal(v.balance, 1149.9); assert.equal(v.todoSum, 300); assert.equal(v.end, 849.9); const j = C.view(S, '2027-01'); assert.equal(j.opening, 849.9); assert.equal(j.end, 1929.6); });
+test('changer un montant ne réécrit pas le passé', () => { const S = state(); S.items[1].amounts.push({ from: '2027-02', amount: 650 }); assert.equal(C.amountAt(S.items[1], '2027-01'), 600.1); assert.equal(C.amountAt(S.items[1], '2027-03'), 650); });
+test('épargne', () => { const S = state(), b = C.savingsBalances(S); assert.deepEqual(['prop', 'half', 'level'].map(k => C.split(300, k, b)), [200, 150, 0]); S.months['2026-12'] = { done: { ep: { at: 1, livret: 200, tirelire: 100 } } }; assert.deepEqual(C.savingsBalances(S), { livret: 1200, tirelire: 600 }); });
