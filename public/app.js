@@ -632,6 +632,7 @@ function openDlg(html, save, live) {
 }
 form.onsubmit = e => { e.preventDefault(); const err = onSave?.(); if (err === false) return; const p = form.querySelector('.err'); if (err) { p.textContent = err; p.hidden = false; } else dlg.close(); };
 dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
+form.addEventListener('input', () => { const p = form.querySelector('.err'); if (p) p.hidden = true; });
 const val = id => document.getElementById(id)?.value.trim() ?? '';
 const amt = id => C.parseAmount(val(id));
 const foot = t => `<div class="act"><button type="button" data-a="close">Annuler</button><button class="pink">${t}</button></div>`;
@@ -640,24 +641,31 @@ const money = (id, label, v) => `<label>${label}<input id="${id}" inputmode="dec
 function salaryDlg() {
   const v = C.view(S, cur), l = v.ins.find(x => x.item.kind === 'salary'), typed = v.openingKind === 'typed', m = cur;
   if (!l) return toast('Aucun salaire pour ce mois.');
-  const neg = v.opening <= 0;
-  const read = () => { const a = amt('fO') ?? (val('fO') ? null : 0); return a == null ? null : a < 0 ? a : form.elements.sg.value === 'neg' ? (a ? -a : 0) : a; };
+  const neg = v.opening <= 0, od = S.config.set?.od ?? 0, isNeg = () => form.elements.sg.value === 'neg';
+  const read = () => { const a = amt('fO'); return a == null ? null : isNeg() ? -Math.abs(a) || 0 : Math.abs(a); };
   openDlg(`<h2>Salaire, ${esc(mName(m, { month: 'long' }))}</h2>
-  <fieldset><legend>Ton compte juste avant le virement</legend><label class="opt"><input type="radio" name="sg" value="neg" ${neg ? 'checked' : ''}>À découvert</label><label class="opt"><input type="radio" name="sg" value="pos" ${neg ? '' : 'checked'}>Positif</label></fieldset>
-  ${money('fO', 'Montant du découvert ou du solde', v.openingKind === 'missing' ? null : Math.abs(v.opening))}
+  <fieldset><legend>Juste avant le virement, ton compte est</legend><div class="seg sign" role="radiogroup" aria-label="État du compte">${[['neg', 'À découvert'], ['pos', 'En positif']].map(([k, t]) => `<label><input type="radio" name="sg" value="${k}" ${(k === 'neg') === neg ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
+  <label><span id="fOl"></span><input id="fO" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${v.openingKind === 'missing' ? '' : field(Math.abs(v.opening))}"></label>
+  <div class="warnl" id="big" role="status" hidden><p></p><button type="button">Non, mon compte est en positif</button></div>
   ${money('fS', 'Salaire versé', l.amount)}
   <label class="opt"><input type="checkbox" id="fK">Garder ce salaire pour les mois suivants</label>
   <label class="opt"><input type="checkbox" id="fR" ${l.done || !typed ? 'checked' : ''}>Le salaire est arrivé</label>
-  <div class="prev"><div><span>Après le salaire</span><strong id="p1"></strong></div><div><span>Fin de mois prévue</span><strong id="p2"></strong></div></div>${foot('Enregistrer')}`,
+  <div class="prev"><div><span>Avant le salaire</span><strong id="p0"></strong></div><div><span>Après le salaire</span><strong id="p1"></strong></div><div><span>Fin de mois prévue</span><strong id="p2"></strong></div></div>${foot('Enregistrer')}`,
   () => {
     const o = read(), s = amt('fS');
-    if (o == null) return 'Indique le découvert ou le solde, par exemple 250,40.';
+    if (o == null) return `Indique ${isNeg() ? 'ton découvert' : 'ton solde'}, par exemple 250,40. Mets 0 si ton compte est à zéro.`;
     if (s == null || s < 0) return 'Indique un salaire valide.';
     const id = l.item.id, keep = $('#fK').checked;
     saveMonth(m, { opening: o, done: { [id]: $('#fR').checked ? (l.done ?? stamp()) : deleteField() }, amt: { [id]: !keep && s !== l.amount ? s : keep ? deleteField() : S.months[m]?.amt?.[id] ?? deleteField() } });
     if (keep) patchItem(id, { amounts: setFrom(l.item, m, s) });
     toast('Salaire et solde enregistrés.');
-  }, () => { const o = read(), s = amt('fS'); $('#p1').textContent = o == null || s == null ? '–' : eur(C.r2(o + s)); $('#p2').textContent = o == null || s == null ? '–' : eur(C.r2(v.end - v.opening - l.amount + o + s)); });
+  }, () => {
+    // Un signe moins tapé à la main bascule l'interrupteur
+    if (/^\s*[-−]/.test($('#fO').value)) { $('#fO').value = $('#fO').value.replace(/[-−\s]/g, ''); form.elements.sg.value = 'neg'; }
+    const o = read(), s = amt('fS'), n = isNeg(), over = n && od > 0 && o < -od; $('#fOl').textContent = n ? 'Montant du découvert' : 'Solde du compte';
+    $('#big').hidden = !over; if (over) $('#big p').textContent = `Un découvert de ${eur(-o)} dépasse les ${eur0(od)} autorisés. C’est bien ça ?`;
+    $('#p0').textContent = o == null ? '–' : eur(o); $('#p0').className = o < 0 ? 'neg' : ''; $('#p1').textContent = o == null || s == null ? '–' : eur(C.r2(o + s)); $('#p2').textContent = o == null || s == null ? '–' : eur(C.r2(v.end - v.opening - l.amount + o + s)); });
+  $('#big button').onclick = () => { form.elements.sg.value = 'pos'; form.oninput({}); };
 }
 const setFrom = (it, m, a) => [...it.amounts.filter(x => x.from < m), { from: m, amount: a }];
 
