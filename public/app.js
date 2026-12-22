@@ -359,7 +359,7 @@ async function importFile(f) {
     j = JSON.parse(await f.text());
     const ok = Array.isArray(j.items) && j.items.length && j.items.every(i => i.id && !/\//.test(i.id) && i.name && isYm(i.from) && Array.isArray(i.amounts) && i.amounts.length && i.amounts.every(a => isYm(a.from) && Number.isFinite(a.amount))) && Object.keys(j.months ?? {}).every(isYm);
     if (!ok) throw 0;
-  } catch { return toast('Ce fichier n’est pas une sauvegarde de Mes comptes.'); }
+  } catch { return toast('Ce fichier n’est pas une sauvegarde de Mooty Money.'); }
   const write = () => {
     // Firestore limite un lot à 500 écritures
     const ops = [...S.items.filter(i => !j.items.some(x => x.id === i.id)).map(i => b => b.delete(doc(db, 'items', i.id))), ...Object.keys(S.months).filter(m => !j.months?.[m]).map(m => b => b.delete(doc(db, 'months', m))),

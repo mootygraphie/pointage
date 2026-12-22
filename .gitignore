@@ -8,3 +8,4 @@ mes-comptes-*.json
 firebase.local.json
 firestore.local.rules
 .firebaserc
+.site

@@ -1,4 +1,4 @@
-# Mes comptes
+# Mooty Money
 
 Suivi de comptes personnel : pointage des dépenses, découvert, projection de fin de mois, stats et historique.
 Pages statiques sur Firebase Hosting, données dans Firestore, connexion Google réservée à un seul compte.
@@ -10,7 +10,7 @@ Pages statiques sur Firebase Hosting, données dans Firestore, connexion Google 
 1. Ouvre https://shell.cloud.google.com avec le compte Google qui aura accès à l'appli.
 2. Connecte GitHub, pour le déploiement automatique : `gh auth login` (GitHub.com, HTTPS, puis le navigateur).
 3. Récupère le projet : `git clone https://github.com/mootygraphie/pointage && cd pointage`
-4. Lance : `bash installer.sh`
+4. Lance : `bash installer.sh` (ou `bash installer.sh autre-nom` pour une autre adresse que mooty-money.web.app)
 
 Le script crée le projet Firebase, la base, les règles et la connexion Google, met le site en ligne, puis branche le déploiement automatique : tout ce qui arrive sur `main` est publié.
 Si tu modifies `firestore.rules`, relance `bash installer.sh` : GitHub ne publie que le site.

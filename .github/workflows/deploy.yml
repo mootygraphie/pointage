@@ -17,6 +17,10 @@ jobs:
         id: ready
         env: { KEY: '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}' }
         run: if [ -n "$KEY" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "::notice::Lance installer.sh pour activer le déploiement automatique."; fi
+      - name: Adresse du site
+        if: steps.ready.outputs.ok == '1'
+        env: { SITE: '${{ vars.FIREBASE_SITE }}' }
+        run: if [ -n "$SITE" ]; then jq --arg s "$SITE" '.hosting.site = $s' firebase.json > f.tmp && mv f.tmp firebase.json; fi
       - uses: FirebaseExtended/action-hosting-deploy@v0
         if: steps.ready.outputs.ok == '1'
         with:
