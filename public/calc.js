@@ -26,9 +26,15 @@ export function amountAt(it, m, month) {
   return v;
 }
 
+/** L'appli commence en janvier 2027 : tout ce qui précède est ignoré, sans être effacé */
+export const START = '2027-01';
+const startOf = S => S.config?.start ?? START;
+const monthsOf = S => Object.entries(S.months).filter(([m]) => m >= startOf(S)).map(([, mo]) => mo);
+
 export function firstMonth(S, fallback) {
   const l = [...S.items.map(i => i.from), ...Object.keys(S.months)].sort();
-  return l[0] ?? fallback;
+  const f = l[0] ?? fallback, a = startOf(S);
+  return f < a ? a : f;
 }
 
 export function monthLines(S, m) {
@@ -68,7 +74,7 @@ export function view(S, m) {
 
 export function savingsBalances(S) {
   let livret = S.config.livret ?? 0, tirelire = S.config.tirelire ?? 0;
-  for (const mo of Object.values(S.months)) for (const i of S.items)
+  for (const mo of monthsOf(S)) for (const i of S.items)
     if (i.kind === 'savings' && mo.done?.[i.id]) { livret += mo.done[i.id].livret; tirelire += mo.done[i.id].tirelire; }
   return { livret: r2(livret), tirelire: r2(tirelire) };
 }
@@ -133,7 +139,7 @@ export const CALM = 10; // jours sans achat visés par mois
 export const RANKS = [[0, 'Cadet'], [5, 'Pilote'], [12, 'Capitaine'], [24, 'Commandant'], [40, 'Amiral']];
 
 /** Premier achat jamais noté : avant, l'absence d'achat ne prouve rien */
-const firstBuy = S => Object.values(S.conso ?? {}).flatMap(x => Object.values(x.e ?? {}).map(e => e.d)).sort()[0] ?? null;
+const firstBuy = S => Object.values(S.conso ?? {}).flatMap(x => Object.values(x.e ?? {}).map(e => e.d)).filter(d => d >= startOf(S)).sort()[0] ?? null;
 
 /** Jours écoulés du mois sans achat noté : { count, best } */
 export function calmDays(S, m, today = isoDay()) {
@@ -170,7 +176,7 @@ export function game(S, today = isoDay()) {
     if (m < now) { if (b?.state === 'done') { run++; if (b.left >= b.budget * .2) thrifty = true; } else run = 0; bestStreak = Math.max(bestStreak, run); streak = run; }
     calmRun = Math.max(calmRun, calmDays(S, m, today).best);
   }
-  for (const mo of Object.values(S.months)) for (const i of S.items) if (i.kind === 'savings' && mo.done?.[i.id]) saved += mo.done[i.id].livret + mo.done[i.id].tirelire;
+  for (const mo of monthsOf(S)) for (const i of S.items) if (i.kind === 'savings' && mo.done?.[i.id]) saved += mo.done[i.id].livret + mo.done[i.id].tirelire;
   const b = savingsBalances(S), total = r2(b.livret + b.tirelire), goal = S.config.goal ?? null, pct = goal?.amount > 0 ? Math.max(0, Math.min(1, total / goal.amount)) : 0;
   const k = RANKS.findLastIndex(r => stars >= r[0]);
   // Rythme : versement mensuel actuellement prévu
