@@ -263,7 +263,7 @@ export function analysis(S, months, doneOnly = false, today = isoDay()) {
 /* ---------- Santé du mois : ce que dit la couleur du bouton central ---------- */
 /** state : 'unknown' (solde de départ absent), 'good', 'warn' ou 'bad'. why : première raison, la plus grave. */
 /** Seuils du bouton : vert à partir de green, rouge sous red, orange entre les deux */
-export function limits(S, income) { const c = S.config.set ?? {}, od = c.od ?? 0, red = c.red ?? -od; return { od, red, green: Math.max(red, c.green ?? Math.round(income * .03)), early: c.early !== false }; }
+export function limits(S, income) { const c = S.config.set ?? {}, od = c.od ?? 0, red = (c.red ?? -od) || 0; return { od, red, green: Math.max(red, c.green ?? Math.round(income * .03)), early: c.early !== false }; }
 /** Marge de 0 à 1 : 0 au seuil rouge, un tiers au seuil vert. En rouge, profondeur du dépassement. */
 export function margin(h, l) {
   const k = x => Math.max(0, Math.min(1, x));

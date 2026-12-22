@@ -160,6 +160,7 @@ const stamp = (extra = {}) => ({ at: Date.now(), ...extra });
 
 let tt;
 function toast(msg, undo) {
+  const inside = $('#dlg').open && $('#setMsg'); if (inside) { inside.textContent = msg; return; }
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
   if (undo) { const b = document.createElement('button'); b.className = 'link'; b.textContent = 'Annuler'; b.onclick = () => { t.hidden = true; undo(); }; t.append(b); } else t.append(' ');
   clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 7000);
@@ -532,23 +533,62 @@ async function notifyStart() {
     await g.showNotification('Notifications activées', { body: 'Tes prochains paiements seront annoncés ici.', icon: '/icon-192.png', tag: 'essai', lang: 'fr' });
   } catch (e) { console.warn(e); await notifyOff(); toast(standalone() ? 'Ton navigateur bloque les rappels en arrière-plan. Utilise l’agenda.' : 'Installe d’abord l’app sur l’écran d’accueil, puis réessaie.'); }
 }
-function setDlg() {
-  const c = S.config.set ?? {}, r = rem(), lim = C.limits(S, C.view(S, startMonth()).income), box = (id, on, t) => `<label class="opt"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}>${t}</label>`, sel = (id, v, l) => `<select id="${id}">${l.map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
-  const lv = (id, t, v) => `<label>${t}<input id="${id}" inputmode="text" autocomplete="off" value="${v < 0 ? '-' : ''}${field(Math.abs(v))}"></label>`;
-  openDlg(`<h2>Réglages</h2><fieldset class="setf"><legend>Bouton du milieu</legend><div class="orbs">${Object.entries(ORBS).map(([k, t]) => `<label><input type="radio" name="sO" value="${k}" ${k === (c.btn ?? 'anneau') ? 'checked' : ''}><span data-o="${k}"></span>${t}</label>`).join('')}</div></fieldset>
-  <fieldset class="setf"><legend>Couleurs et découvert</legend><p class="note">Selon le solde prévu en fin de mois.</p>${lv('sV', 'Découvert autorisé', lim.od)}<div class="two">${lv('sR', 'Rouge en dessous de', lim.red)}${lv('sG', 'Vert à partir de', lim.green)}</div><div class="lims" id="lims"></div>${box('sE', lim.early, 'Passer aussi à l’orange si un paiement proche n’est pas couvert, ou si la CB va trop vite')}</fieldset>
-  <fieldset class="setf"><legend>Dans l’appli</legend>${box('sS', c.soon !== false, 'Annoncer les paiements à venir')}<label>Combien de temps à l’avance${sel('sN', span7(), [[3, '3 jours'], [7, '7 jours'], [14, '14 jours']])}</label>${box('sB', c.recap !== false, 'Annoncer le bilan de la semaine')}</fieldset>
-  <fieldset class="setf"><legend>Rappels sur le téléphone</legend><div class="two"><label>Me prévenir${sel('sD', r.days, WHEN.map((t, i) => [i, t]))}</label><label>Heure (agenda)${sel('sH', r.hour, [8, 9, 12, 18, 19, 20].map(h => [h, `${h} h`]))}</label></div>${box('sM', r.amounts, 'Afficher les montants')}
-  ${canNotify ? `${box('sP', notifyOn(), 'Notifications de l’appli sur cet appareil')}<p class="note">L’appli doit être installée. Le téléphone choisit le moment de l’envoi : pour une heure précise, utilise l’agenda.</p>` : '<p class="note">Ce navigateur ne permet pas à l’appli d’envoyer des notifications quand elle est fermée. L’agenda s’en charge.</p>'}<div class="btns"><button type="button" id="sA">Mettre mes rappels dans l’agenda</button></div></fieldset>${foot('Enregistrer')}`, () => {
-    const red = amt('sR'), green = amt('sG'), od = amt('sV'); if (red == null || green == null || od == null) return 'Indique deux seuils valides.'; if (green < red) return 'Le seuil vert doit être au moins égal au seuil rouge.';
-    const on = id => $(id).checked, set = { btn: form.elements.sO.value, od: Math.abs(od), red, green, early: on('#sE'), soon: on('#sS'), span: +val('sN'), recap: on('#sB'), days: +val('sD'), hour: +val('sH'), amounts: on('#sM') };
-    S.config = { ...S.config, set }; guard(setDoc(doc(db, 'config', 'main'), { set }, { merge: true })); render();
-    const want = !!$('#sP')?.checked; if (want && !notifyOn()) notifyStart(); else if (!want && notifyOn()) notifyOff();
-    if (rem().days !== r.days || rem().hour !== r.hour) toast('Réglages enregistrés. Si tu avais déjà mis tes rappels dans l’agenda, ajoute-les de nouveau.'); else toast('Réglages enregistrés.');
-  }, () => { const a = amt('sR'), b = amt('sG'), ok = a != null && b != null && b >= a; $('#lims').innerHTML = ok ? `<span data-s="bad">sous ${eur0(a)}</span>${b > a ? `<span data-s="warn">entre les deux</span>` : ''}<span data-s="good">${eur0(b)} et plus</span>` : ''; });
-  let od0 = lim.od; $('#sV').addEventListener('input', () => { const v = amt('sV'); if (v == null) return; if (amt('sR') === -od0 || amt('sR') === 0) { $('#sR').value = v ? `-${field(Math.abs(v))}` : field(0); od0 = Math.abs(v); } });
-  const st = C.health(S, startMonth()), sp = C.margin(st, lim); form.querySelectorAll('[data-o]').forEach(x => x.innerHTML = orb(x.dataset.o, st.state === 'unknown' ? 'good' : st.state, st.state === 'unknown' ? .7 : sp));
-  $('#sA').onclick = () => { form.requestSubmit(); if (!dlg.open) remindDlg(); };
+const saveSet = patch => { const set = { ...S.config.set, ...patch }; S.config = { ...S.config, set }; guard(setDoc(doc(db, 'config', 'main'), { set }, { merge: true })); render(); };
+const NEXT = '<svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg>';
+const SETI = { btn: 'M12 9a3 3 0 100 6 3 3 0 000-6zM12 3.500a8.500 8.500 0 108.500 8.500', lim: 'M4 16a8 8 0 1116 0M12 16l3.500-5M4 19.500h16', app: 'M4 11v3l11 4V7zM15 9.500a3 3 0 010 5.500M7 15v4h3', tel: 'M12 4a5 5 0 00-5 5c0 5-2 6-2 7.500h14C19 15 17 14 17 9a5 5 0 00-5-5zM10 19.500h4', sec: 'M6.500 11h11v8.500h-11zM9 11V8a3 3 0 016 0v3M12 14.500v2' };
+const sico = (k, c) => `<span class="ic" style="--k:${c}">${ico(SETI[k])}</span>`;
+const sRow = (attr, ic, t, sub = '', end = NEXT, cls = '') => `<button type="button" class="srow ${cls}" ${attr}>${ic}<span>${t}${sub ? `<small>${sub}</small>` : ''}</span>${end}</button>`;
+const sSw = (id, on, t, sub = '') => `<label class="srow"><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><input type="checkbox" class="sw" role="switch" id="${id}" ${on ? 'checked' : ''}></label>`;
+const sSel = (id, v, t, l) => `<label class="srow"><span>${t}</span><select id="${id}">${l.map(([k, x]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`;
+const sBox = (...h) => `<div class="sbox">${h.filter(Boolean).join('')}</div>`;
+/** Réglages : une page d'accueil courte, puis un écran par sujet. Tout s'applique aussitôt, sauf les montants à valider. */
+function setDlg(page = '') {
+  const c = S.config.set ?? {}, r = rem(), lim = C.limits(S, C.view(S, startMonth()).income), kind = c.btn ?? 'anneau', h = C.health(S, startMonth());
+  const pic = k => orb(k, h.state === 'unknown' ? 'good' : h.state, h.state === 'unknown' ? .7 : C.margin(h, lim)), lock = S.config.lock, bio = lock && K.bioOn(lock);
+  const show = (title, body, save = () => false, live) => {
+    openDlg(`<div class="shead">${page ? '<button type="button" id="sBack" aria-label="Retour aux réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>' : ''}<h2 tabindex="-1">${title}</h2><button type="button" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></div>${body}<p class="note" id="setMsg" role="status"></p>`, save, live);
+    form.querySelector('h2').focus({ preventScroll: true }); if (page) $('#sBack').onclick = () => setDlg();
+  };
+  const P = {
+    '': () => {
+      show('Réglages', `<h3 class="sh">Affichage</h3>${sBox(sRow('data-p="btn"', `<span class="mini">${pic(kind)}</span>`, 'Bouton du milieu', ORBS[kind]), sRow('data-p="lim"', sico('lim', 'var(--c4)'), 'Couleurs et découvert', `Rouge sous ${eur0(lim.red)}, vert dès ${eur0(lim.green)}`))}
+      <h3 class="sh">Alertes</h3>${sBox(sRow('data-p="app"', sico('app', 'var(--c1)'), 'Annonces dans l’appli', c.soon === false ? (c.recap === false ? 'Désactivées' : 'Bilan de la semaine') : `Paiements ${span7()} jours avant`), sRow('data-p="tel"', sico('tel', 'var(--c2)'), 'Rappels du téléphone', `${WHEN[r.days]}, à ${r.hour} h`))}
+      <h3 class="sh">Protection</h3>${sBox(sRow('data-p="sec"', sico('sec', 'var(--c6)'), 'Sécurité', lock ? `Code actif${bio ? ', Face ID ou empreinte' : ''}` : 'Aucun code'))}`);
+      form.querySelectorAll('[data-p]').forEach(b => b.onclick = () => setDlg(b.dataset.p));
+    },
+    btn: () => {
+      show('Bouton du milieu', `<p class="note">Choisis son dessin. Il change de couleur selon ta fin de mois.</p><div class="orbs">${Object.entries(ORBS).map(([k, t]) => `<label><input type="radio" name="sO" value="${k}" ${k === kind ? 'checked' : ''}><span>${pic(k)}</span>${t}</label>`).join('')}</div>`);
+      form.onchange = e => { if (e.target.name === 'sO') saveSet({ btn: e.target.value }); };
+    },
+    lim: () => {
+      const lv = (id, t, v) => `<label>${t}<input id="${id}" inputmode="text" autocomplete="off" value="${v < 0 ? '-' : ''}${field(Math.abs(v))}"></label>`;
+      show('Couleurs et découvert', `<p class="note">La couleur dépend du solde prévu en fin de mois.</p><div class="lims" id="lims"></div>${lv('sV', 'Découvert autorisé', lim.od)}<div class="two">${lv('sR', 'Rouge en dessous de', lim.red)}${lv('sG', 'Vert à partir de', lim.green)}</div>
+      ${sBox(sSw('sE', lim.early, 'Prévenir plus tôt', 'Orange aussi si un paiement proche n’est pas couvert, ou si la CB va trop vite'))}<div class="act"><button class="pink">Enregistrer</button></div>`, () => {
+        const red = amt('sR'), green = amt('sG'), od = amt('sV'); if (red == null || green == null || od == null) return 'Indique des montants valides.'; if (green < red) return 'Le seuil vert doit être au moins égal au seuil rouge.';
+        saveSet({ od: Math.abs(od), red, green, early: $('#sE').checked }); setDlg(); $('#setMsg').textContent = 'Seuils enregistrés.'; return false;
+      }, () => { const a = amt('sR'), b = amt('sG'), ok = a != null && b != null && b >= a; $('#lims').innerHTML = ok ? `<span data-s="bad">sous ${eur0(a)}</span>${b > a ? '<span data-s="warn">entre les deux</span>' : ''}<span data-s="good">${eur0(b)} et plus</span>` : ''; });
+      let od0 = lim.od; $('#sV').addEventListener('input', () => { const v = amt('sV'); if (v == null) return; if (amt('sR') === -od0 || amt('sR') === 0) { $('#sR').value = v ? `-${field(Math.abs(v))}` : field(0); od0 = Math.abs(v); } });
+    },
+    app: () => {
+      const soon = c.soon !== false;
+      show('Annonces dans l’appli', `${sBox(sSw('sS', soon, 'Paiements à venir', 'Affichés en haut de l’accueil'), soon && sSel('sN', span7(), 'M’avertir', [[3, '3 jours avant'], [7, '7 jours avant'], [14, '14 jours avant']]))}${sBox(sSw('sB', c.recap !== false, 'Bilan de la semaine', 'Proposé le dimanche et le lundi'))}`);
+      form.onchange = e => { const { id, checked, value } = e.target; if (id === 'sS') { saveSet({ soon: checked }); setDlg('app'); $('#sS').focus(); } if (id === 'sN') saveSet({ span: +value }); if (id === 'sB') saveSet({ recap: checked }); };
+    },
+    tel: () => {
+      show('Rappels du téléphone', `${sBox(sSel('sD', r.days, 'Me prévenir', WHEN.map((t, i) => [i, t])), sSel('sH', r.hour, 'Heure', [8, 9, 12, 18, 19, 20].map(x => [x, `${x} h`])), sSw('sM', r.amounts, 'Afficher les montants'))}
+      <h3 class="sh">Agenda</h3>${sBox(sRow('id="sA"', sico('tel', 'var(--c2)'), 'Ajouter mes rappels', 'Le plus fiable, à l’heure choisie'))}
+      <h3 class="sh">Notifications de l’appli</h3>${canNotify ? sBox(sSw('sP', notifyOn(), 'Sur cet appareil', 'L’appli doit être installée. Le téléphone choisit l’heure d’envoi.')) : '<p class="note">Ce navigateur ne permet pas à l’appli d’en envoyer quand elle est fermée. L’agenda s’en charge.</p>'}`);
+      form.onchange = async e => {
+        const { id, checked, value } = e.target; if (id === 'sM') saveSet({ amounts: checked });
+        if (id === 'sD' || id === 'sH') { saveSet(id === 'sD' ? { days: +value } : { hour: +value }); $('#setMsg').textContent = 'Si tes rappels sont déjà dans l’agenda, ajoute-les de nouveau.'; }
+        if (id === 'sP') { if (checked) { $('#setMsg').textContent = ''; await notifyStart(); if ($('#sP')) $('#sP').checked = notifyOn(); } else await notifyOff(); }
+      };
+      $('#sA').onclick = remindDlg;
+    },
+    sec: () => show('Sécurité', lock ? `<p class="note">Ton code est demandé à chaque ouverture, et après 2 minutes en arrière-plan.</p>${sBox(sRow('data-a="lockNow"', sico('sec', 'var(--c6)'), 'Verrouiller maintenant', '', ''))}${sBox(sRow('data-a="pinNew"', '', 'Changer le code'), bioOk && sRow('data-a="bio"', '', 'Face ID ou empreinte', 'Sur cet appareil', `<span class="sw ${bio ? 'on' : ''}" aria-hidden="true"></span>`).replace('<button', `<button role="switch" aria-checked="${!!bio}"`))}${sBox(sRow('data-a="pinOff"', '', 'Supprimer le code', '', '', 'danger'))}`
+      : `<p class="note">Un code à 4 chiffres protège l’appli, même si quelqu’un a ton téléphone en main.</p>${sBox(sRow('data-a="pinNew"', sico('sec', 'var(--c6)'), 'Créer un code'))}`),
+  };
+  P[page]();
 }
 
 function goalDlg() {
@@ -578,16 +618,19 @@ function histPage() {
     ${ring([{ v: v.passedSum, color: 'var(--c1)' }, { v: v.todoSum, color: 'var(--c2)' }, { v: Math.max(0, v.end), color: 'var(--c3)' }], `<span>Solde de fin</span><strong class="num ${v.end < 0 ? 'neg' : ''}">${eur(v.end)}</strong><span>${n(v)}</span>`, 7, 'mid-r')}
     <dl><dt>Rentrées</dt><dd class="num">${eur(v.income)}</dd><dt>Dépenses</dt><dd class="num">${eur(C.r2(v.out - v.savings))}</dd><dt>Épargne</dt><dd class="num">${eur(v.savings)}</dd><dt>Achats CB</dt><dd class="num">${eur(C.conso(S, v.m).spent)}</dd></dl></article>`).join('')}</div>
   <section class="panel"><h2>Sauvegarde</h2><div class="btns"><button data-a="csv">Exporter la période (CSV)</button><button data-a="csvCb">Exporter les achats CB (CSV)</button><button data-a="json">Tout sauvegarder (JSON)</button></div>
-  <p style="margin-top:20px"><label>Restaurer une sauvegarde JSON<br><input type="file" id="imp" accept=".json,application/json"></label></p></section><section class="panel"><h2>Sécurité</h2><div class="btns">${S.config.lock ? `<button data-a="lockNow">Verrouiller</button><button data-a="pinNew">Changer le code</button>${bioOk ? `<button data-a="bio">${K.bioOn(S.config.lock) ? 'Désactiver' : 'Activer'} Face ID ou l’empreinte</button>` : ''}<button data-a="pinOff">Supprimer le code</button>` : '<button data-a="pinNew">Créer un code</button>'}</div></section><section class="btns"><button data-a="settings">Réglages</button>${canInstall() ? '<button data-a="install">Installer l’app</button>' : ''}<button data-a="logout">Déconnexion</button></section></div>`;
+  <p style="margin-top:20px"><label>Restaurer une sauvegarde JSON<br><input type="file" id="imp" accept=".json,application/json"></label></p></section><section class="btns"><button data-a="settings">Réglages</button>${canInstall() ? '<button data-a="install">Installer l’app</button>' : ''}<button data-a="logout">Déconnexion</button></section></div>`;
 }
 
 /* ---------- Fenêtres de saisie ---------- */
 const dlg = $('#dlg'), form = $('#form');
-let onSave = null;
+let onSave = null, heldAt = null;
+/** Le fond ne bouge plus tant qu'un volet est ouvert, y compris sur iPhone */
+function hold() { if (heldAt != null) return; heldAt = scrollY; document.body.style.top = `${-heldAt}px`; document.body.classList.add('held'); }
+dlg.addEventListener('close', () => { if (dlg.open || heldAt == null) return; const y = heldAt; heldAt = null; document.body.classList.remove('held'); document.body.style.top = ''; scrollTo({ top: y, behavior: 'instant' }); });
 function openDlg(html, save, live) {
-  form.innerHTML = html + '<p class="err" role="alert" hidden></p>'; onSave = save; form.oninput = live ?? null; live?.(); dlg.showModal();
+  form.innerHTML = html + '<p class="err" role="alert" hidden></p>'; onSave = save; form.oninput = live ?? null; form.onchange = null; live?.(); if (!dlg.open) { hold(); dlg.showModal(); } dlg.scrollTop = 0;
 }
-form.onsubmit = e => { e.preventDefault(); const err = onSave?.(); const p = form.querySelector('.err'); if (err) { p.textContent = err; p.hidden = false; } else dlg.close(); };
+form.onsubmit = e => { e.preventDefault(); const err = onSave?.(); if (err === false) return; const p = form.querySelector('.err'); if (err) { p.textContent = err; p.hidden = false; } else dlg.close(); };
 dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
 const val = id => document.getElementById(id)?.value.trim() ?? '';
 const amt = id => C.parseAmount(val(id));
@@ -822,10 +865,10 @@ const A = {
   lockNow: () => { open = false; askPin(); },
   pinNew: () => { const go = () => newPin(() => { unlock(); toast('Code enregistré.'); }); S.config.lock ? confirmPin(go) : go(); },
   pinOff: () => confirmPin(() => { K.bioOff(); K.store.set('pinLater', Date.now() + 3650 * 864e5); guard(updateDoc(doc(db, 'config', 'main'), { lock: deleteField() })); unlock(); toast('Code supprimé.'); }),
-  bio: () => { if (K.bioOn(S.config.lock)) { K.bioOff(); render(); toast('Désactivé sur cet appareil.'); } else confirmPin(async () => { try { await K.bioAdd(S.config.lock); unlock(); toast('Activé sur cet appareil.'); } catch { unlock(); toast('L’activation n’a pas abouti.'); } }); },
+  bio: () => { if (K.bioOn(S.config.lock)) { K.bioOff(); render(); if (dlg.open) setDlg('sec'); toast('Désactivé sur cet appareil.'); } else confirmPin(async () => { try { await K.bioAdd(S.config.lock); unlock(); toast('Activé sur cet appareil.'); } catch { unlock(); toast('L’activation n’a pas abouti.'); } }); },
   logout, install,
   slice: (d, b) => { const p = b.closest('.pie'); sel[p.id] = sel[p.id] === d.key ? '' : d.key; center(p, sel[p.id]); },
-  goal: goalDlg, buy: d => buyDlg(d.id), scan: () => { picker.setAttribute('capture', 'environment'); picker.click(); }, scanFile: () => { picker.removeAttribute('capture'); picker.click(); }, wero: weroDlg, spin: turn, recap: recapDlg, remind: remindDlg, settings: setDlg,
+  goal: goalDlg, buy: d => buyDlg(d.id), scan: () => { picker.setAttribute('capture', 'environment'); picker.click(); }, scanFile: () => { picker.removeAttribute('capture'); picker.click(); }, wero: weroDlg, spin: turn, recap: recapDlg, remind: remindDlg, settings: () => setDlg(),
   wheelOk: () => { const m = C.monday(); guard(setDoc(doc(db, 'config', 'main'), { wheel: { [m]: { ok: true } } }, { merge: true })); burst(); toast('Défi réussi, une étoile de plus.', () => guard(setDoc(doc(db, 'config', 'main'), { wheel: { [m]: { ok: deleteField() } } }, { merge: true }))); },
   cut: d => { cuts[d.id] = +d.n; render(); }, link: linkDlg,
   seen: d => { const e = S.conso[cur].e[d.id]; saveConso(cur, { [d.id]: { ok: !e.ok } }); },
