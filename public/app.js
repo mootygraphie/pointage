@@ -5,6 +5,7 @@ import * as C from './calc.js';
 import * as K from './lock.js';
 import * as G from './agenda.js';
 import { orb, ORBS } from './orb.js';
+import { rocket, fly } from './rocket.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -223,6 +224,7 @@ function render() {
   document.querySelectorAll('nav a').forEach(a => a.hash === '#' + tab() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const seen = new Map([...document.querySelectorAll('details')].map(d => [d.dataset.k, d.open])), f = document.activeElement?.id;
   $('#main').innerHTML = { mois: monthPage, conso: consoPage, defis: gamePage, stats: statsPage, historique: histPage }[tab()]();
+  const sky = $('#space'); if (sky) fly(sky, C.level(C.game(S).total).k);
   document.querySelectorAll('details').forEach(d => d.open = d.dataset.k.startsWith('m:') ? isOpen(d.dataset.k) : seen.get(d.dataset.k) ?? false);
   if ($('#allBtn')) $('#allBtn').textContent = document.querySelector('details[data-k^="m:"][open]') ? 'Tout fermer' : 'Tout ouvrir';
   const view = tab() + cur; if (view !== lastView) { lastView = view; $('#main').classList.remove('enter'); void $('#main').offsetWidth; $('#main').classList.add('enter'); clearTimeout(render.t); render.t = setTimeout(() => $('#main').classList.remove('enter'), 900); }
@@ -402,18 +404,6 @@ const doneCount = m => { const ms = C.missions(S, m); return [ms.filter(x => x.s
 const starCard = () => { const [n, t] = doneCount(cur); return `<section><a class="pots cb" href="#defis"><span class="stars">${Array.from({ length: t }, (_, i) => star(i < n)).join('')}</span><span>Défis du mois<small>${n} étoile${n > 1 ? 's' : ''} sur ${t}</small></span></a></section>`; };
 
 /** Trajet vers l'objectif : la fusée avance avec l'épargne */
-function journey(p) {
-  const P = [[26, 122], [120, 8], [292, 58]], at = t => [0, 1].map(k => (1 - t) ** 2 * P[0][k] + 2 * t * (1 - t) * P[1][k] + t * t * P[2][k]);
-  const pts = Array.from({ length: 81 }, (_, i) => at(i / 80)), len = [0]; for (let i = 1; i < 81; i++) len.push(len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-  const near = q => len.findIndex(l => l >= q * len[80] - 1e-6), k = near(p), line = a => a.map(x => x.map(n => n.toFixed(1)).join()).join(' ');
-  const [x, y] = pts[k], [u, w] = pts[Math.min(80, k + 1)], [a, b] = pts[Math.max(0, k - 1)], deg = Math.atan2(w - b, u - a) * 180 / Math.PI;
-  return `<svg class="trip" viewBox="0 0 340 160" role="img" aria-label="Trajet vers l’objectif, ${Math.round(p * 100)} % parcourus">
-    <circle cx="26" cy="134" r="20" fill="#3a8fdd"/><path d="M12 128c6-6 12 0 9 5s6 8 10 4 6 2 4 8c-8 10-24 4-23-17z" fill="#35b596"/>
-    <circle cx="308" cy="58" r="21" fill="#f58abb"/><path d="M291 46a21 21 0 0034 24 26 26 0 01-34-24z" fill="#d9527f"/><ellipse cx="308" cy="58" rx="34" ry="8" fill="none" stroke="#ffd3e6" stroke-width="2.500" transform="rotate(-18 308 58)"/>
-    <polyline points="${line(pts)}" fill="none" stroke="#cbb6ff" stroke-opacity=".35" stroke-width="1.500" stroke-dasharray="2 5"/><polyline points="${line(pts.slice(0, k + 1))}" fill="none" stroke="#f58abb" stroke-width="2.500"/>
-    ${[.25, .5, .75].map(q => { const [c, d] = pts[near(q)]; return `<circle cx="${c}" cy="${d}" r="6" fill="${p >= q ? '#f58abb' : '#170a35'}" stroke="#cbb6ff" stroke-width="1.500"/><text x="${c}" y="${d + 21}" text-anchor="middle">${q * 100} %</text>`; }).join('')}
-    <g transform="translate(${x} ${y}) rotate(${deg})"><path d="M-10-4l-9 4 9 4z" fill="#ffb84d"/><path d="M-11-6C-2-10 8-8 15 0 8 8-2 10-11 6z" fill="#fff"/><path d="M-11-6l-4-6h8l5 4.500zM-11 6l-4 6h8l5-4.500z" fill="#a98be8"/><circle cx="4" r="3" fill="#7046c9"/></g></svg>`;
-}
 const BADGES = [
   ['liftoff', 'Décollage', 'Pointer un premier versement d’épargne', 'M12 3c4 3 5 8 3.500 13h-7C7 11 8 6 12 3zM8.500 12L5 16v3l3.500-3M15.500 12l3.500 4v3l-3.500-3M12 9h.01M10.500 19.500l1.500 2 1.500-2'],
   ['calm', 'Apesanteur', '7 jours de suite sans achat', 'M18.500 14.500A7.500 7.500 0 119.500 5.500a6 6 0 009 9zM16 4v4M14 6h4'],
@@ -424,6 +414,7 @@ const BADGES = [
   ['half', 'Mi-chemin', 'Atteindre la moitié de l’objectif', 'M12 3.500a8.500 8.500 0 100 17 8.500 8.500 0 000-17zM12 3.500v17M12 8h5M12 12h8M12 16h5'],
   ['arrived', 'Alunissage', 'Atteindre l’objectif', 'M7 21V4M7 5h11l-3 4 3 4H7M4 21h16'],
 ];
+let fresh = 0;
 function gamePage() {
   const g = C.game(S), ms = C.missions(S, cur), n = ms.filter(x => x.state === 'done').length, future = cur > C.nowMonth();
   const T = {
@@ -433,12 +424,16 @@ function gamePage() {
     plus: x => ['Finir le mois en positif', !x.known ? 'Renseigne d’abord ton solde avant le salaire' : `Solde prévu : ${eur(x.end)}`, 'Crédits'],
   };
   const won = Object.values(g.badges).filter(Boolean).length;
-  return `<div class="hero pad game"><div class="month"><h1>${g.goal ? esc(g.goal.name) : 'Ton objectif'}</h1></div>${journey(g.pct)}
-    <div class="gsum"><strong class="num">${eur(g.total)}</strong><span>${g.goal ? (g.pct >= 1 ? 'Objectif atteint, bravo !' : `sur ${eur(g.goal.amount)}, soit ${Math.floor(g.pct * 100)} %`) : 'déjà de côté'}</span>${g.eta ? `<span>À ton rythme, arrivée en ${esc(mName(g.eta))}</span>` : ''}</div>
-    <button data-a="goal" class="start ${g.goal ? '' : 'pink'}">${g.goal ? '<span>Changer d’objectif</span><span aria-hidden="true">→</span>' : 'Choisir ma destination'}</button></div>
+  const lv = C.level(g.total), to = g.goal ? g.pct : Math.min(1, Math.max(0, g.total) / C.LEVELS.at(-1)[0]), was = K.store.get('lvl'), gain = was != null && lv.k > was, euro = n => Number.isInteger(n) ? eur0(n) : eur(n); K.store.set('lvl', lv.k);
+  if (gain) { fresh = Date.now(); setTimeout(burst, 300); }
+  const up = Date.now() - fresh < 1500;
+  return `<div class="hero pad game"><canvas id="space" aria-hidden="true"></canvas><div class="dest"><h1>${g.goal ? esc(g.goal.name) : 'Ton voyage'}</h1><p>${g.goal ? (g.pct >= 1 ? `Objectif de ${eur0(g.goal.amount)} atteint, bravo !` : `${Math.floor(g.pct * 100)} % de ${eur0(g.goal.amount)}${g.eta ? `, arrivée en ${esc(mName(g.eta))}` : ''}`) : 'Choisis une destination pour ton épargne'}</p></div>
+    ${rocket(lv.k, to, `Fusée au niveau ${lv.k + 1} sur ${C.LEVELS.length}, dernier équipement : ${C.LEVELS[lv.k][1]}`, up)}
+    <div class="hud"><strong class="num">Niveau ${lv.k + 1} · ${euro(g.total)}</strong><div class="pbar" style="--k:#f58abb"><i style="width:${lv.p * 100}%"></i></div><p>${lv.next ? `Prochain palier dans ${euro(C.r2(lv.next[0] - Math.max(0, g.total)))} : ${lv.next[1]}` : 'Fusée au complet, tous les paliers sont atteints'}</p></div>
+    <div class="btns"><button data-a="goal" class="${g.goal ? '' : 'pink'}">${g.goal ? 'Changer d’objectif' : 'Choisir ma destination'}</button><button data-a="pots">Ajuster l’épargne</button></div></div>
   <div class="pad cols"><div><section><div class="top"><h2>Défis du mois</h2><span class="note">${esc(cap(mName(cur)))} · ${n} sur ${ms.length}</span></div>
     <div class="mis">${ms.map(x => { const [t, d, c] = T[x.id](x); return `<article class="card ${x.state}">${icon(c)}<div><h3>${esc(t)}</h3><p class="note">${esc(d)}</p><div class="pbar" style="--k:${x.state === 'lost' ? 'var(--c0)' : color(c)}"><i style="width:${x.p * 100}%"></i></div></div><span role="img" aria-label="${{ done: 'Étoile gagnée', open: 'En cours', lost: 'Manqué' }[x.state]}">${star(x.state === 'done')}</span></article>`; }).join('')}</div>${future ? '<p class="note foot">Ce mois n’a pas encore commencé : les étoiles comptent à partir du 1er.</p>' : ''}</section></div>
-    <div><div class="tools">${wheelFold()}${etsiFold()}${stationFold(g)}${bilanFold()}</div><section class="panel rank"><h2>${esc(g.rank)}</h2><p class="note">${g.stars} étoile${g.stars > 1 ? 's' : ''} au total${g.streak > 1 ? `, ${g.streak} mois de suite sous le budget` : ''}</p>${g.next ? `<div class="pbar" style="--k:var(--c4)"><i style="width:${(g.stars - g.from) / (g.next[0] - g.from) * 100}%"></i></div><p class="note">Encore ${g.next[0] - g.stars} pour devenir ${esc(g.next[1])}</p>` : ''}</section>
+    <div><div class="tools">${wheelFold()}${etsiFold()}${bilanFold()}</div><section class="panel rank"><h2>${esc(g.rank)}</h2><p class="note">${g.stars} étoile${g.stars > 1 ? 's' : ''} au total${g.streak > 1 ? `, ${g.streak} mois de suite sous le budget` : ''}</p>${g.next ? `<div class="pbar" style="--k:var(--c4)"><i style="width:${(g.stars - g.from) / (g.next[0] - g.from) * 100}%"></i></div><p class="note">Encore ${g.next[0] - g.stars} pour devenir ${esc(g.next[1])}</p>` : ''}</section>
     <section class="panel"><div class="top"><h2>Badges</h2><span class="note">${won} sur ${BADGES.length}</span></div><div class="bad">${BADGES.map(([k, t, d, i]) => `<div class="${g.badges[k] ? 'won' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${i}"/></svg><b>${t}</b><small>${g.badges[k] ? 'Obtenu' : d}</small></div>`).join('')}</div></section></div></div>`;
 }
 
@@ -475,19 +470,6 @@ function etsiFold() {
     ${L.map(l => `<div class="lev"><div>${icon(l.cat)}<span>${esc(l.name)}<small>${l.fixed ? '' : 'environ '}${eur0(l.amount)} par mois</small></span></div><div class="pick4" role="group" aria-label="Réduire ${esc(l.name)}">${(l.fixed ? [0, 1] : [0, .25, .5, 1]).map(v => `<button id="cut-${esc(l.key)}-${v}" data-a="cut" data-id="${esc(l.key)}" data-n="${v}" aria-pressed="${(cuts[l.key] ?? 0) === v}">${l.fixed ? (v ? 'Arrêter' : 'Garder') : v === 1 ? 'Zéro' : v ? `−${v * 100} %` : 'Garder'}</button>`).join('')}</div></div>`).join('')}<p class="note">Une simulation : rien n’est modifié dans tes comptes.</p>` : '<p class="note">Note tes achats CB : l’appli te montrera ce que chaque réduction change.</p>'}</details></article>`;
 }
 
-/* Station spatiale */
-function stationSvg(n) {
-  const g = (i, h) => `<g class="mod ${n > i ? 'on' : ''}">${h}</g>`;
-  return `<svg viewBox="0 0 320 224" role="img" aria-label="Station spatiale, ${n} modules sur ${C.MODULES.length}">${g(6, '<ellipse cx="160" cy="105" rx="86" ry="86" stroke="#8f7ae0" stroke-width="9" fill="none"/><ellipse cx="160" cy="105" rx="86" ry="86" stroke="#ffd9ea" stroke-width="2" stroke-dasharray="3 14" fill="none"/>')}
-  ${g(0, '<path d="M20 88h80v34H20zM220 88h80v34h-80z" fill="#3a6fd0"/><path d="M40 88v34M60 88v34M80 88v34M240 88v34M260 88v34M280 88v34M20 105h80M220 105h80" stroke="#a9c9ff"/><path d="M100 105h30M190 105h30" stroke="#d9cdf0" stroke-width="5"/>')}${g(1, '<path d="M160 74V38" stroke="#d9cdf0" stroke-width="4"/><path d="M142 26a20 20 0 0036 0z" fill="#fff"/><circle cx="160" cy="20" r="4" fill="#ffc44d"/>')}${g(2, '<path d="M126 82a24 24 0 01-32-28 24 24 0 0132 28z" fill="#4fd8b4"/><path d="M112 74c0-8-2-12-7-15" stroke="#0f6b58" stroke-width="2"/>')}
-  ${g(3, '<rect x="146" y="134" width="28" height="40" rx="6" fill="#b79cf5"/><circle cx="160" cy="154" r="7" fill="#170a35"/>')}${g(4, '<path d="M160 176l-10 10h20zM150 188h20l-3 16h-14z" fill="#f58abb"/>')}${g(5, '<path d="M192 82a24 24 0 0032-28 24 24 0 00-32 28z" fill="#ffc44d"/><path d="M206 66l12-14" stroke="#170a35" stroke-width="4"/>')}
-  <rect x="128" y="74" width="64" height="62" rx="18" fill="#f6effc"/><path d="M174 74a18 18 0 0118 18v26a18 18 0 01-18 18z" fill="#cdb9e8"/><circle cx="156" cy="105" r="14" fill="#170a35"/><path d="M148 99a10 10 0 0110-5" stroke="#b79cf5" stroke-width="3"/>${g(7, '<path d="M182 130l58 72 20-14z" fill="#ffe9b0" opacity=".45"/><circle cx="182" cy="128" r="9" fill="#ffc44d"/>')}</svg>`;
-}
-function stationFold(g) {
-  const t = C.station(g.total);
-  return `<article class="card fold tool"><details data-k="m:station"><summary>${icon('Épargne')}<h3>Ta station spatiale<small>${t.next ? `${esc(t.next[1])} dans ${eur(C.r2(t.next[0] - g.total))}` : 'Station complète'}</small></h3><span class="pc num">${t.n}/${C.MODULES.length}</span>${CHEV}<span class="pbar" style="--k:var(--c8)"><i style="width:${t.p * 100}%"></i></span></summary>
-    <div class="dock">${stationSvg(t.n)}</div><ul class="wl">${C.MODULES.map(([a, n], i) => `<li class="${i < t.n ? '' : 'off'}">${star(i < t.n)}<span>${n}<small>${eur0(a)}</small></span></li>`).join('')}</ul><p class="note">Elle suit ce que tu as vraiment de côté : ${eur(g.total)} entre le livret et la tirelire. Après un retrait, ajuste tes soldes : les modules s’éteignent, puis se rallument quand l’épargne remonte.</p><div class="btns"><button data-a="pots">Ajuster les soldes</button></div></details></article>`;
-}
 
 /* Bilan de la semaine */
 const recapNew = () => { const r = C.recap(S), d = new Date().getDay(); return S.config.set?.recap !== false && r?.any && (d === 0 || d === 1) && K.store.get('recap') !== r.mon; };
