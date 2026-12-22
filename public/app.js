@@ -31,12 +31,13 @@ Object.assign(LOOK, {
 const CONSO = ['Courses', 'Restos', 'Essence', 'Loisirs', 'Shopping', 'Santé', 'Cadeaux', 'Autre'];
 const look = c => LOOK[c] ?? [0, 'M12 4.500l7.500 7.500-7.500 7.500L4.500 12z'];
 const color = c => `var(--c${look(c)[0]})`;
-const icon = c => `<span class="ic" style="--k:${color(c)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${look(c)[1]}"/></svg></span>`;
+const icon = (c, p) => `<span class="ic ${p == null ? '' : 'prog'}" style="--k:${color(c)};--p:${p ?? 0}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${look(c)[1]}"/></svg></span>`;
 
 /** Anneau : parts = [{v, color, key?, label?}] ; center = HTML au milieu */
 function ring(parts, center = '', w = 9, cls = '') {
   const r = 50 - w / 2, L = 2 * Math.PI * r, tot = parts.reduce((s, p) => s + p.v, 0), live = parts.filter(p => p.v > 0), gap = live.length > 1 ? 1.6 : 0; let at = 0;
-  return `<div class="ring ${cls}"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="${r}" stroke="var(--track)" stroke-width="${w}"/>${live.map(p => {
+  const orbit = cls === 'big' ? '<g class="orb"><circle cx="50" cy="50" r="57" class="path"/><circle cx="107" cy="50" r="2.1" fill="#f58abb"/></g><g class="orb slow"><circle cx="50" cy="50" r="64" class="path"/><circle cx="50" cy="-14" r="1.3" fill="#cbb6ff"/><circle cx="4.700" cy="95.300" r=".8" fill="#fff"/></g>' : '';
+  return `<div class="ring ${cls}"><svg viewBox="0 0 100 100" aria-hidden="true">${orbit}<circle cx="50" cy="50" r="${r}" stroke="var(--track)" stroke-width="${w}"/>${live.map(p => {
     const len = p.v / tot * L, a = at; at += len;
     return `<circle cx="50" cy="50" r="${r}" stroke="${p.color}" stroke-width="${w}" stroke-dasharray="${Math.max(len - gap, .7)} ${L}" stroke-dashoffset="${-a - gap / 2}" ${p.key ? `class="slice" data-a="slice" data-key="${esc(p.key)}" data-v="${p.v}"` : ''}/>`;
   }).join('')}</svg><div class="mid">${center}</div></div>`;
@@ -132,15 +133,17 @@ function startMonth() {
   const now = C.nowMonth(), first = C.firstMonth(S, now), n = now < first ? first : now, nx = C.add(n, 1), s = salary();
   return s && S.months[nx]?.done?.[s.id] ? nx : n;
 }
-const tab = () => ({ '#conso': 'conso', '#stats': 'stats', '#historique': 'historique' })[location.hash] ?? 'mois';
+const tab = () => ({ '#conso': 'conso', '#defis': 'defis', '#stats': 'stats', '#historique': 'historique' })[location.hash] ?? 'mois';
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 
+let lastStars = null;
 function render() {
   if (!S.items.length) { $('#main').innerHTML = welcome(); return; }
   cur ??= startMonth();
+  const [n] = doneCount(cur); if (lastStars?.m === cur && n > lastStars.n && lastStars.k === S.items.length) burst(); lastStars = { m: cur, n, k: S.items.length };
   document.querySelectorAll('nav a').forEach(a => a.hash === '#' + tab() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const seen = new Map([...document.querySelectorAll('details')].map(d => [d.dataset.k, d.open])), f = document.activeElement?.id;
-  $('#main').innerHTML = { mois: monthPage, conso: consoPage, stats: statsPage, historique: histPage }[tab()]();
+  $('#main').innerHTML = { mois: monthPage, conso: consoPage, defis: gamePage, stats: statsPage, historique: histPage }[tab()]();
   // « Passées » est replié sur téléphone, ouvert sur grand écran
   document.querySelectorAll('details').forEach(d => d.open = seen.get(d.dataset.k) ?? (d.dataset.k === 'passed' && matchMedia('(min-width:821px)').matches));
   document.querySelectorAll('.pie').forEach(p => center(p, sel[p.id]));
@@ -194,12 +197,13 @@ function monthPage() {
     ${installCard()}
     ${late.length ? `<div class="warn"><span>${late.length} ${late.length > 1 ? 'paiements ne sont pas passés' : 'paiement n’est pas passé'} en ${esc(mName(prev, { month: 'long' }))}.</span><span><button data-a="go" data-n="-1">Voir</button> <button data-a="carry">Reporter ici</button></span></div>` : ''}
     <section><div class="top"><h2>À passer</h2><span class="note">${v.passed.length} sur ${v.outs.length} pointées</span><button data-a="new" class="add"><b aria-hidden="true">+</b>Ajouter</button></div>
-    ${v.todo.length ? Object.entries(byCat).map(([c, ls]) => { const g = grouped(ls).sort((x, y) => (x.day ?? 99) - (y.day ?? 99)); return `<div class="cat">${icon(c)}<h3>${esc(c)}</h3><span>${eur(ls.reduce((s, l) => s + l.amount, 0))}</span></div>${g.map((x, i) => row(x, i === g.length - 1)).join('')}`; }).join('') : '<div class="empty"><h3>Tout est passé pour ce mois.</h3></div>'}</section></div>
-    <div>${extraIn.length ? `<section><h2>Autres rentrées</h2><div class="cat"></div>${grouped(extraIn).map((g, i, a) => row(g, i === a.length - 1)).join('')}</section>` : ''}
-    <section><div class="top"><h2>Épargne</h2><button class="link" data-a="pots">Ajuster</button></div><div class="pots">${ring([{ v: b.livret, color: 'var(--c8)' }, { v: b.tirelire, color: 'var(--c2)' }], `<strong class="num">${eur(b.livret + b.tirelire)}</strong>`, 7)}<div><p><span><i style="background:var(--c8)"></i>Livret</span><b class="num" id="livret">${eur(b.livret)}</b></p><p><span><i style="background:var(--c2)"></i>Tirelire</span><b class="num" id="tirelire">${eur(b.tirelire)}</b></p></div></div></section>
+    ${v.todo.length ? '<div class="cards">' + Object.entries(byCat).map(([c, ls]) => { const g = grouped(ls).sort((x, y) => (x.day ?? 99) - (y.day ?? 99)); const all = v.outs.filter(l => l.item.cat === c), ok = all.filter(l => l.done).length; return `<article class="card"><div class="cat">${icon(c, ok / all.length * 100)}<h3>${esc(c)}<small>${ok ? `${ok} passé${ok > 1 ? 's' : ''} sur ${all.length}` : `${all.length} à passer`}</small></h3><span class="num">${eur(ls.reduce((s, l) => s + l.amount, 0))}</span></div>${g.map(x => row(x)).join('')}</article>`; }).join('')+'</div>' : '<div class="empty"><h3>Tout est passé pour ce mois.</h3></div>'}</section></div>
+    <div>${extraIn.length ? `<section class="panel"><h2>Autres rentrées</h2>${grouped(extraIn).map((g, i, a) => row(g, i === a.length - 1)).join('')}</section>` : ''}
+    <section class="panel"><div class="top"><h2>Épargne</h2><button class="link" data-a="pots">Ajuster</button></div><div class="pots">${ring([{ v: b.livret, color: 'var(--c8)' }, { v: b.tirelire, color: 'var(--c2)' }], `<strong class="num">${eur(b.livret + b.tirelire)}</strong>`, 7)}<div><p><span><i style="background:var(--c8)"></i>Livret</span><b class="num" id="livret">${eur(b.livret)}</b></p><p><span><i style="background:var(--c2)"></i>Tirelire</span><b class="num" id="tirelire">${eur(b.tirelire)}</b></p></div></div></section>
+    ${starCard()}
     ${cb.budget != null ? `<section><a class="pots cb" href="#conso">${ring([{ v: cb.spent, color: 'var(--c2)' }, { v: Math.max(0, cb.left), color: 'var(--c1)' }], '', 12, 'small')}<span>Compte conso<small>${cb.left < 0 ? `dépassé de ${eur(-cb.left)}` : `reste ${eur(cb.left)} sur ${eur(cb.budget)}`}</small></span><span aria-hidden="true">→</span></a></section>` : ''}
-    <section class="done"><details data-k="passed"><summary><h2 class="n">Passées</h2><span class="note">${eur(v.passedSum)}</span></summary>${v.passed.length ? grouped(v.passed).sort((x, y) => y.ls[0].done.at - x.ls[0].done.at).map(g => row(g)).join('') : '<p class="note">Rien n’est encore pointé.</p>'}</details></section>
-    ${v.skipped.length ? `<section><h2>Ignorées ce mois-ci</h2>${v.skipped.map(l => `<div class="cat"><span>${esc(l.item.name)}, ${eur(l.amount)}</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('')}</section>` : ''}</div></div>`;
+    <section class="done panel"><details data-k="passed"><summary><h2 class="n">Passées</h2><span class="note">${eur(v.passedSum)}</span></summary>${v.passed.length ? grouped(v.passed).sort((x, y) => y.ls[0].done.at - x.ls[0].done.at).map(g => row(g)).join('') : '<p class="note">Rien n’est encore pointé.</p>'}</details></section>
+    ${v.skipped.length ? `<section class="panel"><h2>Ignorées ce mois-ci</h2>${v.skipped.map(l => `<div class="cat"><span>${esc(l.item.name)}, ${eur(l.amount)}</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('')}</section>` : ''}</div></div>`;
 }
 
 const monthOpts = sel => C.range(C.firstMonth(S, cur), C.add(C.nowMonth(), 12)).map(m => `<option value="${m}" ${m === sel ? 'selected' : ''}>${esc(cap(mName(m)))}</option>`).join('');
@@ -241,7 +245,7 @@ function center(box, key) {
 const dayName = (d, o) => new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8)).toLocaleDateString('fr-FR', o);
 const monthNav = () => `<div class="month"><button data-a="go" data-n="-1" id="mPrev" aria-label="Mois précédent"${cur <= C.firstMonth(S, cur) ? ' disabled' : ''}>←</button><h1>${esc(cap(mName(cur)))}</h1><button data-a="go" data-n="1" id="mNext" aria-label="Mois suivant">→</button>${cur !== startMonth() ? '<button class="link" data-a="today">Mois en cours</button>' : ''}</div>`;
 function consoPage() {
-  const v = C.conso(S, cur), it = C.consoItem(S), days = new Map();
+  const v = C.conso(S, cur), it = C.consoItem(S), pc = C.pace(S, cur), days = new Map();
   for (const e of v.list) (days.get(e.d) ?? days.set(e.d, []).get(e.d)).push(e);
   const has = v.budget != null, over = has && v.left < 0;
   const mid = has ? `<span>${over ? 'Dépassement' : 'Il te reste'}</span><strong class="num ${over ? 'neg' : ''}" id="cLeft">${eur(Math.abs(v.left))}</strong><span>sur ${eur(v.budget)}</span>` : `<span>Dépensé</span><strong class="num">${eur(v.spent)}</strong>`;
@@ -249,22 +253,86 @@ function consoPage() {
     <div class="key"><div><span><i style="background:var(--h-todo)"></i>Dépensé</span><b class="num" id="cSpent">${eur(v.spent)}</b></div>
     <div><span>Par jour jusqu’à la fin</span><b class="num" id="cDay">${v.perDay ? eur(v.perDay) : '–'}</b></div>
     <div><span>Pointé sur le relevé</span><b class="num" id="cOk">${eur(v.checked)}</b></div>
-    <div><span>Achats</span><b class="num">${v.list.length}</b></div></div></div>
+    ${pc == null ? `<div><span>Achats</span><b class="num">${v.list.length}</b></div>` : `<div><span>${pc < 0 ? 'Au-dessus du rythme' : 'Sous le rythme'}</span><b class="num ${pc < 0 ? 'neg' : ''}">${eur(Math.abs(pc))}</b></div>`}</div></div>
     ${it && has ? `<button class="start" data-a="edit" data-id="${esc(it.id)}"><span>Budget du mois, « ${esc(it.name)} »</span><strong>${eur(v.budget)}</strong></button>` : '<button class="start pink" data-a="link">Choisir mon budget</button>'}</div>
   <div class="pad cols"><div><section><div class="top"><h2>Achats à la CB</h2><button data-a="buy" class="add"><b aria-hidden="true">+</b>Ajouter</button></div>
-    ${[...days].map(([d, es]) => `<div class="cat"><h3>${esc(cap(dayName(d, { weekday: 'long', day: 'numeric', month: 'long' })))}</h3><span>${eur(C.r2(es.reduce((s, e) => s + e.a, 0)))}</span></div>${es.map((e, i) => `<div class="row ${i === es.length - 1 ? 'last' : ''}"><button class="tick ${e.ok ? 'done' : ''}" id="k-${esc(e.id)}" data-a="seen" data-id="${esc(e.id)}" aria-pressed="${!!e.ok}" aria-label="Pointer sur le relevé : ${esc(e.n || e.c)}, ${eur(e.a)}">${CHECK}</button><div class="buy">${icon(e.c)}<div>${esc(e.n || e.c)}${e.n ? `<small>${esc(e.c)}</small>` : ''}</div></div><span class="num">${eur(e.a)}</span><button class="more" data-a="buy" data-id="${esc(e.id)}" aria-label="Modifier ${esc(e.n || e.c)}">•••</button></div>`).join('')}`).join('') || '<div class="empty"><h3>Aucun achat noté ce mois-ci.</h3><p class="note">Ajoute tes courses, restos ou pleins au fil de l’eau. Coche-les quand tu les retrouves sur ton relevé.</p></div>'}</section></div>
-    <div>${v.cats.length ? `<section class="panel"><h2>Où part l’argent</h2>${pie('pConso', v.cats, v.spent)}</section>` : ''}<p class="note" style="margin-top:14px">Ces achats ne changent pas ton solde principal : le virement vers ce compte y est déjà compté.</p></div></div>`;
+    ${[...days].map(([d, es]) => `<article class="card"><div class="cat"><span class="day"><b>${+d.slice(8)}</b>${esc(dayName(d, { month: 'short' }))}</span><h3>${esc(cap(dayName(d, { weekday: 'long' })))}<small>${es.length} achat${es.length > 1 ? 's' : ''}</small></h3><span class="num">${eur(C.r2(es.reduce((s, e) => s + e.a, 0)))}</span></div>${es.map((e, i) => `<div class="row ${i === es.length - 1 ? 'last' : ''}"><button class="tick ${e.ok ? 'done' : ''}" id="k-${esc(e.id)}" data-a="seen" data-id="${esc(e.id)}" aria-pressed="${!!e.ok}" aria-label="Pointer sur le relevé : ${esc(e.n || e.c)}, ${eur(e.a)}">${CHECK}</button><div class="buy">${icon(e.c)}<div>${esc(e.n || e.c)}${e.n ? `<small>${esc(e.c)}</small>` : ''}</div></div><span class="num">${eur(e.a)}</span><button class="more" data-a="buy" data-id="${esc(e.id)}" aria-label="Modifier ${esc(e.n || e.c)}">•••</button></div>`).join('')}</article>`).join('') || '<div class="empty"><h3>Aucun achat noté ce mois-ci.</h3><p class="note">Ajoute tes courses, restos ou pleins au fil de l’eau. Coche-les quand tu les retrouves sur ton relevé.</p></div>'}</section></div>
+    <div>${v.cats.length ? `<section class="panel"><h2>Où part l’argent</h2>${pie('pConso', v.cats, v.spent)}</section>` : ''}<p class="note foot">Ces achats ne changent pas ton solde principal : le virement vers ce compte y est déjà compté.</p></div></div>`;
+}
+
+/* ---------- Défis ---------- */
+const STAR = 'M12 4l2.400 5.100 5.600.700-4.100 3.900 1.100 5.500L12 16.500l-5 2.700 1.100-5.500L4 9.800l5.600-.700z';
+const star = on => `<svg class="star ${on ? 'on' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR}"/></svg>`;
+const doneCount = m => { const ms = C.missions(S, m); return [ms.filter(x => x.state === 'done').length, ms.length]; };
+const starCard = () => { const [n, t] = doneCount(cur); return `<section><a class="pots cb" href="#defis"><span class="stars">${Array.from({ length: t }, (_, i) => star(i < n)).join('')}</span><span>Défis du mois<small>${n} étoile${n > 1 ? 's' : ''} sur ${t}</small></span><span aria-hidden="true">→</span></a></section>`; };
+
+/** Trajet vers l'objectif : la fusée avance avec l'épargne */
+function journey(p) {
+  const P = [[26, 122], [120, 8], [292, 58]], at = t => [0, 1].map(k => (1 - t) ** 2 * P[0][k] + 2 * t * (1 - t) * P[1][k] + t * t * P[2][k]);
+  const pts = Array.from({ length: 81 }, (_, i) => at(i / 80)), len = [0]; for (let i = 1; i < 81; i++) len.push(len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const near = q => len.findIndex(l => l >= q * len[80] - 1e-6), k = near(p), line = a => a.map(x => x.map(n => n.toFixed(1)).join()).join(' ');
+  const [x, y] = pts[k], [u, w] = pts[Math.min(80, k + 1)], [a, b] = pts[Math.max(0, k - 1)], deg = Math.atan2(w - b, u - a) * 180 / Math.PI;
+  return `<svg class="trip" viewBox="0 0 340 160" role="img" aria-label="Trajet vers l’objectif, ${Math.round(p * 100)} % parcourus">
+    <circle cx="26" cy="134" r="20" fill="#3a8fdd"/><path d="M12 128c6-6 12 0 9 5s6 8 10 4 6 2 4 8c-8 10-24 4-23-17z" fill="#35b596"/>
+    <circle cx="308" cy="58" r="21" fill="#f58abb"/><path d="M291 46a21 21 0 0034 24 26 26 0 01-34-24z" fill="#d9527f"/><ellipse cx="308" cy="58" rx="34" ry="8" fill="none" stroke="#ffd3e6" stroke-width="2.500" transform="rotate(-18 308 58)"/>
+    <polyline points="${line(pts)}" fill="none" stroke="#cbb6ff" stroke-opacity=".35" stroke-width="1.500" stroke-dasharray="2 5"/><polyline points="${line(pts.slice(0, k + 1))}" fill="none" stroke="#f58abb" stroke-width="2.500"/>
+    ${[.25, .5, .75].map(q => { const [c, d] = pts[near(q)]; return `<circle cx="${c}" cy="${d}" r="6" fill="${p >= q ? '#f58abb' : '#170a35'}" stroke="#cbb6ff" stroke-width="1.500"/><text x="${c}" y="${d + 21}" text-anchor="middle">${q * 100} %</text>`; }).join('')}
+    <g transform="translate(${x} ${y}) rotate(${deg})"><path d="M-10-4l-9 4 9 4z" fill="#ffb84d"/><path d="M-11-6C-2-10 8-8 15 0 8 8-2 10-11 6z" fill="#fff"/><path d="M-11-6l-4-6h8l5 4.500zM-11 6l-4 6h8l5-4.500z" fill="#a98be8"/><circle cx="4" r="3" fill="#7046c9"/></g></svg>`;
+}
+const BADGES = [
+  ['liftoff', 'Décollage', 'Pointer un premier versement d’épargne', 'M12 3c4 3 5 8 3.500 13h-7C7 11 8 6 12 3zM8.500 12L5 16v3l3.500-3M15.500 12l3.500 4v3l-3.500-3M12 9h.01M10.500 19.500l1.500 2 1.500-2'],
+  ['calm', 'Apesanteur', '7 jours de suite sans achat', 'M18.500 14.500A7.500 7.500 0 119.500 5.500a6 6 0 009 9zM16 4v4M14 6h4'],
+  ['thrifty', 'Réserve d’oxygène', 'Finir un mois avec 20 % du budget intact', 'M8 9a4 4 0 018 0v9a2 2 0 01-2 2h-4a2 2 0 01-2-2zM12 5V3M10 3h4M8 13h8'],
+  ['streak', 'Orbite stable', '3 mois de suite sous le budget', 'M12 9a3 3 0 100 6 3 3 0 000-6zM3.500 15.500C2 12 8 7 14 5.500S22 6 20.500 9 14 17 9 18.500s-5-1-5.500-3z'],
+  ['perfect', 'Mois parfait', 'Les 4 étoiles dans le même mois', STAR],
+  ['thousand', 'Réacteurs pleins', '1 000 € versés avec l’appli', 'M13 3L5 14h6l-1 7 8-11h-6z'],
+  ['half', 'Mi-chemin', 'Atteindre la moitié de l’objectif', 'M12 3.500a8.500 8.500 0 100 17 8.500 8.500 0 000-17zM12 3.500v17M12 8h5M12 12h8M12 16h5'],
+  ['arrived', 'Alunissage', 'Atteindre l’objectif', 'M7 21V4M7 5h11l-3 4 3 4H7M4 21h16'],
+];
+function gamePage() {
+  const g = C.game(S), ms = C.missions(S, cur), n = ms.filter(x => x.state === 'done').length, future = cur > C.nowMonth();
+  const T = {
+    budget: x => ['Rester sous le budget CB', x.state === 'lost' ? (x.left < 0 ? `Dépassé de ${eur(-x.left)}` : 'Aucun achat noté ce mois-là') : x.state === 'done' ? `${eur(x.left)} non dépensés` : `Encore ${eur(x.left)} disponibles. Étoile en fin de mois.`, 'Vie courante'],
+    save: x => ['Mettre de côté', x.state === 'done' ? `${eur(x.put)} versés` : `${eur(x.put)} versés sur ${eur(x.plan)}`, 'Épargne'],
+    calm: x => [`${C.CALM} jours sans achat`, `${x.days} jour${x.days > 1 ? 's' : ''} sans achat noté`, 'Loisirs'],
+    plus: x => ['Finir le mois en positif', !x.known ? 'Renseigne d’abord ton solde avant le salaire' : `Solde prévu : ${eur(x.end)}`, 'Crédits'],
+  };
+  const won = Object.values(g.badges).filter(Boolean).length;
+  return `<div class="hero pad game"><div class="month"><h1>${g.goal ? esc(g.goal.name) : 'Ton objectif'}</h1></div>${journey(g.pct)}
+    <div class="gsum"><strong class="num">${eur(g.total)}</strong><span>${g.goal ? (g.pct >= 1 ? 'Objectif atteint, bravo !' : `sur ${eur(g.goal.amount)}, soit ${Math.floor(g.pct * 100)} %`) : 'déjà de côté'}</span>${g.eta ? `<span>À ton rythme, arrivée en ${esc(mName(g.eta))}</span>` : ''}</div>
+    <button data-a="goal" class="start ${g.goal ? '' : 'pink'}">${g.goal ? '<span>Changer d’objectif</span><span aria-hidden="true">→</span>' : 'Choisir ma destination'}</button></div>
+  <div class="pad cols"><div><section><div class="top"><h2>Défis du mois</h2><span class="note">${esc(cap(mName(cur)))} · ${n} sur ${ms.length}</span></div>
+    <div class="mis">${ms.map(x => { const [t, d, c] = T[x.id](x); return `<article class="card ${x.state}">${icon(c)}<div><h3>${esc(t)}</h3><p class="note">${esc(d)}</p><div class="pbar" style="--k:${x.state === 'lost' ? 'var(--c0)' : color(c)}"><i style="width:${x.p * 100}%"></i></div></div><span role="img" aria-label="${{ done: 'Étoile gagnée', open: 'En cours', lost: 'Manqué' }[x.state]}">${star(x.state === 'done')}</span></article>`; }).join('')}</div>${future ? '<p class="note foot">Ce mois n’a pas encore commencé : les étoiles comptent à partir du 1er.</p>' : ''}</section></div>
+    <div><section class="panel rank"><h2>${esc(g.rank)}</h2><p class="note">${g.stars} étoile${g.stars > 1 ? 's' : ''} au total${g.streak > 1 ? `, ${g.streak} mois de suite sous le budget` : ''}</p>${g.next ? `<div class="pbar" style="--k:var(--c4)"><i style="width:${(g.stars - g.from) / (g.next[0] - g.from) * 100}%"></i></div><p class="note">Encore ${g.next[0] - g.stars} pour devenir ${esc(g.next[1])}</p>` : ''}</section>
+    <section class="panel"><div class="top"><h2>Badges</h2><span class="note">${won} sur ${BADGES.length}</span></div><div class="bad">${BADGES.map(([k, t, d, i]) => `<div class="${g.badges[k] ? 'won' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${i}"/></svg><b>${t}</b><small>${g.badges[k] ? 'Obtenu' : d}</small></div>`).join('')}</div></section></div></div>`;
+}
+function goalDlg() {
+  const g = S.config.goal, out = C.view(S, cur), fix = out.out - out.savings, up = n => Math.ceil(n / 100) * 100;
+  openDlg(`<h2>Ta destination</h2><p>Un projet, un voyage ou une réserve de sécurité.</p><label>Nom<input id="fN" maxlength="30" autocomplete="off" value="${esc(g?.name ?? '')}" placeholder="Voyage, travaux…"></label>${money('fA', 'Montant à atteindre (livret et tirelire)', g?.amount ?? null)}
+  ${fix > 0 ? `<div class="chips"><button type="button" data-g="${up(fix)}">Réserve d’un mois, ${eur0(up(fix))}</button><button type="button" data-g="${up(fix * 3)}">Réserve de 3 mois, ${eur0(up(fix * 3))}</button></div>` : ''}${foot('Partir')}`, () => {
+    const a = amt('fA'); if (!(a > 0)) return 'Indique un montant supérieur à zéro.';
+    guard(setDoc(doc(db, 'config', 'main'), { goal: { name: val('fN') || 'Mon objectif', amount: a } }, { merge: true }));
+  });
+  form.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { $('#fA').value = field(+b.dataset.g); if (!val('fN')) $('#fN').value = 'Réserve de sécurité'; });
+}
+/** Petite pluie d'étoiles quand une étoile vient d'être gagnée */
+function burst() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const b = document.createElement('div'); b.className = 'burst'; b.setAttribute('aria-hidden', 'true');
+  b.innerHTML = Array.from({ length: 16 }, (_, i) => `<i style="--a:${i * 22.5}deg;--r:${90 + i % 4 * 38}px;--d:${i % 5 * 40}ms">${star(true)}</i>`).join('');
+  document.body.append(b); setTimeout(() => b.remove(), 1500);
 }
 
 function histRows() { return C.range(hist.a, hist.b).map(m => C.view(S, m)); }
 function histPage() {
   hist.a ??= C.firstMonth(S, cur); hist.b ??= cur > C.nowMonth() ? cur : C.nowMonth(); clampRange(hist);
-  const vs = histRows(), t = k => eur(C.r2(vs.reduce((s, v) => s + v[k], 0))), n = v => `${v.passed.length} sur ${v.outs.length}`;
+  const vs = histRows(), t = k => eur(C.r2(vs.reduce((s, v) => s + v[k], 0))), n = v => `${v.passed.length} sur ${v.outs.length} pointées`;
   return `<div class="pad page"><h1>Historique</h1><div class="filters">${period(hist, 'hist')}<div class="scroll">${presets('hist')}</div></div>
-  <table><thead><tr><th>Mois</th><th>Rentrées</th><th>Dépenses et épargne</th><th>dont épargne</th><th>Solde de fin</th><th>Pointées</th><th>Achats CB</th></tr></thead>
-  <tbody>${vs.slice().reverse().map(v => `<tr><td>${ring([{ v: v.passed.length, color: 'var(--c1)' }, { v: v.todo.length, color: 'var(--track)' }], '', 14, 'tiny')}<button class="link" data-a="open" data-m="${v.m}">${esc(cap(mName(v.m)))}</button></td><td data-l="Rentrées">${eur(v.income)}</td><td data-l="Dépenses et épargne">${eur(v.out)}</td><td data-l="dont épargne">${eur(v.savings)}</td><td data-l="Solde de fin" class="${v.end < 0 ? 'neg' : ''}">${eur(v.end)}</td><td data-l="Pointées">${n(v)}</td><td data-l="Achats CB">${eur(C.conso(S, v.m).spent)}</td></tr>`).join('')}</tbody>
-  ${vs.length > 1 ? `<tfoot><tr><td>Total</td><td data-l="Rentrées">${t('income')}</td><td data-l="Dépenses et épargne">${t('out')}</td><td data-l="dont épargne">${t('savings')}</td><td></td><td></td><td data-l="Achats CB">${eur(C.consoRange(S, vs.map(v => v.m)).spent)}</td></tr></tfoot>` : ''}</table>
-  <section><h2>Sauvegarde</h2><div class="btns"><button data-a="csv">Exporter la période (CSV)</button><button data-a="csvCb">Exporter les achats CB (CSV)</button><button data-a="json">Tout sauvegarder (JSON)</button></div>
+  ${vs.length > 1 ? `<div class="tot panel"><div>Rentrées<b class="num">${t('income')}</b></div><div>Dépenses et épargne<b class="num">${t('out')}</b></div><div>dont épargne<b class="num">${t('savings')}</b></div><div>Achats CB<b class="num">${eur(C.consoRange(S, vs.map(v => v.m)).spent)}</b></div></div>` : ''}
+  <div class="months">${vs.slice().reverse().map(v => `<article class="card mcard"><button data-a="open" data-m="${v.m}" aria-label="Ouvrir ${esc(mName(v.m))}"><h2>${esc(cap(mName(v.m, { month: 'long' })))}<small>${v.m.slice(0, 4)}</small></h2><span aria-hidden="true">→</span></button>
+    ${ring([{ v: v.passedSum, color: 'var(--c1)' }, { v: v.todoSum, color: 'var(--c2)' }, { v: Math.max(0, v.end), color: 'var(--c3)' }], `<span>Solde de fin</span><strong class="num ${v.end < 0 ? 'neg' : ''}">${eur(v.end)}</strong><span>${n(v)}</span>`, 7, 'mid-r')}
+    <dl><dt>Rentrées</dt><dd class="num">${eur(v.income)}</dd><dt>Dépenses</dt><dd class="num">${eur(C.r2(v.out - v.savings))}</dd><dt>Épargne</dt><dd class="num">${eur(v.savings)}</dd><dt>Achats CB</dt><dd class="num">${eur(C.conso(S, v.m).spent)}</dd></dl></article>`).join('')}</div>
+  <section class="panel"><h2>Sauvegarde</h2><div class="btns"><button data-a="csv">Exporter la période (CSV)</button><button data-a="csvCb">Exporter les achats CB (CSV)</button><button data-a="json">Tout sauvegarder (JSON)</button></div>
   <p style="margin-top:20px"><label>Restaurer une sauvegarde JSON<br><input type="file" id="imp" accept=".json,application/json"></label></p></section><section class="btns">${canInstall() ? '<button data-a="install">Installer l’app</button>' : ''}<button data-a="logout">Déconnexion</button></section></div>`;
 }
 
@@ -423,7 +491,7 @@ const csvCell = s => { s = String(s); if (/^[=+\-@]/.test(s) && !/^-?[\d,]+$/.te
 const A = {
   logout, install,
   slice: (d, b) => { const p = b.closest('.pie'); sel[p.id] = sel[p.id] === d.key ? '' : d.key; center(p, sel[p.id]); },
-  buy: d => buyDlg(d.id), link: linkDlg,
+  goal: goalDlg, buy: d => buyDlg(d.id), link: linkDlg,
   seen: d => { const e = S.conso[cur].e[d.id]; saveConso(cur, { [d.id]: { ok: !e.ok } }); },
   later: () => { later.set(); render(); },
   close: () => dlg.close(),

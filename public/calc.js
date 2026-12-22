@@ -127,3 +127,63 @@ export function consoRange(S, months) {
   for (const v of all) for (const c of v.cats) cats[c.name] = r2((cats[c.name] ?? 0) + c.total);
   return { spent: r2(all.reduce((s, v) => s + v.spent, 0)), budget: r2(all.reduce((s, v) => s + (v.budget ?? 0), 0)), cats: Object.entries(cats).map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total) };
 }
+
+/* ---------- Défis : tout se déduit des données, rien n'est stocké à part l'objectif ---------- */
+export const CALM = 10; // jours sans achat visés par mois
+export const RANKS = [[0, 'Cadet'], [5, 'Pilote'], [12, 'Capitaine'], [24, 'Commandant'], [40, 'Amiral']];
+
+/** Premier achat jamais noté : avant, l'absence d'achat ne prouve rien */
+const firstBuy = S => Object.values(S.conso ?? {}).flatMap(x => Object.values(x.e ?? {}).map(e => e.d)).sort()[0] ?? null;
+
+/** Jours écoulés du mois sans achat noté : { count, best } */
+export function calmDays(S, m, today = isoDay()) {
+  const f = firstBuy(S), days = new Set(conso(S, m, today).list.map(e => e.d)); let count = 0, run = 0, best = 0;
+  if (f) for (let i = 1; i <= daysIn(m); i++) {
+    const d = `${m}-${String(i).padStart(2, '0')}`;
+    if (d < f || d >= today) continue;
+    if (days.has(d)) run = 0; else { count++; run++; best = Math.max(best, run); }
+  }
+  return { count, best };
+}
+
+/** state : 'done' (étoile gagnée), 'open' (en cours) ou 'lost' */
+export function missions(S, m, today = isoDay()) {
+  const past = m < today.slice(0, 7), out = [], c = conso(S, m, today), v = view(S, m);
+  if (c.budget > 0) out.push({ id: 'budget', p: Math.min(1, c.spent / c.budget), left: c.left, budget: c.budget,
+    state: c.left < 0 ? 'lost' : past ? (c.list.length ? 'done' : 'lost') : 'open' });
+  const sv = v.lines.filter(l => l.item.kind === 'savings' && !(l.item.count === 1)), plan = r2(sv.reduce((s, l) => s + amountAt(l.item, m, null), 0));
+  const put = sum(v.passed.filter(l => l.item.kind === 'savings'));
+  if (plan > 0) out.push({ id: 'save', p: Math.min(1, put / plan), put, plan, state: put >= plan ? 'done' : past ? 'lost' : 'open' });
+  const q = calmDays(S, m, today).count, rest = m > today.slice(0, 7) ? daysIn(m) : past ? 0 : daysIn(m) - +today.slice(8) + 1;
+  out.push({ id: 'calm', p: Math.min(1, q / CALM), days: q, state: q >= CALM ? 'done' : q + rest < CALM ? 'lost' : 'open' });
+  const known = v.openingKind !== 'missing', over = past || (v.outs.length > 0 && !v.todo.length && v.ins.every(l => l.done));
+  out.push({ id: 'plus', p: known && v.end >= 0 ? 1 : 0, end: v.end, known, state: over && known && v.end >= 0 ? 'done' : past ? 'lost' : 'open' });
+  return out;
+}
+
+export function game(S, today = isoDay()) {
+  const now = today.slice(0, 7), first = firstMonth(S, now), months = first <= now ? range(first, now) : [];
+  let stars = 0, run = 0, streak = 0, bestStreak = 0, perfect = false, thrifty = false, calmRun = 0, saved = 0;
+  for (const m of months) {
+    const ms = missions(S, m, today), b = ms.find(x => x.id === 'budget'), done = ms.filter(x => x.state === 'done').length;
+    stars += done; if (ms.length === 4 && done === 4) perfect = true;
+    if (m < now) { if (b?.state === 'done') { run++; if (b.left >= b.budget * .2) thrifty = true; } else run = 0; bestStreak = Math.max(bestStreak, run); streak = run; }
+    calmRun = Math.max(calmRun, calmDays(S, m, today).best);
+  }
+  for (const mo of Object.values(S.months)) for (const i of S.items) if (i.kind === 'savings' && mo.done?.[i.id]) saved += mo.done[i.id].livret + mo.done[i.id].tirelire;
+  const b = savingsBalances(S), total = r2(b.livret + b.tirelire), goal = S.config.goal ?? null, pct = goal?.amount > 0 ? Math.max(0, Math.min(1, total / goal.amount)) : 0;
+  const k = RANKS.findLastIndex(r => stars >= r[0]);
+  // Rythme : versement mensuel actuellement prévu
+  const ref = now < first ? first : now, plan = r2(S.items.filter(i => i.kind === 'savings' && !i.count && active(i, ref)).reduce((s, i) => s + amountAt(i, ref, null), 0));
+  const wait = goal && total < goal.amount && plan > 0 ? Math.ceil((goal.amount - total) / plan) : null;
+  // Versement du mois déjà fait : le prochain est le mois suivant
+  const paid = monthLines(S, ref).some(l => l.item.kind === 'savings' && l.done);
+  return { stars, streak, rank: RANKS[k][1], next: RANKS[k + 1] ?? null, from: RANKS[k][0], total, goal, pct, eta: wait && wait <= 600 ? add(ref, wait - (paid ? 0 : 1)) : null,
+    badges: { liftoff: saved > 0, calm: calmRun >= 7, thrifty, streak: bestStreak >= 3, perfect, half: pct >= .5, thousand: saved >= 1000, arrived: pct >= 1 } };
+}
+
+/** Avance (+) ou retard (-) sur une dépense régulière du budget ; seulement pour le mois en cours */
+export function pace(S, m, today = isoDay()) {
+  const c = conso(S, m, today); if (m !== today.slice(0, 7) || !(c.budget > 0)) return null;
+  return r2(c.budget * +today.slice(8) / daysIn(m) - c.spent);
+}

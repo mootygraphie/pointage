@@ -11,3 +11,15 @@ test('épargne', () => { const S = state(), b = C.savingsBalances(S); assert.dee
 test('compte consommation', () => { const S = state(); S.items.push(L('cb', 310, { name: 'Compte dépenses' })); S.conso = { '2026-12': { e: { a: { d: '2026-12-02', a: 50.5, c: 'Courses', at: 1, ok: true }, b: { d: '2026-12-10', a: 9.5, c: 'Restos', at: 2 } } } };
   const v = C.conso(S, '2026-12', '2026-12-22'); assert.deepEqual([v.spent, v.left, v.days, v.perDay, v.checked, v.list[0].id], [60, 250, 10, 25, 50.5, 'b']);
   assert.equal(C.conso(S, '2027-01', '2026-12-22').perDay, 10); assert.equal(C.conso(S, '2026-12', '2027-01-03').perDay, null); assert.equal(C.view(S, '2026-12').end, 789.9); });
+test('défis, étoiles et badges', () => {
+  const S = state(); S.items.push(L('cb', 310, { name: 'Compte dépenses' })); S.config.goal = { name: 'Voyage', amount: 3000 };
+  S.conso = { '2026-12': { e: { a: { d: '2026-12-01', a: 200, c: 'Courses', at: 1 } } } };
+  const st = (m, t) => Object.fromEntries(C.missions(S, m, t).map(x => [x.id, x.state]));
+  assert.deepEqual(st('2026-12', '2026-12-05'), { budget: 'open', save: 'open', calm: 'open', plus: 'open' });
+  assert.equal(C.calmDays(S, '2026-12', '2026-12-05').count, 3); assert.equal(C.pace(S, '2026-12', '2026-12-31'), 110);
+  S.months['2026-12'] = { opening: 0, done: { ep: { at: 1, livret: 200, tirelire: 100 } } };
+  assert.deepEqual(st('2026-12', '2027-01-02'), { budget: 'done', save: 'done', calm: 'done', plus: 'done' });
+  const g = C.game(S, '2027-01-02'); assert.equal(g.stars, 4); assert.equal(g.pct, .6); assert.equal(g.eta, '2027-04'); assert.equal(g.streak, 1); assert.equal(C.game(S, '2026-12-05').eta, '2027-04');
+  assert.deepEqual([g.badges.perfect, g.badges.thrifty, g.badges.calm, g.badges.streak, g.badges.arrived], [true, true, true, false, false]);
+  S.conso['2026-12'].e.b = { d: '2026-12-20', a: 200, c: 'Shopping', at: 2 }; assert.equal(st('2026-12', '2026-12-21').budget, 'lost');
+  assert.equal(C.game({ ...state(), conso: {} }, '2026-11-05').stars, 0); });
