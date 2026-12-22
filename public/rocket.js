@@ -3,7 +3,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 const lin = (id, a, b, c) => `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${a}"/>${b ? `<stop offset=".5" stop-color="${b}"/>` : ''}<stop offset="1" stop-color="${c}"/></linearGradient>`;
 function rear(n, i, fresh) {
   const g = (n, k, h) => n >= k ? `<g class="${fresh && k === n ? 'r-new' : ''}">${h}</g>` : '';
-  const c=n>=14?['#7fd4ff','#3a6fd0']:['#ffc44d','#ff7d3c'],R=n>=10?48:40;
+  const c=n>=19?['#ff9ed0','#8f3aff']:n>=14?['#7fd4ff','#3a6fd0']:['#ffc44d','#ff7d3c'],R=n>=10?48:40;
 const noz=(x,y,r,on=1)=>`<g transform="translate(${x} ${y})">${on?`<circle class="r-au" r="${r*2.1}" fill="${c[1]}" opacity=".28"/>`:''}<circle r="${r+3}" fill="#3b2470"/><circle r="${r}" fill="${on?c[0]:'#22104a'}"/>${on?`<circle r="${r*.55}" fill="#fff"/>`:''}</g>`;
 return `<g class="r-fly">${g(n,19,'<ellipse cy="-14" rx="112" ry="112" fill="none" stroke="#8f7ae0" stroke-width="12"/><ellipse cy="-14" rx="112" ry="112" fill="none" stroke="#ffd9ea" stroke-width="2.500" stroke-dasharray="4 15" class="r-rot"/>')}
 ${g(n,18,`<path d="M-26-20L-150 34-146 50-24 26z" fill="url(#b${i})"/><path d="M26-20L150 34 146 50 24 26z" fill="url(#b${i})"/><path d="M-150 34l4 16 14-3-3-19zM150 34l-4 16-14-3 3-19z" fill="#f58abb"/>`)}
@@ -19,7 +19,7 @@ ${g(n,17,`<path d="M-32 34h64l-8 28h-48z" fill="url(#b${i})"/><path d="M-18 44h1
 <circle r="${R}" fill="url(#h${i})"/>${g(n,11,`<circle r="${R-5}" fill="none" stroke="#3b2470" stroke-width="8"/><circle r="${R-5}" fill="none" stroke="#ff9e5c" stroke-width="2" stroke-dasharray="14 10"/>`)}<circle r="${R-11}" fill="#5a3bad"/>
 ${n>=10?[[-15,-12],[15,-12],[0,15]].map(p=>noz(p[0],p[1],10)).join(''):noz(0,0,16,n>=1)}
 ${g(n,8,`<g class="r-bl"><circle cx="-${R+3}" cy="-22" r="5" fill="#ff5c7f"/><circle cx="${R+3}" cy="-22" r="5" fill="#4fd8b4"/></g>`)}</g>
-${g(n,12,`<g transform="translate(-108 -96) scale(.9)"><g class="r-dr"><path d="M-22 4L0-10 22 4 0 10z" fill="#b79cf5"/><circle r="9" fill="#efe6fb"/><circle r="5" fill="${c[0]}"/></g></g>`)}`;
+${[[-108,-96,.9],[112,-112,.8],[-128,96,1],[126,100,.9]].map(([x,y,z],q)=>g(n,12+q,`<g transform="translate(${x} ${y}) scale(${z})"><g class="r-dr" style="animation-delay:-${q*.9}s"><path d="M-22 4L0-10 22 4 0 10z" fill="#b79cf5"/><circle r="9" fill="#efe6fb"/><circle r="5" fill="${c[0]}"/></g></g>`)).join('')}`;
 }
 
 /** n : palier de 0 à 19 ; pct : avancement vers la destination ; fresh : anime le dernier équipement gagné */

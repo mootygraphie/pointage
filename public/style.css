@@ -253,7 +253,7 @@ nav .core,nav .core[aria-current]{display:grid;justify-items:center;align-conten
 
 /* ---------- Fusée des Défis ---------- */
 .hero.game{padding-block:calc(20px + env(safe-area-inset-top)) 24px}#space{position:absolute;inset:0;width:100%;height:clamp(400px,calc(58dvh + 60px),560px);z-index:-1;-webkit-mask:linear-gradient(#000 70%,#0000);mask:linear-gradient(#000 70%,#0000)}.hero.game::before,.hero.game::after{display:none}
-.dest{display:grid;gap:4px;text-shadow:0 0 12px #170a35,0 0 4px #170a35}.dest h1{font-size:20px}.dest p,.hud p{margin:0;font-size:14.5px;color:#d9caea}
+.dest{display:grid;gap:4px;text-shadow:0 0 12px #170a35,0 0 4px #170a35}.dest h1{font-size:20px}.dest p,.hud p{margin:0;text-wrap:balance;font-size:14.5px;color:#d9caea}
 .ship{display:block;stroke:none;width:100%;height:clamp(320px,52dvh,470px);overflow:visible;margin-top:-6px}.hud{display:grid;gap:9px;justify-items:center;width:100%;margin-top:-14px}.hud .num{font-family:var(--title);font-weight:300;font-size:21px;letter-spacing:-.02em}.hud .pbar{width:100%;max-width:300px;margin:0}.game .btns{justify-content:center;margin-top:18px}
 .r-new{transform-box:fill-box;transform-origin:center}
 @media(prefers-reduced-motion:no-preference){.r-fly{animation:rfly 5.5s ease-in-out infinite}.r-dr{animation:rfly 3.4s ease-in-out infinite reverse}.r-bl{animation:rbl 1.4s steps(2) infinite}.r-au{animation:rau 3s ease-in-out infinite}.r-rot{animation:orbit 16s linear infinite;transform-box:fill-box;transform-origin:center}.r-new{animation:rnew .8s .3s cubic-bezier(.2,1.6,.4,1) backwards}

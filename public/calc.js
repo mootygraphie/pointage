@@ -370,6 +370,6 @@ export function reminders(S, today = isoDay()) {
 
 /* ---------- Station spatiale : un module par palier d'épargne versée ---------- */
 export const LEVELS = [[0, 'Capsule'], [100, 'Réacteur allumé'], [200, 'Ailerons'], [300, 'Hublot'], [450, 'Antenne'], [600, 'Nez renforcé'], [800, 'Boosters'], [1000, 'Panneaux solaires'], [1200, 'Feux de position'], [1450, 'Peinture galactique'],
-  [1700, 'Triple réacteur'], [1950, 'Bouclier thermique'], [2250, 'Drone compagnon'], [2550, 'Serre'], [2900, 'Moteurs ioniques'], [3250, 'Doubles boosters'], [3650, 'Observatoire'], [4050, 'Soute'], [4500, 'Ailes delta'], [5000, 'Anneau de vie']];
+  [1700, 'Triple réacteur'], [1950, 'Bouclier thermique'], [2250, 'Premier drone compagnon'], [2550, 'Serre et 2e drone'], [2900, 'Moteurs ioniques et 3e drone'], [3250, 'Doubles boosters et 4e drone'], [3650, 'Observatoire'], [4050, 'Soute'], [4500, 'Ailes delta'], [5000, 'Anneau de vie et propulsion plasma']];
 /** Palier de la fusée selon l'épargne réelle : k de 0 à 19, prochain palier et avancement vers lui */
 export function level(total) { const t = Math.max(0, total), k = LEVELS.filter(l => t >= l[0]).length - 1, next = LEVELS[k + 1] ?? null, from = LEVELS[k][0]; return { k, next, p: next ? (t - from) / (next[0] - from) : 1 }; }
