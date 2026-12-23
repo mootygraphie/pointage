@@ -679,25 +679,28 @@ const setFrom = (it, m, a) => [...it.amounts.filter(x => x.from < m), { from: m,
 function savingsDlg(l) {
   const b = C.savingsBalances(S), m = cur, end = C.view(S, m).end;
   const modes = [['prop', 'Comme aujourd’hui'], ['half', 'Moitié-moitié'], ['level', 'Équilibrer les deux'], ['livret', 'Tout au livret'], ['tirelire', 'Tout à la tirelire']];
-  let mode = 'prop';
+  // Le curseur va de 10 € en 10 € ; la part exacte est gardée à côté (raccourcis, « tout au livret »)
+  let mode = 'prop', li = 0;
   const total = () => amt('fA');
   const live = e => {
     const t = total(); if (t == null || t < 0) return;
     const r = $('#fL');
-    if (e?.target?.id === 'fL') mode = null;
-    if (e?.target?.id === 'fA' || !e) { r.max = t; if (!mode) mode = 'prop'; }
-    if (mode) r.value = Math.round(C.split(t, mode, b) * 100) / 100;
-    const li = C.r2(+r.value), ti = C.r2(t - li);
+    if (e?.target?.id === 'fL') { mode = null; li = Math.min(t, +r.value); }
+    if (e?.target?.id === 'fA' || !e) { r.max = Math.ceil(t / 10) * 10; if (!mode) mode = 'prop'; }
+    if (mode) li = C.split(t, mode, b);
+    if (e?.target?.id !== 'fL') r.value = li;
+    r.setAttribute('aria-valuetext', eur(li)); $('#fLv').textContent = eur(li);
+    const ti = C.r2(t - li);
     form.querySelectorAll('[data-mode]').forEach(x => { x.classList.toggle('on', x.dataset.mode === mode); x.setAttribute('aria-pressed', x.dataset.mode === mode); });
     $('#sL').textContent = `+ ${eur(li)} → ${eur(C.r2(b.livret + li))}`; $('#sT').textContent = `+ ${eur(ti)} → ${eur(C.r2(b.tirelire + ti))}`; $('#xE').textContent = eur(C.r2(end + l.amount - t));
   };
   openDlg(`<h2 tabindex="-1" autofocus>Répartir l’épargne</h2>${money('fA', 'Montant épargné ce mois-ci', l.amount)}
   <div class="chips">${modes.map(([k, t]) => `<button type="button" data-mode="${k}">${t}</button>`).join('')}</div>
-  <label>Part du livret<input type="range" id="fL" min="0" max="${l.amount}" step="0.01"></label>
+  <div class="fine"><label for="fL">Part du livret</label><strong id="fLv"></strong><input type="range" id="fL" min="0" max="${Math.ceil(l.amount / 10) * 10}" step="10"></div>
   <div class="prev"><div><span>Livret</span><strong id="sL"></strong></div><div><span>Tirelire</span><strong id="sT"></strong></div><div><span>Fin de mois prévue</span><strong id="xE"></strong></div></div>${l.item.count === 1 ? '' : KEEP}${foot('Pointer l’épargne')}`,
   () => {
     const t = total(); if (t == null || t < 0) return 'Indique un montant valide.';
-    const li = C.r2(+$('#fL').value), keep = $('#xK')?.checked && t !== C.amountAt(l.item, m, null), was = l.item.amounts;
+    const keep = $('#xK')?.checked && t !== C.amountAt(l.item, m, null), was = l.item.amounts;
     if (keep) patchItem(l.item.id, { amounts: setFrom(l.item, m, t) });
     saveMonth(m, { done: { [l.item.id]: stamp({ livret: li, tirelire: C.r2(t - li) }) } });
     toast('Épargne pointée.', () => { if (keep) patchItem(l.item.id, { amounts: was }); saveMonth(m, { done: { [l.item.id]: deleteField() } }); });

@@ -270,3 +270,4 @@ input.sw,.sw{appearance:none;-webkit-appearance:none;flex:none;position:relative
 @media(max-width:720px){dialog:has(.shead){min-height:min(92dvh,570px)}}
 .sign{margin:4px 0 6px}.solde .note{margin:2px 0 0}.sign [value=neg]:checked+span{background:#c22f5c;color:#fff}.sign [value=pos]:checked+span{background:#157a66;color:#fff}.prev .neg{color:var(--bad)}
 .warnl{display:grid;gap:10px;padding:14px 16px;border-radius:18px;border:1px solid var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--card))}.warnl[hidden]{display:none}.warnl p{margin:0;color:var(--ink)}.warnl button{justify-self:start}
+.fine{display:grid;justify-items:center;gap:2px;padding:14px 16px 16px;border-radius:20px;background:var(--card)}.fine strong{font:300 24px/1.3 var(--title);font-variant-numeric:tabular-nums}
