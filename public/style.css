@@ -208,7 +208,7 @@ button{transition:background .15s,transform .1s}button:active{transform:scale(.9
 .fold h3 small{display:block;font-weight:400}.fold summary .pbar{grid-column:1/-1;margin-top:11px;display:block}.fold .pc{font-family:var(--title);font-size:13px;font-weight:300}
 .fold details>:not(summary){margin-inline:16px}.fold details .row{margin-inline:10px}.fold details>:last-child{margin-bottom:12px}.fold .alert{margin:0 16px 16px}
 .chev{width:18px;color:var(--soft);transition:transform .2s}[open]>summary .chev{transform:rotate(180deg)}
-.full .pc{color:light-dark(#0c7f70,#4fd8b4)}.full summary .ic{opacity:.75}
+
 .fold .pots,section.panel .pots{box-shadow:none;background:none;padding:16px 0;border-top:1px solid var(--line);border-radius:0}.fold .pots .link{justify-self:start;min-height:32px;padding:0}
 .fold .start{--h-over:#d9527f;margin:0;max-width:none}
 .twin{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}.twin section{margin:0!important;display:grid}.twin .cb{flex-direction:column;align-items:flex-start;gap:12px;padding:16px;justify-content:space-between}.twin .cb span:last-child{flex:none}.twin .ring.small{width:34px}
@@ -271,3 +271,9 @@ input.sw,.sw{appearance:none;-webkit-appearance:none;flex:none;position:relative
 .sign{margin:4px 0 6px}.solde .note{margin:2px 0 0}.sign [value=neg]:checked+span{background:#c22f5c;color:#fff}.sign [value=pos]:checked+span{background:#157a66;color:#fff}.prev .neg{color:var(--bad)}
 .warnl{display:grid;gap:10px;padding:14px 16px;border-radius:18px;border:1px solid var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--card))}.warnl[hidden]{display:none}.warnl p{margin:0;color:var(--ink)}.warnl button{justify-self:start}
 .fine{display:grid;justify-items:center;gap:2px;padding:14px 16px 16px;border-radius:20px;background:var(--card)}.fine strong{font:300 24px/1.3 var(--title);font-variant-numeric:tabular-nums}
+/* Catégorie finie : fine ligne de nuit étoilée. color-scheme:dark fait passer tout son contenu aux couleurs sombres. */
+.home .fin{gap:6px 12px;margin-top:12px}.fin:empty{display:none}.home .cards:empty{display:none}
+.fold.full{color-scheme:dark;position:relative;overflow:hidden;border-radius:18px;color:var(--ink);background:#170a35 radial-gradient(circle at 90% 0,#5a2cae 0,transparent 60%);box-shadow:none}
+.full summary{grid-template-columns:32px minmax(0,1fr) auto 20px 18px;gap:10px;padding:8px 16px 8px 12px;min-height:48px;border-radius:18px}.full .ic{width:32px;height:32px;margin:0;color:color-mix(in srgb,var(--k) 60%,#fff);background:#ffffff14}.full .ic svg{width:17px}.full summary h3{font-weight:400}.full summary>.num{font-size:15px;color:#ddcff0}.full summary .star{width:20px;height:20px;display:block}
+.sky{position:absolute;inset:0 0 auto;width:100%;height:48px;fill:#fff;stroke:none;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){.full.new{animation:fin .6s ease-out}.full.new .star{animation:pop .6s .25s backwards cubic-bezier(.3,1.7,.5,1)}@keyframes fin{from{opacity:0;transform:translateY(-14px)}}@keyframes pop{from{transform:scale(0) rotate(-90deg)}}}

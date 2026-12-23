@@ -269,9 +269,12 @@ function soonCard() {
 
 const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/></svg>';
 const CHEV = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>';
-/** Section repliable : nom, reste, barre et pourcentage */
+const sky = k => `<svg class="sky" viewBox="0 0 400 48" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${[[150, 9], [205, 38], [238, 13], [96, 41], [262, 33], [338, 40], [28, 6], [372, 10]].map(([x, y], i) => `<circle cx="${(x + k * 61) % 396 + 2}" cy="${y}" r="${i % 3 ? .8 : 1.4}" opacity="${i % 2 ? .55 : .9}"/>`).join('')}</svg>`;
+/** Section repliable : nom, reste, barre et pourcentage. Finie, elle devient une fine ligne de nuit étoilée. */
+let ended = null;
 function fold(key, ic, title, p, text, body, k) {
-  return `<article class="card fold ${p.pct === 100 ? 'full' : ''}"><details data-k="m:${esc(key)}"><summary>${ic}<h3>${esc(title)}<small>${text}</small></h3><span class="pc num">${p.pct} %</span>${CHEV}<span class="pbar" role="img" aria-label="${esc(title)} : ${p.pct} % passé" style="--k:${k}"><i style="width:${p.pct}%"></i></span></summary>${body}</details></article>`;
+  if (p.pct === 100) return `<article class="card fold full ${ended?.fresh.has(key) ? 'new' : ''}"><details data-k="m:${esc(key)}"><summary>${sky(title.length + title.charCodeAt(0))}${ic}<h3>${esc(title)}</h3><span class="num">${eur(p.tot)}</span><span role="img" aria-label="${text.split(',')[0]}">${star(true)}</span>${CHEV}</summary>${body}</details></article>`;
+  return `<article class="card fold"><details data-k="m:${esc(key)}"><summary>${ic}<h3>${esc(title)}<small>${text}</small></h3><span class="pc num">${p.pct} %</span>${CHEV}<span class="pbar" role="img" aria-label="${esc(title)} : ${p.pct} % passé" style="--k:${k}"><i style="width:${p.pct}%"></i></span></summary>${body}</details></article>`;
 }
 const byDate = (x, y) => (x.when?.date ?? '9') < (y.when?.date ?? '9') ? -1 : (x.when?.date ?? '9') > (y.when?.date ?? '9') ? 1 : 0;
 /** Lignes d'une section : à passer d'abord, déjà passées ensuite */
@@ -295,6 +298,15 @@ function monthPage() {
   const hasPots = v.outs.some(l => l.item.kind === 'savings'), potCat = v.outs.find(l => l.item.kind === 'savings')?.item.cat;
   const inP = C.progress(v.ins), extra = v.ins.filter(l => l !== sal);
   const salRow = sal ? `<div class="row"><button class="tick ${sal.done ? 'done' : ''}" id="t-salaire" data-a="salary" aria-label="Salaire">${CHECK}</button><div><strong>${esc(sal.item.name)}</strong><small>${sal.done ? 'reçu' : 'attendu'}</small></div><span class="num">+ ${eur(sal.amount)}</span><button class="more" data-a="salary" aria-label="Modifier le salaire">•••</button></div>` : '';
+  // Une section qui vient de se terminer se replie et file à la fin
+  const over = new Set([...[...cats].filter(([, ls]) => C.progress(ls).pct === 100).map(([c]) => c), ...(inP.pct === 100 ? ['in'] : [])]);
+  const same = ended?.m === cur, fresh = new Set(same ? [...over].filter(k => !ended.over.has(k)) : []), shut = new Set(same ? ended.shut : []);
+  if (fresh.size && opened.has('*')) opened = new Set([...cats.keys(), 'in', 'pots', 'skip'].map(k => 'm:' + k));
+  fresh.forEach(k => { if (opened.delete('m:' + k)) shut.add(k); });
+  // Pointage annulé : la section repliée d'office se rouvre
+  shut.forEach(k => { if (!over.has(k)) { shut.delete(k); opened.add('m:' + k); } });
+  if (same) K.store.set('open', [...opened]);
+  ended = { m: cur, over, fresh, shut };
   // Ordre alphabétique, Rentrées comprises ; les sections finies passent en bas, dans le même ordre
   const secs = [...cats].map(([c, ls]) => { const p = C.progress(ls); return { c, p, html: fold(c, icon(c), c, p, p.pct === 100 ? `tout est passé, ${eur(p.tot)}` : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`, rows(ls) + (c === potCat ? pots : ''), color(c)) }; });
   secs.push({ c: 'Rentrées', p: inP, html: fold('in', icon('Rentrées'), 'Rentrées', inP, inP.pct === 100 ? `tout est reçu, ${eur(inP.tot)}` : inP.k ? `encore ${eur(inP.left)} attendus` : `${eur(inP.tot)} attendus`, salRow + rows(extra) + `<div class="btns">${typed ? openBtn : ''}<button data-a="income">Ajouter une rentrée</button></div>`, 'var(--c6)').replace('% passé"', '% reçu"') });
@@ -316,7 +328,8 @@ function monthPage() {
     ${recapNew() ? '<button class="card news" data-a="recap"><span class="stars">' + star(true) + '</span><span>Ton bilan de la semaine est prêt<small>Moins d’une minute à parcourir</small></span></button>' : ''}
     ${soonCard()}
     <div class="top"><h2>${v.passed.length} sur ${v.outs.length} pointées</h2><button class="link" id="allBtn" data-a="all">Tout ouvrir</button><button data-a="new" class="add"><b aria-hidden="true">+</b><span>Ajouter</span></button></div>
-    <div class="cards">${secs.map(x => x.html).join('')}
+    <div class="cards">${secs.filter(x => x.p?.pct !== 100).map(x => x.html).join('')}</div>
+    <div class="cards fin">${secs.filter(x => x.p?.pct === 100).map(x => x.html).join('')}
       ${v.skipped.length ? `<article class="card fold"><details data-k="m:skip"><summary>${icon('Autre')}<h3>Ignorées ce mois-ci<small>${v.skipped.length} dépense${v.skipped.length > 1 ? 's' : ''}</small></h3>${CHEV}</summary>${v.skipped.map(l => `<div class="cat"><span>${esc(l.item.name)}, ${eur(l.amount)}</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('')}</details></article>` : ''}</div>
     <div class="twin">${starCard()}${cb.budget != null ? `<section><a class="pots cb" href="#conso">${ring([{ v: cb.spent, color: 'var(--c2)' }, { v: Math.max(0, cb.left), color: 'var(--c1)' }], '', 12, 'small')}<span>Compte conso<small>${cb.left < 0 ? `dépassé de ${eur(-cb.left)}` : `reste ${eur(cb.left)}`}</small></span></a></section>` : ''}</div></div>`;
 }
