@@ -293,10 +293,13 @@ function monthPage() {
   const cats = new Map(); for (const l of v.outs) (cats.get(l.item.cat) ?? cats.set(l.item.cat, []).get(l.item.cat)).push(l);
   const pots = `<div class="pots">${ring([{ v: b.livret, color: 'var(--c8)' }, { v: b.tirelire, color: 'var(--c2)' }], `<strong class="num">${eur(b.livret + b.tirelire)}</strong>`, 7)}<div><p><span><i style="background:var(--c8)"></i>Livret</span><b class="num" id="livret">${eur(b.livret)}</b></p><p><span><i style="background:var(--c2)"></i>Tirelire</span><b class="num" id="tirelire">${eur(b.tirelire)}</b></p><button class="link" data-a="pots">Ajuster</button></div></div>`;
   const hasPots = v.outs.some(l => l.item.kind === 'savings'), potCat = v.outs.find(l => l.item.kind === 'savings')?.item.cat;
-  // Les sections finies passent en bas
-  const secs = [...cats].map(([c, ls], i) => ({ c, ls, i, p: C.progress(ls) })).sort((x, y) => (x.p.pct === 100) - (y.p.pct === 100) || x.i - y.i);
   const inP = C.progress(v.ins), extra = v.ins.filter(l => l !== sal);
   const salRow = sal ? `<div class="row"><button class="tick ${sal.done ? 'done' : ''}" id="t-salaire" data-a="salary" aria-label="Salaire">${CHECK}</button><div><strong>${esc(sal.item.name)}</strong><small>${sal.done ? 'reçu' : 'attendu'}</small></div><span class="num">+ ${eur(sal.amount)}</span><button class="more" data-a="salary" aria-label="Modifier le salaire">•••</button></div>` : '';
+  // Ordre alphabétique, Rentrées comprises ; les sections finies passent en bas, dans le même ordre
+  const secs = [...cats].map(([c, ls]) => { const p = C.progress(ls); return { c, p, html: fold(c, icon(c), c, p, p.pct === 100 ? `tout est passé, ${eur(p.tot)}` : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`, rows(ls) + (c === potCat ? pots : ''), color(c)) }; });
+  secs.push({ c: 'Rentrées', p: inP, html: fold('in', icon('Rentrées'), 'Rentrées', inP, inP.pct === 100 ? `tout est reçu, ${eur(inP.tot)}` : inP.k ? `encore ${eur(inP.left)} attendus` : `${eur(inP.tot)} attendus`, salRow + rows(extra) + `<div class="btns">${typed ? openBtn : ''}<button data-a="income">Ajouter une rentrée</button></div>`, 'var(--c6)').replace('% passé"', '% reçu"') });
+  if (!hasPots) secs.push({ c: 'Épargne', html: `<article class="card fold"><details data-k="m:pots"><summary>${icon('Épargne')}<h3>Épargne<small>${eur(b.livret + b.tirelire)} de côté</small></h3>${CHEV}</summary>${pots}</details></article>` });
+  secs.sort((x, y) => (x.p?.pct === 100) - (y.p?.pct === 100) || x.c.localeCompare(y.c, 'fr'));
   return `<div class="hero pad">
     ${monthNav()}
     <button class="gear" data-a="settings" aria-label="Réglages">${GEAR}</button>
@@ -313,9 +316,7 @@ function monthPage() {
     ${recapNew() ? '<button class="card news" data-a="recap"><span class="stars">' + star(true) + '</span><span>Ton bilan de la semaine est prêt<small>Moins d’une minute à parcourir</small></span></button>' : ''}
     ${soonCard()}
     <div class="top"><h2>${v.passed.length} sur ${v.outs.length} pointées</h2><button class="link" id="allBtn" data-a="all">Tout ouvrir</button><button data-a="new" class="add"><b aria-hidden="true">+</b><span>Ajouter</span></button></div>
-    <div class="cards">${secs.map(({ c, ls, p }) => fold(c, icon(c), c, p, p.pct === 100 ? `tout est passé, ${eur(p.tot)}` : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`, rows(ls) + (c === potCat ? pots : ''), color(c))).join('')}
-      ${fold('in', icon('Rentrées'), 'Rentrées', inP, inP.pct === 100 ? `tout est reçu, ${eur(inP.tot)}` : inP.k ? `encore ${eur(inP.left)} attendus` : `${eur(inP.tot)} attendus`, salRow + rows(extra) + `<div class="btns">${typed ? openBtn : ''}<button data-a="income">Ajouter une rentrée</button></div>`, 'var(--c6)').replace('% passé"', '% reçu"')}
-      ${hasPots ? '' : `<article class="card fold"><details data-k="m:pots"><summary>${icon('Épargne')}<h3>Épargne<small>${eur(b.livret + b.tirelire)} de côté</small></h3>${CHEV}</summary>${pots}</details></article>`}
+    <div class="cards">${secs.map(x => x.html).join('')}
       ${v.skipped.length ? `<article class="card fold"><details data-k="m:skip"><summary>${icon('Autre')}<h3>Ignorées ce mois-ci<small>${v.skipped.length} dépense${v.skipped.length > 1 ? 's' : ''}</small></h3>${CHEV}</summary>${v.skipped.map(l => `<div class="cat"><span>${esc(l.item.name)}, ${eur(l.amount)}</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('')}</details></article>` : ''}</div>
     <div class="twin">${starCard()}${cb.budget != null ? `<section><a class="pots cb" href="#conso">${ring([{ v: cb.spent, color: 'var(--c2)' }, { v: Math.max(0, cb.left), color: 'var(--c1)' }], '', 12, 'small')}<span>Compte conso<small>${cb.left < 0 ? `dépassé de ${eur(-cb.left)}` : `reste ${eur(cb.left)}`}</small></span></a></section>` : ''}</div></div>`;
 }
