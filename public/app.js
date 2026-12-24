@@ -642,8 +642,35 @@ let onSave = null, heldAt = null;
 function hold() { if (heldAt != null) return; heldAt = scrollY; document.body.style.top = `${-heldAt}px`; document.body.classList.add('held'); }
 dlg.addEventListener('close', () => { if (dlg.open || heldAt == null) return; const y = heldAt; heldAt = null; document.body.classList.remove('held'); document.body.style.top = ''; scrollTo({ top: y, behavior: 'instant' }); });
 function openDlg(html, save, live) {
-  form.innerHTML = html + '<p class="err" role="alert" hidden></p>'; onSave = save; form.oninput = live ?? null; form.onchange = null; live?.(); if (!dlg.open) { hold(); dlg.showModal(); } dlg.scrollTop = 0;
+  form.innerHTML = html + '<p class="err" role="alert" hidden></p>'; onSave = save; form.oninput = live ?? null; form.onchange = null; form.classList.remove('picking'); live?.(); if (!dlg.open) { hold(); dlg.showModal(); } dlg.scrollTop = 0;
 }
+/** Clavier du téléphone : le volet se pose juste au-dessus et le champ en cours reste visible */
+const vv = window.visualViewport;
+function aboveKeyboard() {
+  const el = document.activeElement, up = dlg.open && vv && Math.abs(vv.scale - 1) < .05 && document.documentElement.clientHeight - vv.height > 120;
+  dlg.classList.toggle('kb', !!up);
+  if (up) { dlg.style.setProperty('--kb', `${vv.offsetTop + vv.height}px`); dlg.style.setProperty('--vh', `${vv.height}px`); }
+  if (!up || !form.contains(el) || !el.matches('input:not([type=checkbox],[type=radio],[type=range]),select')) return;
+  const box = (el.closest('label') ?? el).getBoundingClientRect(), low = Math.max(box.bottom, el.getBoundingClientRect().bottom), acts = form.querySelectorAll(':scope>.act'), top = dlg.getBoundingClientRect().top + (form.querySelector(':scope>.shead') ? 72 : 10), end = (acts[acts.length - 1]?.getBoundingClientRect().top ?? vv.offsetTop + vv.height) - 10;
+  if (box.top < top || low > end) dlg.scrollTop += (box.top + low) / 2 - (top + end) / 2;
+}
+vv?.addEventListener('resize', aboveKeyboard); vv?.addEventListener('scroll', aboveKeyboard);
+form.addEventListener('focusin', () => requestAnimationFrame(aboveKeyboard)); dlg.addEventListener('close', () => { if (!dlg.open) dlg.classList.remove('kb'); });
+
+/** Champ libre avec une flèche : la liste s'ouvre dans son propre écran, jamais par-dessus la saisie. list = [{ v, ic, sub }] */
+const lists = {};
+function combo(id, label, title, list, attrs) {
+  lists[id] = { title, list };
+  return `<div class="combo"><label for="${id}">${label}</label><div><input id="${id}" autocomplete="off" ${attrs}>${list.length ? `<button type="button" data-pk="${id}" aria-label="${title}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>` : ''}</div></div>`;
+}
+form.addEventListener('click', e => {
+  const b = e.target.closest('[data-pk]'); if (!b) return;
+  const id = b.dataset.pk, { title, list } = lists[id], at = dlg.scrollTop, box = document.createElement('div'); box.className = 'pk'; document.activeElement?.blur();
+  box.innerHTML = `<div class="shead"><button type="button" id="sBack" aria-label="Retour"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button><h2 tabindex="-1">${title}</h2></div>${sBox(...list.map((x, i) => sRow(`data-i="${i}"`, x.ic ?? '', esc(x.v), esc(x.sub ?? ''), '', x.v === val(id) ? 'on' : '')))}`;
+  const back = () => { box.remove(); form.classList.remove('picking'); dlg.scrollTop = at; b.focus({ preventScroll: true }); };
+  box.onclick = ev => { ev.stopPropagation(); const r = ev.target.closest('button'); if (!r) return; if (r.dataset.i) { const f = $('#' + id); f.value = list[+r.dataset.i].v; back(); f.dispatchEvent(new Event('input', { bubbles: true })); } else back(); };
+  form.append(box); form.classList.add('picking'); dlg.scrollTop = 0; box.querySelector('h2').focus({ preventScroll: true });
+});
 form.onsubmit = e => { e.preventDefault(); const err = onSave?.(); if (err === false) return; const p = form.querySelector('.err'); if (err) { p.textContent = err; p.hidden = false; } else dlg.close(); };
 dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
 form.addEventListener('input', () => { const p = form.querySelector('.err'); if (p) p.hidden = true; });
@@ -746,9 +773,8 @@ function potsDlg() {
 
 const allCats = () => [...new Set([...CATS, ...S.items.map(i => i.cat).filter(Boolean)])];
 const common = (i = {}) => `<label>Nom<input id="fN" maxlength="60" autocomplete="off" value="${esc(i.name ?? '')}"></label>`;
-const catGroup = (i = {}) => `<div class="two"><label>Catégorie<input id="fC" list="lc" maxlength="40" value="${esc(i.cat ?? 'Achats')}"></label><label>Jour du mois (facultatif)<input id="fD" inputmode="numeric" value="${esc(i.day ?? '')}" placeholder="${(h => h ? `Appris : le ${+h.date.slice(8)}` : 'Appris tout seul')(i.id && C.habit(S, { ...i, day: null }, C.add(cur, 1)))}"></label></div>
-  <label>Pointer en même temps que (facultatif)<input id="fG" list="lg" maxlength="40" placeholder="Nom du groupe" value="${esc(i.group ?? '')}"></label>
-  <datalist id="lc">${allCats().map(c => `<option value="${esc(c)}">`).join('')}</datalist><datalist id="lg">${[...new Set(S.items.map(x => x.group).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
+const catGroup = (i = {}) => `<div class="two">${combo('fC', 'Catégorie', 'Catégories', allCats().sort((a, b) => a.localeCompare(b, 'fr')).map(v => ({ v, ic: icon(v) })), `maxlength="40" value="${esc(i.cat ?? 'Achats')}"`)}<label>Jour du mois (facultatif)<input id="fD" inputmode="numeric" value="${esc(i.day ?? '')}" placeholder="${(h => h ? `Appris : le ${+h.date.slice(8)}` : 'Appris tout seul')(i.id && C.habit(S, { ...i, day: null }, C.add(cur, 1)))}"></label></div>
+  ${combo('fG', 'Pointer en même temps que (facultatif)', 'Groupes', [...new Set(S.items.map(x => x.group).filter(Boolean))].map(v => ({ v })), `maxlength="40" placeholder="Nom du groupe" value="${esc(i.group ?? '')}"`)}`;
 const essBox = on => `<label class="opt"><input type="checkbox" id="fE" ${on ? 'checked' : ''}>Dépense essentielle</label>`;
 /** La case suit la catégorie tant qu'on n'y touche pas ; renvoie le choix manuel, ou null */
 function essWatch(guess, flag) {
@@ -817,14 +843,21 @@ function editDlg(id) {
   $('#xStop').onclick = () => { const to = i.to ?? null; patchItem(id, { to: C.add(m, -1) }); dlg.close(); toast(once ? `${i.name} supprimé.` : `${i.name} arrêté.`, () => patchItem(id, { to })); };
 }
 
+/** Les 15 derniers endroits, du plus récent au plus ancien, une fois chacun */
+function recentPlaces() {
+  const seen = new Map();
+  for (const e of Object.values(S.conso).flatMap(x => Object.values(x.e ?? {})).filter(x => x.n).sort((a, b) => b.d.localeCompare(a.d) || b.at - a.at)) { const k = e.n.toLowerCase(); if (!seen.has(k)) seen.set(k, { v: e.n, ic: icon(e.c), sub: `${eur(e.a)}, le ${e.d.endsWith('-01') ? '1er' : +e.d.slice(8)} ${mName(e.d.slice(0, 7), { month: 'long' })}` }); }
+  return [...seen.values()].slice(0, 15);
+}
 let lastCat = 'Courses';
 function buyDlg(id, pre = null) {
   const m = cur, e = id ? S.conso[m]?.e?.[id] : null, t = C.isoDay(), known = C.places(S); let c = e?.c ?? pre?.c ?? lastCat, picked = !!e || !!pre?.c;
   const cats = [...new Set([...CONSO, ...(e ? [e.c] : []), ...(pre?.c ? [pre.c] : [])])];
   openDlg(`<h2>${e ? 'Modifier l’achat' : pre?.title ?? 'Nouvel achat'}</h2>${pre?.note ? `<p class="note">${esc(pre.note)}</p>` : ''}${money('fA', 'Montant', e?.a ?? pre?.a ?? null)}
   <fieldset><legend>Catégorie</legend><div class="chips pick">${cats.map(k => `<button type="button" data-cat="${esc(k)}">${icon(k)}${esc(k)}</button>`).join('')}</div></fieldset>
-  <div class="two"><label>Où ? (facultatif)<input id="fN" list="lp" maxlength="60" autocomplete="off" value="${esc(e?.n ?? pre?.n ?? '')}"></label><label>Date<input type="date" id="fDt" min="${C.firstMonth(S, m)}-01" value="${e?.d ?? pre?.d ?? (t.startsWith(m) ? t : m < t ? `${m}-${C.daysIn(m)}` : `${m}-01`)}"></label></div>
-  <datalist id="lp">${[...known.values()].map(x => `<option value="${esc(x.name)}">`).join('')}</datalist>${essBox(e ? C.isEssential(e.n || e.c, e.c, e.s) : true)}${e ? '<div class="act"><button type="button" id="xDel">Supprimer</button></div>' : ''}${foot(e ? 'Enregistrer' : 'Ajouter')}`, () => {
+  ${combo('fN', 'Où ? (facultatif)', 'Derniers endroits', recentPlaces(), `maxlength="60" value="${esc(e?.n ?? pre?.n ?? '')}"`)}
+  <label>Date<input type="date" id="fDt" min="${C.firstMonth(S, m)}-01" value="${e?.d ?? pre?.d ?? (t.startsWith(m) ? t : m < t ? `${m}-${C.daysIn(m)}` : `${m}-01`)}"></label>
+  ${essBox(e ? C.isEssential(e.n || e.c, e.c, e.s) : true)}${e ? '<div class="act"><button type="button" id="xDel">Supprimer</button></div>' : ''}${foot(e ? 'Enregistrer' : 'Ajouter')}`, () => {
     const a = amt('fA'), d = val('fDt'), n = d.slice(0, 7);
     if (!(a > 0)) return 'Indique un montant supérieur à zéro.';
     if (!/^\d{4}-\d\d-\d\d$/.test(d) || n < C.firstMonth(S, m)) return `Choisis une date à partir de ${mName(C.firstMonth(S, m))}.`;
