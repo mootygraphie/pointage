@@ -27,6 +27,19 @@ export function notice(st, label, now = Date.now()) {
 }
 export const needsLink = (st, now = Date.now()) => !linked(st) || st.state === 'cut' || st.until <= now;
 
+const BY_HAND = 2, hm = t => new Date(t).toLocaleTimeString('fr-FR', { hour: 'numeric', minute: '2-digit' }).replace(':', ' h ').replace(' h 00', ' h');
+/** Prochaine lecture automatique : 9 h ou 18 h */
+export function nextAuto(now = Date.now()) { const h = new Date(now).getHours(); return h < 9 ? 'aujourd’hui à 9 h' : h < 18 ? 'aujourd’hui à 18 h' : 'demain à 9 h'; }
+/** Lectures à la main encore possibles sur 24 h : { left, text } */
+export function byHand(bank, now = Date.now()) {
+  const l = Object.values(bank).filter(st => linked(st) && st.man), used = l.map(st => st.man.filter(t => now - t < DAY).sort((a, b) => a - b));
+  // Serveur pas encore mis à jour : il ne distingue pas les lectures à la main
+  if (!l.length) return { left: 1, text: 'La banque limite à 4 lectures par jour' };
+  const left = Math.max(0, ...used.map(u => BY_HAND - u.length)); if (left) return { left, text: `Encore ${left} à la main. Prochaine lecture automatique ${nextAuto(now)}.` };
+  const at = Math.min(...used.map(u => u.at(-BY_HAND) + DAY)), today = new Date(at).toDateString() === new Date(now).toDateString();
+  return { left, text: `Plus de lecture à la main avant ${today ? '' : 'demain '}${hm(at)}. Prochaine lecture automatique ${nextAuto(now)}.` };
+}
+
 /** Retour de la banque dans l'adresse : { code, state }, { error } ou null */
 export function comeback(search) {
   const q = new URLSearchParams(search), state = q.get('state');

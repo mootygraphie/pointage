@@ -283,7 +283,7 @@ dialog.kb{position:fixed;inset:var(--kb) 0 auto;margin:0 auto;translate:0 -100%;
 .combo{display:grid;gap:6px}.combo>div{position:relative}.combo button{position:absolute;right:1px;top:1px;bottom:1px;width:46px;min-height:0;padding:0;border:0;border-radius:13px;background:none;color:var(--main);display:grid;place-items:center}.combo button svg{width:22px}form .combo input:not([type=range]):has(+button){padding-right:46px}
 form.picking>*:not(.pk){display:none!important}.pk{display:grid;gap:16px;padding-bottom:calc(18px + env(safe-area-inset-bottom))}.pk .srow.on{color:var(--main);background:color-mix(in srgb,var(--main) 8%,transparent)}
 .bkst{margin:0 4px -8px}.srow.bk{cursor:default}.srow.bk>b{flex:none;font-weight:400}
-.auR{flex:none!important;display:grid;justify-items:end;gap:2px}.auR .link{font-size:14px}#auPage{display:grid;gap:16px}.bkpot{display:block}
+.srow.off>span{opacity:.6}.auR{flex:none!important;display:grid;justify-items:end;gap:2px}.auR .link{font-size:14px}#auPage{display:grid;gap:16px}.bkpot{display:block}
 .srow .rva{flex:none;font-weight:400;font-size:15px}.srow.bk small{overflow-wrap:anywhere}.news .ic{flex:none}#rvPage{display:grid;gap:16px}#rvPage>button{width:100%}
 .rvn{display:flex;align-items:center;gap:12px;margin:0}
 .cols>div:first-child>section.subs{margin:0 0 16px}.card.subs{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 12px;padding:16px}.card.subs .note{margin:4px 0 12px}.subs .fold{margin:0}.subs .fold .cat{margin-inline:16px}.subs .fold .btns{padding:8px 0 14px}

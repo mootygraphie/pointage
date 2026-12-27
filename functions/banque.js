@@ -9,7 +9,8 @@ export const BANKS = {
   bp: { label: 'Banque Populaire', match: n => /banque populaire|^bred\b/i.test(n) },
 };
 const WARN = [14, 7, 3, 1]; // jours avant la fin de l'accord
-const PER_DAY = 4; // lectures permises par la banque et par 24 h
+// La banque permet 4 lectures par 24 h : les 2 automatiques (9 h et 18 h) sont toujours gardées, il en reste 2 à la main
+const BY_HAND = 2;
 const FIRST = 88, BACK = 10; // jours relus la première fois, puis à chaque passage
 
 export class Refus extends Error { constructor(code, message) { super(message); this.code = code; } }
@@ -110,7 +111,7 @@ export function service({ api, store, push = async () => {}, now = Date.now, red
     const accounts = s.accounts.filter(x => x.uid).map(x => ({ ...account(x), uid: x.uid }));
     await store.set(`bankKeys/${bank}`, { session: s.session_id, uids: Object.fromEntries(accounts.map(x => [x.id, x.uid])) });
     const prev = await store.get(`bank/${bank}`) ?? {};
-    await store.set(`bank/${bank}`, { name, state: 'ok', since: now(), until: Date.parse(s.access.valid_until), reads: prev.reads ?? [], lastOk: prev.lastOk ?? null,
+    await store.set(`bank/${bank}`, { name, state: 'ok', since: now(), until: Date.parse(s.access.valid_until), man: prev.man ?? prev.reads ?? [], aut: prev.aut ?? [], lastOk: prev.lastOk ?? null,
       accounts: accounts.map(({ uid, ...x }) => ({ ...prev.accounts?.find(p => p.id === x.id), ...x })) });
     if (old?.session) await api('DELETE', `/sessions/${old.session}`).catch(() => {});
     return { bank, accounts: accounts.length };
@@ -150,12 +151,17 @@ export function service({ api, store, push = async () => {}, now = Date.now, red
     throw Object.assign(new Error('trop de pages'), { status: 0, eb: 'TOO_MANY_PAGES' });
   }
 
-  async function sync(bank) {
+  async function sync(bank, auto = false) {
     const label = known(bank).label, keys = await store.get(`bankKeys/${bank}`); let st = await store.get(`bank/${bank}`);
     if (!keys || !st || st.state === 'off' || st.state === 'cut') return { state: st?.state ?? 'off', added: 0 };
     let allowed = false;
     // Réservé avant la lecture : deux appareils ne peuvent pas dépasser le quota ensemble
-    await store.once(`bank/${bank}`, d => { const reads = (d.reads ?? []).filter(t => now() - t < DAY); allowed = reads.length < PER_DAY; return allowed ? { ...d, reads: [...reads, now()] } : undefined; });
+    await store.once(`bank/${bank}`, ({ reads, ...d }) => {
+      const man = (d.man ?? reads ?? []).filter(t => now() - t < DAY), aut = (d.aut ?? []).filter(t => now() - t < DAY);
+      // Une heure de marge : la lecture automatique ne tombe pas toujours à la même seconde
+      allowed = auto ? aut.filter(t => now() - t < DAY - HOUR).length < 2 : man.length < BY_HAND;
+      return allowed ? { ...d, man: auto ? man : [...man, now()], aut: auto ? [...aut, now()] : aut } : undefined;
+    });
     if (!allowed) return { state: st.state, added: 0, quota: true };
     let added = 0; const accounts = structuredClone(st.accounts), next = [];
     try {
@@ -190,6 +196,6 @@ export function service({ api, store, push = async () => {}, now = Date.now, red
     return sent;
   }
 
-  const all = async () => { const out = {}; for (const b of Object.keys(BANKS)) out[b] = await sync(b); await warn(); return out; };
+  const all = async (auto = false) => { const out = {}; for (const b of Object.keys(BANKS)) out[b] = await sync(b, auto); await warn(); return out; };
   return { list, connect, finish, disconnect, sync, warn, all };
 }

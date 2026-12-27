@@ -52,7 +52,7 @@ export const banqueConnecter = mine((s, d) => s.connect(d.bank, d.name));
 export const banqueTerminer = mine((s, d) => s.finish(d.code, d.state));
 export const banqueDeconnecter = mine((s, d) => s.disconnect(d.bank));
 export const banqueLire = mine(s => s.all());
-// Deux lectures automatiques par jour, il en reste deux pour le bouton « Actualiser »
-export const banqueAuto = onSchedule({ ...opts, schedule: '0 7,18 * * *', timeZone: 'Europe/Paris', retryCount: 0 }, async () => {
-  const r = await make().all(); logger.info('banque', Object.fromEntries(Object.entries(r).map(([k, v]) => [k, `${v.state} +${v.added}`])));
+// Deux lectures automatiques par jour, à heure fixe. Elles ne dépendent pas de celles du bouton « Actualiser ».
+export const banqueAuto = onSchedule({ ...opts, schedule: '0 9,18 * * *', timeZone: 'Europe/Paris', retryCount: 0 }, async () => {
+  const r = await make().all(true); logger.info('banque', Object.fromEntries(Object.entries(r).map(([k, v]) => [k, `${v.state} +${v.added}`])));
 });

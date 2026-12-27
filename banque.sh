@@ -71,4 +71,4 @@ for n in 1 2 3 4; do
   [ "$n" = 4 ] && stop "La mise en ligne n'a pas abouti. Copie le dernier message dans la discussion."
   echo "Google n'est pas encore prêt. Nouvel essai dans une minute ($n/3)…"; sleep 60
 done
-say "Terminé. Le serveur est en place, en lecture seule. Aucune banque n'est encore reliée."
+say "Terminé. Le serveur est en place, en lecture seule. Les banques déjà reliées le restent."

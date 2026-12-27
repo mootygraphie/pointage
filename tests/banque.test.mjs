@@ -57,8 +57,15 @@ test('à venir : à part, remplacé à chaque lecture, jamais dans les opératio
   x.w.now += 8 * B.DAY; x.w.tx.courant = [tx('g', '2027-01-27', -7, 'PRLV PRESSE')]; assert.equal((await x.s.sync('bp')).added, 1); assert.deepEqual(next(), []);
   x.w.fail = { status: 503, eb: 'ASPSP_ERROR' }; await x.s.sync('bp'); assert.deepEqual(next(), []);
 });
-test('quota : quatre lectures par 24 h', async () => {
-  const x = setup(); await x.link(); for (let i = 0; i < 4; i++) assert.ok(!(await x.s.sync('bp')).quota); assert.ok((await x.s.sync('bp')).quota); x.w.now += B.DAY; assert.ok(!(await x.s.sync('bp')).quota);
+test('quota : deux lectures à la main, celles de 9 h et 18 h toujours gardées', async () => {
+  const x = setup(); await x.link(); const go = async (h, auto) => { x.w.now += h * B.HOUR; return !(await x.s.sync('bp', auto)).quota; };
+  assert.deepEqual([await go(0), await go(0), await go(0)], [true, true, false]); // 2 avant 9 h, puis plus rien
+  assert.deepEqual([await go(1, true), await go(3), await go(6, true), await go(1)], [true, false, true, false]);
+  // Le lendemain, quelques secondes plus tôt : la lecture automatique passe quand même
+  assert.deepEqual([await go(13.999, true), await go(1), await go(0), await go(0)], [true, true, true, false]);
+  assert.equal(await go(8, true), true); assert.equal(await go(0, true), false);
+  // Anciennes lectures, d'avant ce partage : comptées à la main
+  const d = x.docs.get('bank/bp'); delete d.man; delete d.aut; d.reads = [x.w.now, x.w.now]; assert.equal(await go(0), false); assert.equal(await go(0, true), true);
 });
 test('coupure : une seule alerte, puis plus de lecture', async () => {
   const x = setup(); await x.link(); await x.s.all(); assert.equal(x.pushed.length, 0); x.w.status = 'CLOSED'; await x.s.all(); await x.s.all(); assert.equal(x.pushed.length, 1); assert.match(x.pushed[0].title, /déconnectée/);
@@ -82,4 +89,10 @@ test('appli : état, annonce et retour de la banque', () => {
   assert.match(U.notice({ ...ok, until: T0 + 5 * B.DAY }, 'X', T0).text, /dans 5 jours/); assert.equal(U.notice({ ...ok, state: 'cut' }, 'X', T0).act, 'Reconnecter'); assert.equal(U.notice({ ...ok, state: 'error', failSince: T0 - B.HOUR }, 'X', T0), null);
   assert.ok(U.needsLink({ ...ok, until: T0 - 1 }, T0)); assert.ok(!U.needsLink(ok, T0)); assert.match(U.status(ok, T0), /Accord jusqu’au/);
   assert.deepEqual(U.comeback('?state=s&code=c'), { code: 'c', state: 's' }); assert.deepEqual(U.comeback('?state=s&error=access_denied'), { error: 'access_denied' }); assert.equal(U.comeback('?code=c'), null); assert.equal(U.comeback(''), null);
+});
+test('lectures à la main : ce qu’il reste, et quand', () => {
+  const at = (d, h, m = 0) => new Date(2027, 0, d, h, m).getTime(), f = (man, now) => U.byHand({ bp: { state: 'ok', man } }, now);
+  assert.deepEqual([f([], at(5, 8)).left, f([at(5, 7)], at(5, 10)).left, f([at(5, 7), at(5, 8)], at(5, 10)).left, f([at(4, 7), at(4, 8)], at(5, 10)).left], [2, 1, 0, 2]);
+  assert.equal(f([at(5, 7, 5), at(5, 8)], at(5, 10)).text, 'Plus de lecture à la main avant demain 7 h 05. Prochaine lecture automatique aujourd’hui à 18 h.');
+  assert.match(f([at(4, 20), at(4, 21)], at(5, 19)).text, /avant 20 h\. .*demain à 9 h/);
 });
