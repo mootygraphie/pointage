@@ -94,7 +94,7 @@ function lockGate() {
 }
 function askPin() {
   stage = 'ask'; const bio = K.bioOn(S.config.lock);
-  showLock({ title: 'Ton code', len: K.size(S.config.lock), text: `Entre tes ${K.size(S.config.lock)} chiffres`, extra: `${bio ? '<button data-p="bio">Face ID ou empreinte</button>' : ''}<button data-p="lost" class="link">Code oublié</button>`,
+  showLock({ title: 'Ton code', len: K.size(S.config.lock), text: `Entre tes ${K.size(S.config.lock)} chiffres`, bio, extra: '<button data-p="lost" class="link">Code oublié</button>',
     onPin: async v => { if (K.wait()) return ''; if (await K.check(v, S.config.lock)) { if (S.config.lock.resetAt) saveLock({ resetAt: deleteField() }); unlock(); return null; } return 'Ce n’est pas le bon code.'; },
     actions: { timed: true, bio: async msg => { if (await K.bioAsk()) unlock(); else msg.textContent = 'Non reconnu. Entre ton code.'; }, lost: lostPin } });
 }

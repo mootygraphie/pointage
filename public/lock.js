@@ -36,11 +36,12 @@ export async function bioAsk() {
   catch { return false; }
 }
 
+const FINGER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.900 11.500a9.200 9.200 0 0 1 18.300 1.500c0 1.600-.1 3-.4 4.400M5.500 18.500c.7-1.700 1-3.500 1-5.500a5.500 5.500 0 0 1 11 0c0 2.700-.4 5.200-1.300 7.500M8.700 20.800c1-2.400 1.500-5 1.500-7.800a1.800 1.800 0 0 1 3.600 0c0 3.100-.5 6-1.600 8.700"/></svg>';
 /** Clavier : résout avec le code saisi. onPin renvoie null si c'est bon, sinon le message à afficher. */
-export function pad(root, { title, text = '', extra = '', onPin, len = LEN, actions = {} }) {
+export function pad(root, { title, text = '', extra = '', onPin, len = LEN, bio = false, actions = {} }) {
   let v = '', busy = false, tick;
   root.innerHTML = `<div class="pin"><h1>${title}</h1><p id="pinMsg" role="status">${text}</p><div class="dots" role="img" aria-label="Code">${'<i></i>'.repeat(len)}</div>
-    <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-n="${n}">${n}</button>`).join('')}<span></span><button data-n="0">0</button><button data-n="x" aria-label="Effacer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.500h11v13H9L3 12zM12 9.500l5 5M17 9.500l-5 5"/></svg></button></div><div class="pinx">${extra}</div></div>`;
+    <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-n="${n}">${n}</button>`).join('')}${bio ? `<button class="bio" data-p="bio" aria-label="Ouvrir avec l’empreinte ou Face ID">${FINGER}</button>` : '<span></span>'}<button data-n="0">0</button><button data-n="x" aria-label="Effacer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.500h11v13H9L3 12zM12 9.500l5 5M17 9.500l-5 5"/></svg></button></div><div class="pinx">${extra}</div></div>`;
   const msg = root.querySelector('#pinMsg'), dots = [...root.querySelectorAll('.dots i')], draw = () => dots.forEach((d, i) => d.classList.toggle('on', i < v.length));
   const hold = () => { clearInterval(tick); const f = () => { const s = wait(); if (!root.contains(msg)) return clearInterval(tick); if (s) msg.textContent = `Trop d’essais. Réessaie dans ${s > 90 ? `${Math.ceil(s / 60)} min` : `${s} s`}.`; else { msg.textContent = text; clearInterval(tick); } }; f(); tick = setInterval(f, 1000); };
   async function key(k) {
