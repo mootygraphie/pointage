@@ -261,15 +261,16 @@ function grouped(lines) { // une ligne par dépense, ou par groupe pointé ensem
   return [...g.values()].map(ls => ({ ls, name: ls.length > 1 ? ls[0].item.group : ls[0].item.name, amount: C.r2(ls.reduce((s, l) => s + l.amount, 0)), when: ls.map(l => C.habit(S, l.item, cur)).filter(Boolean).sort((a, b) => a.date < b.date ? -1 : 1)[0] }));
 }
 const more = (i) => `<button class="more" data-a="edit" data-id="${esc(i.id)}" aria-label="Modifier ${esc(i.name)}">•••</button>`;
+const OVER = '<span class="over">en excès</span>';
 function row(g, last) {
   const l = g.ls[0], many = g.ls.length > 1, done = g.ls.every(x => x.done), ids = g.ls.map(x => x.item.id).join(' ');
-  const bits = [];
+  const bits = [], ex = g.ls.every(x => C.isExtra(x.item));
   if (!many && l.nth) bits.push(`mensualité ${l.nth} sur ${l.item.count}`);
   if (done) { bits.push(`pointé le ${new Date(l.done.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`); if (l.item.kind === 'savings') bits.push(`livret ${eur(l.done.livret)}, tirelire ${eur(l.done.tirelire)}`); }
   else if (g.when) bits.push(`${g.when.sure ? 'prévu le' : 'vers le'} ${dayName(g.when.date, g.when.date.startsWith(cur) ? { day: 'numeric' } : { day: 'numeric', month: 'long' })}`);
   return `<div class="row ${last ? 'last' : ''}"><button class="tick ${done ? 'done' : ''}" id="t-${esc(l.item.id)}" data-a="${done ? 'untick' : 'tick'}" data-id="${esc(ids)}" aria-label="${done ? 'Dépointer' : 'Pointer'} ${esc(g.name)}">${CHECK}</button>
-  <div><strong>${esc(g.name)}</strong>${bits.length ? `<small>${esc(bits.join(' · '))}</small>` : ''}</div><span class="num">${l.item.dir === 'in' ? '+ ' : ''}${eur(g.amount)}</span>${many ? '<span></span>' : more(l.item)}
-  ${many ? g.ls.map(x => `<div class="sub"><span>${esc(x.item.name)}${x.nth ? ` · ${x.nth}/${x.item.count}` : ''}</span><span>${eur(x.amount)}</span>${more(x.item)}</div>`).join('') : ''}</div>`;
+  <div><strong>${esc(g.name)}</strong>${ex || bits.length ? `<small>${[ex && OVER, bits.length && esc(bits.join(' · '))].filter(Boolean).join(' · ')}</small>` : ''}</div><span class="num ${ex ? 'neg' : ''}">${l.item.dir === 'in' ? '+ ' : ''}${eur(g.amount)}</span>${many ? '<span></span>' : more(l.item)}
+  ${many ? g.ls.map(x => `<div class="sub"><span>${esc(x.item.name)}${x.nth ? ` · ${x.nth}/${x.item.count}` : ''}${!ex && C.isExtra(x.item) ? ` · ${OVER}` : ''}</span><span>${eur(x.amount)}</span>${more(x.item)}</div>`).join('') : ''}</div>`;
 }
 
 /** Annonces : ce qui arrive dans les 7 jours, ce qui tarde, et si le compte suffira */
@@ -289,9 +290,10 @@ const CHEV = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="
 const sky = k => `<svg class="sky" viewBox="0 0 400 48" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${[[150, 9], [205, 38], [238, 13], [96, 41], [262, 33], [338, 40], [28, 6], [372, 10]].map(([x, y], i) => `<circle cx="${(x + k * 61) % 396 + 2}" cy="${y}" r="${i % 3 ? .8 : 1.4}" opacity="${i % 2 ? .55 : .9}"/>`).join('')}</svg>`;
 /** Section repliable : nom, reste, barre et pourcentage. Finie, elle devient une fine ligne de nuit étoilée. */
 let ended = null;
-function fold(key, ic, title, p, text, body, k) {
-  if (p.pct === 100) return `<article class="card fold full ${ended?.fresh.has(key) ? 'new' : ''}"><details data-k="m:${esc(key)}"><summary>${sky(title.length + title.charCodeAt(0))}${ic}<h3>${esc(title)}</h3><span class="num">${eur(p.tot)}</span><span role="img" aria-label="${text.split(',')[0]}">${star(true)}</span>${CHEV}</summary>${body}</details></article>`;
-  return `<article class="card fold"><details data-k="m:${esc(key)}"><summary>${ic}<h3>${esc(title)}<small>${text}</small></h3><span class="pc num">${p.pct} %</span>${CHEV}<span class="pbar" role="img" aria-label="${esc(title)} : ${p.pct} % passé" style="--k:${k}"><i style="width:${p.pct}%"></i></span></summary>${body}</details></article>`;
+function fold(key, ic, title, p, text, body, k, over = 0) {
+  const ov = over ? `<small class="over">${over === p.tot ? '' : `dont ${eur(over)} `}en excès</small>` : '';
+  if (p.pct === 100) return `<article class="card fold full ${ended?.fresh.has(key) ? 'new' : ''}"><details data-k="m:${esc(key)}"><summary>${sky(title.length + title.charCodeAt(0))}${ic}<h3>${esc(title)}${ov}</h3><span class="num">${eur(p.tot)}</span><span role="img" aria-label="${text.split(',')[0]}">${star(true)}</span>${CHEV}</summary>${body}</details></article>`;
+  return `<article class="card fold"><details data-k="m:${esc(key)}"><summary>${ic}<h3>${esc(title)}<small>${text}</small>${ov}</h3><span class="pc num">${p.pct} %</span>${CHEV}<span class="pbar" role="img" aria-label="${esc(title)} : ${p.pct} % passé" style="--k:${k}"><i style="width:${p.pct}%"></i></span></summary>${body}</details></article>`;
 }
 const byDate = (x, y) => (x.when?.date ?? '9') < (y.when?.date ?? '9') ? -1 : (x.when?.date ?? '9') > (y.when?.date ?? '9') ? 1 : 0;
 /** Lignes d'une section : à passer d'abord, déjà passées ensuite */
@@ -324,7 +326,7 @@ function monthPage() {
   if (same) K.store.set('open', [...opened]);
   ended = { m: cur, over, fresh, shut };
   // Ordre alphabétique, Rentrées comprises ; les sections finies passent en bas, dans le même ordre
-  const secs = [...cats].map(([c, ls]) => { const p = C.progress(ls); return { c, p, html: fold(c, icon(c), c, p, p.pct === 100 ? `tout est passé, ${eur(p.tot)}` : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`, rows(ls) + (c === potCat ? pots : ''), color(c)) }; });
+  const secs = [...cats].map(([c, ls]) => { const p = C.progress(ls); return { c, p, html: fold(c, icon(c), c, p, p.pct === 100 ? `tout est passé, ${eur(p.tot)}` : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`, rows(ls) + (c === potCat ? pots : ''), color(c), C.extraSum(ls)) }; });
   secs.push({ c: 'Rentrées', p: inP, html: fold('in', icon('Rentrées'), 'Rentrées', inP, inP.pct === 100 ? `tout est reçu, ${eur(inP.tot)}` : inP.k ? `encore ${eur(inP.left)} attendus` : `${eur(inP.tot)} attendus`, salRow + rows(extra) + `<div class="btns">${typed ? openBtn : ''}<button data-a="income">Ajouter une rentrée</button></div>`, 'var(--c6)').replace('% passé"', '% reçu"') });
   if (!hasPots) secs.push({ c: 'Épargne', html: `<article class="card fold"><details data-k="m:pots"><summary>${icon('Épargne')}<h3>Épargne<small>${eur(b.livret + b.tirelire)} de côté</small></h3>${CHEV}</summary>${pots}</details></article>` });
   secs.sort((x, y) => (x.p?.pct === 100) - (y.p?.pct === 100) || x.c.localeCompare(y.c, 'fr'));
@@ -377,6 +379,13 @@ function analysisCard() {
     <div><h3>Tout le non-essentiel</h3>${a.list.length ? `<div class="nons">${a.list.map(x => `<div>${icon(x.cat)}<div><span>${esc(x.name)}${x.n > 1 ? `<small>${x.n} fois</small>` : ''}</span><div class="pbar" style="--k:${color(x.cat)}"><i style="width:${x.total / top * 100}%"></i></div></div><b class="num">${eur(x.total)}</b></div>`).join('')}</div>` : '<p class="note">Rien de non essentiel sur cette période.</p>'}
     <p class="note">Tu peux changer le classement d’une dépense avec « ••• », puis « Dépense essentielle ».</p></div></div></section>`;
 }
+/** Où sont les excédents : les dépenses ponctuelles de la période, par catégorie */
+function extrasCard() {
+  const x = C.extras(S, C.range(stat.a, stat.b), stat.done), many = stat.a !== stat.b;
+  if (!x.n) return '<section class="panel ana"><h2>En excès</h2><p class="note">Aucune dépense ponctuelle sur cette période.</p></section>';
+  return `<section class="panel ana exc"><div class="mtop"><h2>En excès</h2><b class="num neg" id="exTot">${eur(x.total)}</b></div><p class="note">${plural(x.n, 'dépense ponctuelle, non prévue', 'dépenses ponctuelles, non prévues')} au départ. Déjà comptées dans tes dépenses.</p>
+  <div class="list">${x.cats.map(c => `<details data-k="ex:${esc(c.name)}"><summary>${icon(c.name)}<span>${esc(c.name)}</span><b class="num">${eur(c.total)}</b><small>${pct(c.total, x.total)}</small></summary><ul>${c.items.map(e => `<li><span>${esc(e.name)}${many ? `, ${esc(mName(e.m, { month: 'long' }))}` : ''}</span><span>${eur(e.amount)}</span></li>`).join('')}</ul></details>`).join('')}</div></section>`;
+}
 function statsPage() {
   stat.a ??= cur; stat.b ??= cur; clampRange(stat);
   const st = C.stats(S, C.range(stat.a, stat.b), stat.done), rest = C.r2(st.income - st.out), spent = C.r2(st.out - st.savings);
@@ -385,6 +394,7 @@ function statsPage() {
   const pm = st.perMonth.map(p => ({ m: p.m, v: stat.cat ? C.r2(p.byCat[stat.cat] ?? 0) : p.total })), mx = Math.max(...pm.map(p => p.v), 1);
   const leg = (c, t, n, x) => `<li><span><i style="background:${c}"></i>${t}</span><b class="num ${n < 0 ? 'neg' : ''}">${eur(n)}</b><small>${x}</small></li>`;
   return `<div class="pad page">${pageHead('Bilan')}<div class="filters">${period(stat, 'stat')}<div class="scroll">${presets('stat')}</div><label class="check"><input type="checkbox" id="onlyDone" ${stat.done ? 'checked' : ''}>Seulement ce qui est pointé</label></div>
+  ${extrasCard()}
   <div class="duo">${analysisCard()}<div class="stack"><section class="panel"><h2>Où vont tes rentrées</h2>${ring([{ v: spent, color: 'var(--c1)' }, { v: st.savings, color: 'var(--c2)' }, { v: Math.max(0, rest), color: 'var(--c3)' }], `<span>Rentrées</span><strong class="num">${eur(st.income)}</strong>`, 8, 'mid-r')}
   <ul class="leg">${leg('var(--c1)', 'Dépenses', spent, pct(spent, st.income))}${leg('var(--c2)', 'Épargne', st.savings, pct(st.savings, st.income))}${leg(rest < 0 ? 'var(--track)' : 'var(--c3)', rest < 0 ? 'Dépassement' : 'Reste', rest, pct(rest, st.income))}</ul></section>
   ${cx.spent ? `<section class="panel"><h2>Achats à la CB</h2><p class="note">${eur(cx.spent)} dépensés sur ${eur(cx.budget)} de budget</p>${pie('pStatConso', cx.cats, cx.spent)}</section>` : ''}</div>
@@ -471,7 +481,7 @@ const accTag = x => x.acc === 'both' ? `<i style="--k:var(--c3)"></i><i style="-
 const nearDay = d => { const n = C.daysBetween(C.isoDay(), d); return { '-1': 'Hier', 0: 'Aujourd’hui', 1: 'Demain' }[n] ?? cap(dayName(d, { weekday: 'long', day: 'numeric', month: 'long' })); };
 function moveRow(x) {
   const a = V.seenFrom(x, mv.acc), say = { bank: 'annoncé par la banque', app: 'prévu', about: 'prévu, à peu près', no: 'ignoré', hand: 'noté à la main', todo: 'à vérifier' }[x.st];
-  return `<div class="mv ${x.st}">${icon(x.cat)}<div>${esc(x.name)}<small class="tagl">${accTag(x)}</small>${say || x.n < 0 ? `<small>${[say, x.n < 0 && x.st !== 'bank' ? `attendu ${x.n === -1 ? 'hier' : `il y a ${-x.n} jours`}` : ''].filter(Boolean).join(', ')}</small>` : ''}</div><span class="num ${a > 0 ? 'in' : ''}">${a > 0 ? '+ ' : ''}${eur(a)}</span></div>`;
+  return `<div class="mv ${x.st}">${icon(x.cat)}<div>${esc(x.name)}<small class="tagl">${accTag(x)}${x.extra ? ` · ${OVER}` : ''}</small>${say || x.n < 0 ? `<small>${[say, x.n < 0 && x.st !== 'bank' ? `attendu ${x.n === -1 ? 'hier' : `il y a ${-x.n} jours`}` : ''].filter(Boolean).join(', ')}</small>` : ''}</div><span class="num ${a > 0 ? 'in' : ''}">${a > 0 ? '+ ' : ''}${eur(a)}</span></div>`;
 }
 const moveDays = l => { let d = ''; return l.map(x => (x.d !== d ? (d = x.d, `<h3 class="mday">${esc(nearDay(x.d))}</h3>`) : '') + moveRow(x)).join(''); };
 function movePage() {
@@ -1211,7 +1221,7 @@ function moveItem(l, c, m, toCb) {
   if (at <= C.firstMonth(S, m) || gone <= 0) { patchItem(id, next); say(() => saveItem(id, i)); return; }
   const n = newId(), b = writeBatch(db), only = S.months[at]?.amt?.[id], one = !l.done && form.elements.sc?.value === 'one' ? amt('fA') : l.done ? only : null;
   const amounts = [{ from: at, amount: C.amountAt(next, at, null) }, ...next.amounts.filter(x => x.from > at)];
-  b.set(doc(db, 'items', id), { ...i, ...c, to: C.add(at, -1) }); b.set(doc(db, 'items', n), { ...next, from: at, count: i.count ? i.count - gone : null, amounts });
+  b.set(doc(db, 'items', id), { ...i, ...c, to: C.add(at, -1) }); b.set(doc(db, 'items', n), { ...next, from: at, count: i.count ? i.count - gone : null, plan: true, amounts });
   if (one != null) b.set(doc(db, 'months', at), { amt: { [n]: one } }, { merge: true });
   guard(b.commit()); say(() => { const u = writeBatch(db); u.set(doc(db, 'items', id), i); u.delete(doc(db, 'items', n)); guard(u.commit()); });
 }
@@ -1344,7 +1354,7 @@ const A = {
   unskip: d => saveMonth(cur, { skip: { [d.id]: deleteField() } }),
   carry: () => {
     const p = C.add(cur, -1), ls = C.view(S, p).todo, b = writeBatch(db), sfx = ` (${mName(p, { month: 'long' })})`;
-    for (const l of ls) b.set(doc(db, 'items', newId()), { name: l.item.name + sfx, cat: l.item.cat, group: l.item.group ? l.item.group + sfx : null, day: null, kind: l.item.kind, dir: 'out', from: cur, to: null, count: 1, amounts: [{ from: cur, amount: l.amount }], order: l.item.order + .5 });
+    for (const l of ls) b.set(doc(db, 'items', newId()), { name: l.item.name + sfx, cat: l.item.cat, group: l.item.group ? l.item.group + sfx : null, day: null, kind: l.item.kind, dir: 'out', from: cur, to: null, count: 1, plan: !C.isExtra(l.item), amounts: [{ from: cur, amount: l.amount }], order: l.item.order + .5 });
     b.set(doc(db, 'months', p), { skip: Object.fromEntries(ls.map(l => [l.item.id, true])) }, { merge: true });
     guard(b.commit()); toast(`Reporté sur ${mName(cur, { month: 'long' })}.`);
   },

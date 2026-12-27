@@ -305,3 +305,6 @@ form.picking>*:not(.pk){display:none!important}.pk{display:grid;gap:16px;padding
 .home .top:has(.tabs){flex-wrap:nowrap;margin-bottom:14px}.moves>.link{width:100%;text-align:center;margin-top:4px}
 @media(max-width:720px){.mvh{padding-bottom:18px}.core.dot::after{top:-22px;left:calc(50% + 17px);border-color:var(--card)}.home .top .tabs{max-width:none}.page .phead{margin-top:-8px}}
 @media(max-width:720px){.core[aria-current] span{box-shadow:0 0 0 2px var(--main)}}
+
+/* ---------- Dépenses en excès ---------- */
+.over{color:var(--bad)}.fold h3 small.over{color:var(--bad)}.exc .note{margin:4px 0 12px}

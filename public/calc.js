@@ -140,6 +140,21 @@ export function stats(S, months, doneOnly = false) {
       items: Object.entries(c.items).map(([n, v]) => [n, r2(v)]).sort((a, b) => b[1] - a[1]) })).sort((a, b) => b.total - a.total) };
 }
 
+/* ---------- Dépenses en excès ---------- */
+/** Dépense ponctuelle du compte courant : rien ne la prévoyait, tout son montant est en excès. C'est une étiquette, elle ne change aucun total.
+    plan : paiement prévu devenu unique (reporté d'un mois, dernière mensualité changée de compte). */
+export const isExtra = i => i.kind === 'line' && i.dir !== 'in' && i.count === 1 && !isSub(i) && !i.plan;
+export const extraSum = lines => sum(lines.filter(l => isExtra(l.item)));
+export function extras(S, months, doneOnly = false) {
+  const cats = new Map(); let n = 0;
+  for (const m of months) for (const l of monthLines(S, m)) {
+    if (l.skip || !l.amount || !isExtra(l.item) || (doneOnly && !l.done)) continue;
+    (cats.get(l.item.cat) ?? cats.set(l.item.cat, []).get(l.item.cat)).push({ name: l.item.name, amount: l.amount, m }); n++;
+  }
+  const out = [...cats].map(([name, items]) => ({ name, total: sum(items), items: items.sort((a, b) => b.amount - a.amount) })).sort((a, b) => b.total - a.total);
+  return { n, total: r2(out.reduce((s, c) => s + c.total, 0)), cats: out };
+}
+
 /* ---------- Compte consommation (CB) ---------- */
 export const daysIn = m => new Date(+m.slice(0, 4), +m.slice(5), 0).getDate();
 export const isoDay = (d = new Date()) => `${nowMonth(d)}-${String(d.getDate()).padStart(2, '0')}`;

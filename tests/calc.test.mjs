@@ -97,3 +97,11 @@ test('abonnement du compte conso : dans le budget CB, jamais dans le compte cour
   v = C.conso(S, '2027-01', '2027-01-10'); assert.deepEqual([v.spent, v.due, v.subs[0].amount], [31, 0, 21]); assert.equal(C.view(S, '2027-01').end, end);
   assert.equal(C.calmDays(S, '2027-01', '2027-01-10').count, 7); assert.equal(C.pace(S, '2027-01', '2027-01-31'), 279); assert.equal(C.habit(S, { ...S.items.at(-1), day: null }, '2027-02').date, '2027-02-08');
   const a = C.analysis(S, ['2027-01']); assert.equal(a.monthly, 621.1); assert.equal(a.place, null); assert.equal(C.levers(S, '2027-01-10').filter(x => x.cat === 'Abonnements').length, 1); });
+test('dépenses ponctuelles : en excès, rangées par catégorie, sans changer les totaux', () => {
+  const S = state(), once = (id, a, x = {}) => L(id, a, { from: '2027-01', count: 1, amounts: [{ from: '2027-01', amount: a }], ...x }), before = C.view(S, '2027-01');
+  S.items.push(once('pneu', 180, { cat: 'Voiture' }), once('cadeau', 45, { cat: 'Dons' }), once('fleurs', 20.5, { cat: 'Dons' }), once('prime', 90, { dir: 'in' }), once('report', 33, { plan: true }), once('extra', 50, { kind: 'savings' }), once('cb', 9, { acc: 'conso' }), once('zappé', 12));
+  S.months['2027-01'] = { done: { pneu: { at: 1 } }, skip: { 'zappé': true } };
+  const x = C.extras(S, ['2027-01']); assert.deepEqual([x.n, x.total, x.cats.map(c => [c.name, c.total])], [3, 245.5, [['Voiture', 180], ['Dons', 65.5]]]); assert.deepEqual(x.cats[1].items.map(i => i.name), ['cadeau', 'fleurs']);
+  assert.equal(C.extras(S, ['2027-01'], true).total, 180); assert.equal(C.extras(S, ['2027-02']).n, 0); assert.equal(C.isExtra(S.items.find(i => i.id === 'x3')), false);
+  const v = C.view(S, '2027-01'); assert.equal(C.extraSum(v.lines), 245.5); assert.equal(v.out, C.r2(before.out + 180 + 45 + 20.5 + 33 + 50));
+});
