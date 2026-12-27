@@ -88,8 +88,10 @@ const logout = async () => {
 /* ---------- Verrou ---------- */
 let open = false, stage = '';
 const saveLock = lock => guard(setDoc(doc(db, 'config', 'main'), { lock }, { merge: true }));
-const showLock = o => { $('#gate').hidden = $('#app').hidden = $('#toast').hidden = true; if ($('#dlg').open) $('#dlg').close(); $('#lock').hidden = false; K.pad($('#lock'), o); };
-function unlock() { open = true; stage = ''; $('#lock').hidden = true; $('#lock').innerHTML = ''; if (loaded.i) { $('#app').hidden = false; render(); } else { gate('Ouverture de tes comptes…', false); listenData(); } }
+/** Endroit de la page à retrouver après le code */
+let lockY = 0;
+const showLock = o => { if (!$('#app').hidden) lockY = heldAt ?? scrollY; $('#gate').hidden = $('#app').hidden = $('#toast').hidden = true; if ($('#dlg').open) $('#dlg').close(); $('#lock').hidden = false; K.pad($('#lock'), o); };
+function unlock() { open = true; stage = ''; $('#lock').hidden = true; $('#lock').innerHTML = ''; if (loaded.i) { $('#app').hidden = false; render(); scrollTo({ top: lockY, behavior: 'instant' }); } else { gate('Ouverture de tes comptes…', false); listenData(); } }
 /** Appelé à chaque lecture de la configuration, tant que l'appli est fermée */
 function lockGate() {
   if (open || stage === 'new') return;
@@ -236,10 +238,12 @@ function render() {
   cur ??= startMonth(); core(); fillBox();
   const [n] = doneCount(cur); if (lastStars?.m === cur && n > lastStars.n && lastStars.k === S.items.length) burst(); lastStars = { m: cur, n, k: S.items.length };
   document.querySelectorAll('nav a').forEach(a => a.hash === '#' + tab() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  const seen = new Map([...document.querySelectorAll('details')].map(d => [d.dataset.k, d.open])), f = document.activeElement?.id;
+  const seen = new Map([...document.querySelectorAll('details')].map(d => [d.dataset.k, d.open])), f = document.activeElement?.id, y = scrollY;
   $('#main').innerHTML = { mois: monthPage, conso: consoPage, mouvements: movePage, epargne: gamePage, stats: statsPage, historique: histPage }[tab()]();
-  const sky = $('#space'); if (sky) fly(sky, C.level(C.game(S).total).k);
   document.querySelectorAll('details').forEach(d => d.open = d.dataset.k.startsWith('m:') ? isOpen(d.dataset.k) : seen.get(d.dataset.k) ?? false);
+  // Les sections sont rouvertes avant toute mesure : sinon la page, un instant plus courte, remonterait
+  if (heldAt == null && scrollY !== y) scrollTo({ top: y, behavior: 'instant' });
+  const sky = $('#space'); if (sky) fly(sky, C.level(C.game(S).total).k);
   if ($('#allBtn')) $('#allBtn').textContent = document.querySelector('details[data-k^="m:"][open]') ? 'Tout fermer' : 'Tout ouvrir';
   const view = tab() + cur; if (view !== lastView) { lastView = view; $('#main').classList.remove('enter'); void $('#main').offsetWidth; $('#main').classList.add('enter'); clearTimeout(render.t); render.t = setTimeout(() => $('#main').classList.remove('enter'), 900); }
   document.querySelectorAll('.pie').forEach(p => center(p, sel[p.id]));
@@ -962,13 +966,17 @@ function histPage() {
 
 /* ---------- Fenêtres de saisie ---------- */
 const dlg = $('#dlg'), form = $('#form');
-let onSave = null, heldAt = null;
+let onSave = null, heldAt = null, trail = [];
 /** Le fond ne bouge plus tant qu'un volet est ouvert, y compris sur iPhone */
 function hold() { if (heldAt != null) return; heldAt = scrollY; document.body.style.top = `${-heldAt}px`; document.body.classList.add('held'); }
 dlg.addEventListener('close', () => { if (!dlg.open) autoSoon(); });
 dlg.addEventListener('close', () => { if (dlg.open || heldAt == null) return; const y = heldAt; heldAt = null; document.body.classList.remove('held'); document.body.style.top = ''; scrollTo({ top: y, behavior: 'instant' }); });
+/** Volet redessiné ou retour à un volet précédent : on y retrouve sa place. Un nouveau volet commence en haut. */
 function openDlg(html, save, live) {
-  form.innerHTML = html + '<p class="err" role="alert" hidden></p>'; onSave = save; form.oninput = live ?? null; form.onchange = null; form.classList.remove('picking'); live?.(); if (!dlg.open) { hold(); dlg.showModal(); } dlg.scrollTop = 0;
+  if (!dlg.open) trail = []; else if (trail.length) trail.at(-1).y = dlg.scrollTop;
+  form.innerHTML = html + '<p class="err" role="alert" hidden></p>'; onSave = save; form.oninput = live ?? null; form.onchange = null; form.classList.remove('picking'); live?.(); if (!dlg.open) { hold(); dlg.showModal(); }
+  const t = form.querySelector('h2')?.textContent, i = trail.findIndex(x => x.t === t); if (i < 0) trail.push({ t, y: 0 }); else trail.length = i + 1;
+  dlg.scrollTop = trail.at(-1).y;
 }
 /** Clavier du téléphone : le volet se pose juste au-dessus et le champ en cours reste visible */
 const vv = window.visualViewport;
