@@ -231,7 +231,7 @@ document.querySelector('nav').addEventListener('click', e => { const a = e.targe
 
 let lastStars = null, lastView = '';
 function render() {
-  if (turning) return; found = null; S.live = null; S.live = false ? R.live(S, bankTx, bankOpts(), finds().list) : null;
+  if (turning) return; found = null; S.live = null; S.live = Object.keys(bank).length ? R.live(S, bankTx, bankOpts(), finds().list) : null;
   if (!S.items.length) { $('#main').innerHTML = welcome(); return; }
   cur ??= startMonth(); core(); fillBox();
   const [n] = doneCount(cur); if (lastStars?.m === cur && n > lastStars.n && lastStars.k === S.items.length) burst(); lastStars = { m: cur, n, k: S.items.length };
@@ -445,8 +445,8 @@ const ADD = '<button data-a="add" class="add"><b aria-hidden="true">+</b><span>A
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg>', FORTH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6l6 6-6 6"/></svg>';
 const pageHead = (t, back) => `<div class="phead">${back ? `<button data-a="back" aria-label="Retour">${BACK}</button>` : ''}<h1>${t}</h1><button data-a="settings" aria-label="Réglages">${GEAR}</button></div>`;
 /** Compte lu à la banque pour ce rôle, avec son solde. null : on montre le solde calculé */
-const lead = want => { const a = V.account(bank, R.roles(bank, bankCfg.roles), want); return a?.bal == null ? null : a; };
-const bankOf = want => B.BANKS[V.account(bank, R.roles(bank, bankCfg.roles), want)?.bank ?? (want === 'conso' ? 'boursorama' : 'bp')];
+const lead = want => { const a = V.account(bank, R.roles(bank, rolesNow()), want); return a?.bal == null ? null : a; };
+const bankOf = want => B.BANKS[V.account(bank, R.roles(bank, rolesNow()), want)?.bank ?? (want === 'conso' ? 'boursorama' : 'bp')];
 const readAt = t => { const d = new Date(t), day = C.isoDay(d), h = d.toLocaleTimeString('fr-FR', { hour: 'numeric', minute: '2-digit' }).replace(':', ' h ').replace(' h 00', ' h'); return day === C.isoDay() ? `lu à ${h}` : `lu le ${dayName(day, { day: 'numeric', month: 'long' })} à ${h}`; };
 const bigSum = (a, more = '') => `<p>Sur le compte${a.seen ? `, ${readAt(a.seen)}` : ''}</p><strong class="num ${a.bal < 0 ? 'neg' : ''}">${eur(a.bal)}</strong>${more ? `<p>${more}</p>` : ''}`;
 const acctBar = (t, want) => `<div class="abar"><div><h1>${t}</h1><p>${bankOf(want)}, ${esc(mName(cur))}</p></div><button data-a="go" data-n="-1" id="mPrev" aria-label="Mois précédent"${cur <= C.firstMonth(S, cur) ? ' disabled' : ''}>${BACK}</button><button data-a="go" data-n="1" id="mNext" aria-label="Mois suivant">${FORTH}</button><button data-a="settings" class="gr" aria-label="Réglages">${GEAR}</button>${cur !== startMonth() ? '<button class="link" data-a="today">Revenir au mois en cours</button>' : ''}</div>`;
@@ -471,7 +471,7 @@ function moveRow(x) {
 }
 const moveDays = l => { let d = ''; return l.map(x => (x.d !== d ? (d = x.d, `<h3 class="mday">${esc(nearDay(x.d))}</h3>`) : '') + moveRow(x)).join(''); };
 function movePage() {
-  const o = bankOpts(), { list, days } = finds(), role = R.roles(bank, bankCfg.roles), f = mv.acc, on = Object.values(bank).some(B.linked);
+  const o = bankOpts(), { list, days } = finds(), role = R.roles(bank, rolesNow()), f = mv.acc, on = Object.values(bank).some(B.linked);
   const mine = list.filter(p => f === 'all' || (p.txs[0] ? role[p.txs[0].c] === f : f === 'courant')).sort((x, y) => y.sure - x.sure), top = mine.slice(0, 4);
   const seg = (a, now, l) => `<div class="tabs" role="group">${l.map(([k, t]) => `<button data-a="${a}" data-k="${k}" id="${a}-${k}" aria-pressed="${k === now}">${t}</button>`).join('')}</div>`;
   let body;
@@ -694,7 +694,9 @@ function setDlg(page = '') {
       form.querySelectorAll('[data-bkoff]').forEach(b => b.onclick = () => { if (b.dataset.sure) return bankOff(b.dataset.bkoff); b.dataset.sure = 1; b.querySelector('span').textContent = 'Toucher encore pour déconnecter'; });
       if (on) $('#bkNow').onclick = bankRead;
       if ($('#rvAuto')) $('#rvAuto').onclick = () => autoDlg(() => setDlg('bank'));
-      form.onchange = async e => { if (e.target.dataset.role) guard(setDoc(doc(db, 'config', 'bank'), { roles: { [e.target.dataset.role]: e.target.value } }, { merge: true })); if (e.target.id === 'bkA') guard(setDoc(doc(db, 'config', 'bank'), { hand: !e.target.checked }, { merge: true })); if (e.target.dataset.pot) { guard(setDoc(doc(db, 'config', 'bank'), { names: { [e.target.dataset.pot]: e.target.value.trim() } }, { merge: true })); $('#setMsg').textContent = 'Libellé enregistré.'; } if (e.target.id === 'bkP') { if (e.target.checked) await pushStart(); else await pushOff(); if ($('#bkP')) $('#bkP').checked = pushOn(); } };
+      form.onchange = async e => { if (e.target.dataset.role) {
+        // Un seul compte courant : l'ancien prend le rôle laissé par le nouveau
+        const id = e.target.dataset.role, all = R.roles(bank, bankCfg.roles), old = e.target.value === 'courant' && Object.keys(all).find(k => k !== id && all[k] === 'courant'); saveRoles({ [id]: e.target.value, ...(old && { [old]: all[id] === 'courant' ? 'tirelire' : all[id] }) }); } if (e.target.id === 'bkA') guard(setDoc(doc(db, 'config', 'bank'), { hand: !e.target.checked }, { merge: true })); if (e.target.dataset.pot) { guard(setDoc(doc(db, 'config', 'bank'), { names: { [e.target.dataset.pot]: e.target.value.trim() } }, { merge: true })); $('#setMsg').textContent = 'Libellé enregistré.'; } if (e.target.id === 'bkP') { if (e.target.checked) await pushStart(); else await pushOff(); if ($('#bkP')) $('#bkP').checked = pushOn(); } };
     },
     sec: () => show('Sécurité', lock ? `<p class="note">Ton code est demandé à chaque ouverture, et après 2 minutes en arrière-plan.</p>${sBox(sRow('data-a="lockNow"', sico('sec', 'var(--c6)'), 'Verrouiller maintenant', '', ''))}${sBox(sRow('data-a="pinNew"', '', 'Changer le code', K.size(lock) < K.LEN ? 'Passe à 6 chiffres, plus sûr' : ''), bioOk && sRow('data-a="bio"', '', 'Face ID ou empreinte', 'Sur cet appareil', `<span class="sw ${bio ? 'on' : ''}" aria-hidden="true"></span>`).replace('<button', `<button role="switch" aria-checked="${!!bio}"`))}${sBox(sRow('data-a="pinOff"', '', 'Supprimer le code', '', '', 'danger'))}`
       : `<p class="note">Un code à 6 chiffres protège l’appli, même si quelqu’un a ton téléphone en main.</p>${sBox(sRow('data-a="pinNew"', sico('sec', 'var(--c6)'), 'Créer un code'))}`),
@@ -712,7 +714,7 @@ async function bankCall(name, data = {}) {
 const bankErr = e => ({ 'functions/not-found': 'Le serveur bancaire n’est pas encore installé.', 'functions/internal': 'Le serveur bancaire ne répond pas. Vérifie ta connexion.', 'functions/deadline-exceeded': 'La banque met trop de temps à répondre. Réessaie plus tard.' })[e.code] ?? (e.code?.startsWith('functions/') ? e.message : 'Impossible de joindre le serveur bancaire.');
 const bankSay = t => { if (dlg.open && $('#bkPage')) $('#setMsg').textContent = t; else toast(t); };
 const bankSum = () => { const l = Object.entries(B.BANKS).filter(([k]) => B.linked(bank[k])), bad = l.filter(([k]) => B.needsLink(bank[k])); return bad.length ? `${bad.map(x => x[1]).join(' et ')} à reconnecter` : l.length ? l.map(x => x[1]).join(' et ') : 'Aucune reliée'; };
-const bankCard = () => Object.entries(B.BANKS).map(([k, t]) => B.notice(bank[k], t)).filter(Boolean).map(n => `<div class="warn"><span>${esc(n.text)}</span><span><button data-a="banks">${n.act}</button></span></div>`).join('');
+const bankCard = () => (B.linked(bank.bp) && bank.bp.accounts?.length && loaded.g && !R.confirmed(bank, bankCfg.roles) ? '<div class="warn"><span>Quel est ton compte courant ? Sans ta réponse, l’appli n’utilise pas Banque Populaire.</span><span><button data-a="mainAcc">Choisir</button></span></div>' : '') + Object.entries(B.BANKS).map(([k, t]) => B.notice(bank[k], t)).filter(Boolean).map(n => `<div class="warn"><span>${esc(n.text)}</span><span><button data-a="banks">${n.act}</button></span></div>`).join('');
 let bankBusy = false;
 const bankDo = async (wait, fn) => { if (bankBusy) return; bankBusy = true; bankSay(wait); try { await fn(); } catch (e) { console.warn(e.code); bankSay(bankErr(e)); } finally { bankBusy = false; } };
 const bankGo = (k, name) => bankDo('Ouverture de ta banque…', async () => { const { url } = await bankCall('banqueConnecter', { bank: k, name }); if (!url?.startsWith('https://')) throw new Error('adresse'); location.href = url; });
@@ -746,9 +748,22 @@ function bankBack() {
 /* ---------- Opérations reconnues ---------- */
 const ROLES = [['courant', 'Compte courant'], ['conso', 'Compte conso'], ['tirelire', 'Tirelire'], ['livret', 'Livret'], ['none', 'Ne pas suivre']];
 let found = null, rvNote = null;
-const bankOpts = () => ({ bank, chosen: bankCfg.roles, rules: bankCfg.rules, names: bankCfg.names });
+/** Tant que le compte courant n'est pas choisi, on n'utilise aucun compte de Banque Populaire : le type annoncé par la banque peut être faux */
+const rolesNow = () => R.confirmed(bank, bankCfg.roles) ? bankCfg.roles : { ...bankCfg.roles, ...Object.fromEntries((bank.bp?.accounts ?? []).map(a => [a.id, 'none'])) };
+const saveRoles = roles => { bankCfg = { ...bankCfg, roles: { ...bankCfg.roles, ...roles } }; guard(setDoc(doc(db, 'config', 'bank'), { roles }, { merge: true })); bankShow(); };
+/** Choix du compte courant, avec de quoi reconnaître chaque compte */
+function mainDlg() {
+  const l = bank.bp?.accounts ?? [], last = a => bankTx.filter(t => t.c === a.id).sort((x, y) => x.d < y.d ? 1 : -1)[0];
+  openDlg(`<h2 tabindex="-1">Quel est ton compte courant ?</h2><p>Voici tes comptes chez Banque Populaire. Touche celui où arrive ton salaire.</p>
+  ${sBox(...l.map((a, i) => { const t = last(a); return sRow(`data-m="${i}"`, '', `${esc(B.accountName({ ...a, type: '' }))} · ${a.bal == null ? 'solde inconnu' : eur(a.bal)}`, t ? `Dernière opération : ${esc(t.n.slice(0, 50))}, ${eur(t.a)}, ${dayName(t.d, { day: 'numeric', month: 'short' })}` : 'Aucune opération lue'); }), sRow('data-m="-1"', '', 'Il n’est pas dans la liste'))}`, () => false);
+  form.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.m; dlg.close(); saveRoles(R.rolesFor(l, l[i]?.id));
+    toast(i < 0 ? 'Noté. Dans Mes banques, renouvelle l’accord et coche aussi ton compte courant.' : 'Compte courant enregistré.');
+  });
+}
+const bankOpts = () => ({ bank, chosen: rolesNow(), rules: bankCfg.rules, names: bankCfg.names });
 /** Propositions du moment, calculées une fois par affichage */
-const finds = () => found ??= bankTx.length || Object.keys(bank).length ? { list: R.propose(S, bankTx, bankOpts()), days: R.learnDays(S, bankTx, { bank, chosen: bankCfg.roles }) } : { list: [], days: [] };
+const finds = () => found ??= bankTx.length || Object.keys(bank).length ? { list: R.propose(S, bankTx, bankOpts()), days: R.learnDays(S, bankTx, bankOpts()) } : { list: [], days: [] };
 const learn = (key, rule) => { if (key) guard(setDoc(doc(db, 'config', 'bank'), { rules: { [key]: { i: deleteField(), c: deleteField(), n: deleteField(), s: deleteField(), ...rule } } }, { merge: true })); };
 const plural = (n, a, b) => `${n} ${n > 1 ? b : a}`;
 function foundCard() {
@@ -807,18 +822,31 @@ function accept(ps, auto = false) {
 
 /* Pointage automatique : seulement ce qui est sûr, une fois les données relues sur le serveur */
 let autoT, autoFresh = false, autoBusy = false;
-const autoOn = () => false;
+const autoOn = () => !bankCfg.hand;
 function autoSoon() { clearTimeout(autoT); autoT = setTimeout(autoRun, 1200); }
 async function autoRun() {
-  const ready = () => open && !document.hidden && !dlg.open && S.items.length && ['i', 'm', 'c', 'x', 't', 'g'].every(k => loaded[k]) && autoOn();
-  if (autoBusy || !ready() || !finds().list.some(p => p.sure)) return;
+  const ready = () => open && !document.hidden && !dlg.open && S.items.length && ['i', 'm', 'c', 'x', 't', 'g'].every(k => loaded[k]), wrong = () => R.confirmed(bank, bankCfg.roles) ? R.misplaced(S, bankTx, bankOpts()) : [];
+  if (autoBusy || !ready() || !(wrong().length || (autoOn() && finds().list.some(p => p.sure)))) return;
   if (!autoFresh) {
     // Une copie locale en retard pourrait faire repointer ce qui l'est déjà
     autoBusy = true;
     try { await Promise.all([...['items', 'months', 'conso', 'bankTx'].map(c => getDocsFromServer(collection(db, c))), getDocFromServer(doc(db, 'config', 'bank'))]); autoFresh = true; autoSoon(); } catch (e) { console.warn(e.code); } finally { autoBusy = false; }
     return;
   }
+  const bad = wrong(); if (bad.length) return unplace(bad);
   accept(finds().list.filter(p => p.sure).slice(0, 80), true);
+}
+/** Retire ce qui a été pointé depuis un compte pris à tort pour le compte courant */
+function unplace(bad) {
+  const b = writeBatch(db), rules = {};
+  for (const x of bad) {
+    const mo = S.months[x.m];
+    if (x.move) b.set(doc(db, 'months', x.m), { moves: { [x.move]: deleteField() } }, { merge: true });
+    else b.set(doc(db, 'months', x.m), { done: { [x.id]: x.drop ? deleteField() : { tx: x.keep.length ? x.keep : deleteField() } }, ...(x.amt && { amt: { [x.id]: deleteField() } }), ...(x.drop && x.id === salary()?.id && mo.opening != null && { opening: deleteField() }) }, { merge: true });
+    for (const t of x.txs) { b.set(doc(db, 'bankTx', t.d.slice(0, 7)), { t: { [t.id]: { l: deleteField() } } }, { merge: true }); const k = R.labelKey(t.n); if (k && bankCfg.rules?.[k]) rules[k] = deleteField(); }
+  }
+  if (Object.keys(rules).length) b.set(doc(db, 'config', 'bank'), { rules }, { merge: true });
+  guard(b.commit()); toast(`${plural(bad.length, 'pointage retiré', 'pointages retirés')} : l’opération venait d’un autre compte.`);
 }
 document.addEventListener('visibilitychange', () => { autoFresh = false; if (!document.hidden) autoSoon(); });
 const autoRow = () => { const n = R.autoDone(S, bankCfg.auto).length; return n ? sBox(sRow('id="rvAuto"', sico('bank', 'var(--c3)'), 'Pointées par l’appli', plural(n, 'opération, à revoir ou annuler', 'opérations, à revoir ou annuler'))) : ''; };
@@ -853,7 +881,7 @@ function reviewDlg() {
   };
 }
 function reviewOne(p) {
-  const t = p.txs[0], conso = t && R.roles(bank, bankCfg.roles)[t.c] === 'conso', a = Math.abs(rvAmount(p)), pre = t && { tx: txIds(p), at: noon(lastDay(p)), key: p.txs.length === 1 ? R.labelKey(t.n) : '' };
+  const t = p.txs[0], conso = t && R.roles(bank, rolesNow())[t.c] === 'conso', a = Math.abs(rvAmount(p)), pre = t && { tx: txIds(p), at: noon(lastDay(p)), key: p.txs.length === 1 ? R.labelKey(t.n) : '' };
   const save = (item, m, li, ti) => { const l = C.monthLines(S, m).find(x => x.item.id === item.id), o = l.done; cur = m; savingsDlg(l, { livret: C.r2(li + (o?.livret ?? 0)), total: C.r2(li + ti + (o?.livret ?? 0) + (o?.tirelire ?? 0)), at: pre.at, tx: [...(o?.tx ?? []), ...pre.tx], key: li && !ti ? pre.key : '' }); };
   const why = { move: `Un virement entre ton compte courant et ton épargne. Il change ton épargne, pas tes dépenses ni tes rentrées.`,
     salary: 'L’appli va remplir ton salaire et le solde d’avant salaire. Tu vérifies avant d’enregistrer.', save: `${p.livret ? `${eur(p.livret)} vers le livret` : ''}${p.livret && p.tirelire ? ', ' : ''}${p.tirelire ? `${eur(p.tirelire)} vers la tirelire` : ''}. ${p.amount < p.plan && !p.add ? `C’est moins que les ${eur(p.plan)} prévus : l’appli attend la suite. ` : ''}Tu peux changer la répartition avant d’enregistrer.`,
@@ -1271,7 +1299,7 @@ const A = {
   bio: () => { if (K.bioOn(S.config.lock)) { K.bioOff(); render(); if (dlg.open) setDlg('sec'); toast('Désactivé sur cet appareil.'); } else confirmPin(async () => { try { await K.bioAdd(S.config.lock); unlock(); toast('Activé sur cet appareil.'); } catch { unlock(); toast('L’activation n’a pas abouti.'); } }); },
   logout, install,
   slice: (d, b) => { const p = b.closest('.pie'); sel[p.id] = sel[p.id] === d.key ? '' : d.key; center(p, sel[p.id]); },
-  goal: goalDlg, buy: d => buyDlg(d.id), scan: () => { picker.setAttribute('capture', 'environment'); picker.click(); }, scanFile: () => { picker.removeAttribute('capture'); picker.click(); }, wero: weroDlg, spin: turn, recap: recapDlg, remind: remindDlg, settings: () => setDlg(), banks: () => setDlg('bank'), review: () => { rvNote = null; reviewDlg(); },
+  goal: goalDlg, mainAcc: mainDlg, buy: d => buyDlg(d.id), scan: () => { picker.setAttribute('capture', 'environment'); picker.click(); }, scanFile: () => { picker.removeAttribute('capture'); picker.click(); }, wero: weroDlg, spin: turn, recap: recapDlg, remind: remindDlg, settings: () => setDlg(), banks: () => setDlg('bank'), review: () => { rvNote = null; reviewDlg(); },
   wheelOk: () => { const m = C.monday(); guard(setDoc(doc(db, 'config', 'main'), { wheel: { [m]: { ok: true } } }, { merge: true })); burst(); toast('Défi réussi, une étoile de plus.', () => guard(setDoc(doc(db, 'config', 'main'), { wheel: { [m]: { ok: deleteField() } } }, { merge: true }))); },
   cut: d => { cuts[d.id] = +d.n; render(); }, link: linkDlg,
   seen: d => { const e = S.conso[cur].e[d.id]; saveConso(cur, { [d.id]: { ok: !e.ok } }); },

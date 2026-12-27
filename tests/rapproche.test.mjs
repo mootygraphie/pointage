@@ -115,3 +115,16 @@ test('abonnement du compte conso : prélevé en avance pour le mois suivant, ach
   S.conso['2027-01'] = { e: { a: { d: '2027-01-02', a: 11, c: 'Restos', n: 'Zola', at: 1 } } }; assert.equal(run(S, [t('bo', '2027-01-02', -11, 'CB ZOLA')])[0].kind, 'buy');
   S.items.at(-1).day = null; const l = c => ['2026-11-05', '2026-12-05'].map(d => t(c, d, -11, 'PRLV MUSIQUE')); assert.deepEqual(R.learnDays(S, l('bo'), { bank: bank() }, '2026-12-27').map(x => [x.item.id, x.day]), [['mus', 5]]); assert.equal(R.learnDays(S, l('cc'), { bank: bank() }, '2026-12-27').length, 0);
 });
+test('tirelire présentée comme un compte courant : l’utilisateur tranche, une fois', () => {
+  const b = (x = '') => ({ bp: { accounts: [{ id: 'ti', type: 'CACC', name: x, bal: 50 }, { id: 'cc', type: 'CACC', name: 'Compte', bal: 900 }] } }), l = b().bp.accounts;
+  assert.equal(R.confirmed(b()), false); assert.equal(R.confirmed({}), true); assert.equal(R.confirmed(b('Tirelire')), false); assert.deepEqual(R.roles(b('Compte Tirelire')), { ti: 'tirelire', cc: 'courant' });
+  const c = R.rolesFor(l, 'cc'); assert.deepEqual(c, { ti: 'tirelire', cc: 'courant' }); assert.ok(R.confirmed(b(), c)); assert.ok(!R.confirmed(b(), { cc: 'courant' }));
+  assert.deepEqual(R.rolesFor([l[0]], undefined), { ti: 'tirelire' }); assert.ok(R.confirmed({ bp: { accounts: [l[0]] } }, { ti: 'tirelire' }));
+  // Le vrai compte courant arrive plus tard : on redemande
+  assert.equal(R.confirmed(b(), { ti: 'tirelire' }), false);
+});
+test('pointé depuis le mauvais compte : retiré, ou seulement délié s’il était pointé à la main', () => {
+  const S = state(), a = t('ti', '2027-01-05', 100, 'VIR'), b = t('ti', '2027-01-06', -600, 'VIR'), c = t('cc', '2027-01-07', -80, 'EDF'), o = { bank: bank() };
+  S.months['2027-01'] = { amt: { sal: 100 }, done: { sal: { at: at('2027-01-05'), tx: [a.id] }, loyer: { at: at('2027-01-06') + 5e3, tx: [b.id] }, elec: { at: at('2027-01-07'), tx: [c.id] } }, moves: { [a.id]: { at: 1, livret: 0, tirelire: 1 }, [c.id]: { at: 1, livret: 0, tirelire: 1 } } };
+  assert.deepEqual(R.misplaced(S, [a, b, c], o).map(x => [x.id ?? x.move, !!x.drop, !!x.amt]), [['sal', true, true], ['loyer', false, false], [a.id, false, false]]);
+});

@@ -12,11 +12,24 @@ const same = (a, b) => Math.abs(a - b) < .005;
 const gap = (a, b) => Math.abs(C.daysBetween(a, b));
 const ym = d => d.slice(0, 7);
 
+/** Épargne reconnue au nom du compte. Le type annoncé ne suffit pas : une banque peut présenter une tirelire comme un compte courant. */
+const potName = a => /tirelire/i.test(a.name) ? 'tirelire' : /livret|\bldd|\blep\b|[ée]pargne/i.test(a.name) ? 'livret' : null;
+const guessRole = (b, a) => b === 'boursorama' ? (a.type === 'CACC' ? 'conso' : 'none') : potName(a) ?? (a.type === 'CACC' ? 'courant' : a.type === 'SVGS' ? 'tirelire' : 'none');
 /** Rôle de chaque compte : choisi à la main, sinon déduit. Les cartes répètent des achats déjà débités du compte. */
 export function roles(bank, chosen = {}) {
   const out = {};
-  for (const [b, st] of Object.entries(bank)) for (const a of st.accounts ?? []) out[a.id] = chosen[a.id] ?? (b === 'boursorama' ? (a.type === 'CACC' ? 'conso' : 'none') : a.type === 'CACC' ? 'courant' : a.type === 'SVGS' ? (/livret|ldd|lep/i.test(a.name) && !/tirelire/i.test(a.name) ? 'livret' : 'tirelire') : 'none');
+  for (const [b, st] of Object.entries(bank)) for (const a of st.accounts ?? []) out[a.id] = chosen?.[a.id] ?? guessRole(b, a);
   return out;
+}
+/** Vrai si l'utilisateur a dit lui-même quel compte est son compte courant, ou qu'aucun ne l'est */
+export function confirmed(bank, chosen = {}) {
+  const l = bank.bp?.accounts ?? [], r = roles(bank, chosen), main = l.filter(a => r[a.id] === 'courant');
+  return !l.length || (l.some(a => chosen?.[a.id]) && main.length <= 1 && main.every(a => chosen?.[a.id] === 'courant'));
+}
+/** Rôles des comptes de Banque Populaire une fois le compte courant désigné. S'il en reste un seul de type compte, c'est la Tirelire. */
+export function rolesFor(accounts, main) {
+  const rest = accounts.filter(a => a.id !== main), free = rest.filter(a => !potName(a) && ['CACC', 'SVGS'].includes(a.type)), has = rest.some(a => potName(a) === 'tirelire');
+  return Object.fromEntries(accounts.map(a => [a.id, a.id === main ? 'courant' : potName(a) ?? (!has && free.length === 1 && free[0] === a ? 'tirelire' : 'none')]));
 }
 
 /** Opérations déjà reliées : on le lit dans les pointages, donc dépointer les libère */
@@ -263,6 +276,20 @@ export function live(S, txs, { bank, chosen, rules = {}, names }, props = [], to
     }
   }
   return { m, bal: main?.bal ?? null, at: main?.at ?? null, seen, wait, pot: pot && { ...pot, wait: potWait } };
+}
+
+/** Pointages reliés à une opération qui ne vient pas du compte courant : [{ m, id, drop, keep, amt, txs }] ou { m, move, txs }. drop : pointé d'après cette opération, donc à retirer. */
+export function misplaced(S, txs, { bank, chosen }) {
+  const role = roles(bank, chosen), byId = new Map(txs.map(t => [t.id, t])), bad = id => { const t = byId.get(id); return t && role[t.c] && role[t.c] !== 'courant' ? t : null; }, out = [];
+  for (const [m, mo] of Object.entries(S.months)) {
+    for (const [id, d] of Object.entries(mo.done ?? {})) {
+      const l = (d?.tx ?? []).map(bad).filter(Boolean); if (!l.length) continue;
+      const keep = d.tx.filter(t => !bad(t)), day = C.isoDay(new Date(d.at));
+      out.push({ m, id, keep, txs: l, drop: !keep.length && new Date(d.at).getHours() === 12 && d.at % 36e5 === 0 && l.some(t => t.d === day), amt: l.some(t => same(Math.abs(t.a), mo.amt?.[id] ?? -1)) });
+    }
+    for (const id of Object.keys(mo.moves ?? {})) { const t = bad(id); if (t) out.push({ m, move: id, txs: [t] }); }
+  }
+  return out;
 }
 
 /** Pointages automatiques encore en place, le plus récent d'abord. can : rien n'a été ajouté dessus depuis, donc annulable */
