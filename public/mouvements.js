@@ -16,6 +16,7 @@ export function account(bank, role, want) {
 function links(S) {
   const by = new Map(S.items.map(i => [i.id, i])), out = new Map();
   for (const mo of Object.values(S.months)) for (const [id, d] of Object.entries(mo.done ?? {})) for (const t of d?.tx ?? []) if (by.has(id)) out.set(t, { name: by.get(id).name, cat: by.get(id).dir === 'in' ? 'Rentrées' : by.get(id).cat });
+  for (const mo of Object.values(S.months)) for (const [t, x] of Object.entries(mo.moves ?? {})) out.set(t, { name: R.moveName(x), cat: 'Épargne' });
   for (const x of Object.values(S.conso ?? {})) for (const e of Object.values(x.e ?? {})) for (const t of e.tx ?? []) out.set(t, { name: e.n || e.c, cat: e.c });
   return out;
 }
@@ -31,7 +32,7 @@ export function past(S, txs, { bank, chosen }, props = [], today = C.isoDay()) {
     if (!SHOWN.includes(role[t.c]) || t.d > today) continue;
     const o = pair.get(t.id), inner = o && SHOWN.includes(role[o.c]); if (inner && role[t.c] === 'conso') continue;
     const l = link.get(t.id), p = todo.get(t.id);
-    out.push({ id: t.id, d: t.d, a: t.a, acc: inner ? 'both' : role[t.c], name: l?.name ?? (p?.name || R.niceName(t)), cat: l?.cat ?? (t.l === 'ep' ? 'Épargne' : inner ? 'Virement' : p?.c ?? p?.e?.c ?? S.items.find(i => i.id === (p?.item?.id ?? p?.ids?.[0]))?.cat ?? (t.a > 0 ? 'Rentrées' : R.guessCat(t, S).c)),
+    out.push({ id: t.id, d: t.d, a: t.a, acc: inner ? 'both' : role[t.c], name: l?.name ?? (p?.name || R.niceName(t)), cat: l?.cat ?? (p?.kind === 'move' ? 'Épargne' : inner ? 'Virement' : p?.c ?? p?.e?.c ?? S.items.find(i => i.id === (p?.item?.id ?? p?.ids?.[0]))?.cat ?? (t.a > 0 ? 'Rentrées' : R.guessCat(t, S).c)),
       st: l ? 'ok' : t.l === 'no' ? 'no' : p ? 'todo' : inner && link.has(o.id) ? 'ok' : t.d.slice(0, 7) < first ? 'old' : 'ok' });
   }
   // Pointé ou noté dans l'appli, sans opération connue. S'il y a déjà une proposition pour le relier, on ne le montre pas deux fois.

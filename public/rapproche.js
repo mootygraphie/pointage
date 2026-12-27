@@ -1,5 +1,5 @@
 // Rapprochement : relie les opérations de la banque à ce qui est saisi ou prévu dans l'appli.
-// Calculs purs. Rien n'est écrit ici : l'appli propose, et l'utilisateur valide.
+// Calculs purs. Rien n'est écrit ici : l'appli pointe ce qui est sûr, et demande pour le reste.
 import * as C from './calc.js';
 
 const plain = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
@@ -22,7 +22,7 @@ export function roles(bank, chosen = {}) {
 /** Opérations déjà reliées : on le lit dans les pointages, donc dépointer les libère */
 export function used(S) {
   const u = new Set();
-  for (const mo of Object.values(S.months)) for (const d of Object.values(mo.done ?? {})) for (const t of d?.tx ?? []) u.add(t);
+  for (const mo of Object.values(S.months)) { for (const d of Object.values(mo.done ?? {})) for (const t of d?.tx ?? []) u.add(t); for (const t of Object.keys(mo.moves ?? {})) u.add(t); }
   for (const x of Object.values(S.conso ?? {})) for (const e of Object.values(x.e ?? {})) for (const t of e.tx ?? []) u.add(t);
   return u;
 }
@@ -39,6 +39,31 @@ export const nameHit = (name, label) => { const l = new Set(words(label)); retur
 
 /** Part du nom retrouvée dans le libellé, de 0 à 1 : « Musique Plus » passe devant « Vidéo Plus » */
 const nameFit = (name, label) => { const l = new Set(words(label)), w = words(name).filter(x => x.length > 2); return w.length ? w.filter(x => l.has(x)).length / w.length : 0; };
+
+const POTS = ['tirelire', 'livret'];
+const count = l => l.reduce((m, w) => m.set(w, (m.get(w) ?? 0) + 1), new Map());
+/** Nombre de mots du libellé donné s'ils sont tous dans l'opération, répétitions comprises. 0 sinon. */
+const fits = (name, label) => { const w = words(name), l = count(words(label)); return w.length && [...count(w)].every(([x, n]) => (l.get(x) ?? 0) >= n) ? w.length : 0; };
+/** Épargne désignée par les libellés que l'utilisateur a donnés dans Réglages. Le plus précis gagne ; à égalité, on ne tranche pas. */
+export function namedPot(t, names = {}) {
+  const l = new Set(words(t.n)), full = t.w && !words(t.w).every(w => l.has(w)) ? [t.n, `${t.w} ${t.n}`] : [t.n];
+  for (const x of full) { const [a, b] = POTS.map(k => fits(names?.[k], x)); if (a !== b) return a > b ? 'tirelire' : 'livret'; if (a) return null; }
+  return null;
+}
+/** Épargne touchée par une opération du compte courant : { to, clear }. clear : pas de doute possible */
+const potFinder = (pair, role, rules, names) => t => {
+  const n = namedPot(t, names); if (n) return { to: n, clear: true };
+  const o = pair.has(t.id) ? role[pair.get(t.id).c] : null; if (o) return { to: POTS.includes(o) ? o : null, clear: true };
+  const r = rules[labelKey(t.n)]?.s; if (r) return { to: r, clear: true };
+  return { to: /LIVRET|EPARGNE|\bLDD|\bLEP\b/.test(plain(t.n)) ? 'livret' : /TIRELIRE/.test(plain(t.n)) ? 'tirelire' : null, clear: false };
+};
+/** Part d'un versement pointé que les opérations reliées expliquent */
+function covered(d, byId, potOf) {
+  const c = { livret: 0, tirelire: 0 };
+  for (const id of d?.tx ?? []) { const t = byId.get(id); if (t) { const to = potOf(t).to ?? 'livret'; c[to] = C.r2(c[to] - t.a); } }
+  return c;
+}
+export const moveName = x => `${x.livret + x.tirelire > 0 ? 'Vers' : 'Depuis'} ${x.livret ? 'le livret' : 'la Tirelire'}`;
 
 /** Un virement interne apparaît sur deux comptes : on associe les deux côtés */
 export function pairs(list, role) {
@@ -58,29 +83,31 @@ export function followed(txs, role) {
 
 /**
  * txs : [{id, c, d, b, a, n, l?}]. Rend une liste de propositions { kind, txs, sure, m, ... } :
- *  salary {item, amount, opening} ; save {item, livret, tirelire} ; line {ids, name, amount, real, add?} ; link : déjà pointé à la main ;
- *  sub {item, amount, real, done} abonnement du compte conso, à venir ou déjà pointé ; buy {e} achat déjà saisi ; new {c, n} achat à créer ; other : rien trouvé ; pot {diff, bal}
+ *  salary {item, amount, opening} ; save {item, livret, tirelire, set} : set est le versement complet du mois ; move {livret, tirelire} virement avec l'épargne hors versement ;
+ *  line {ids, name, amount, real, add?, pot?} ; link : déjà pointé à la main ;
+ *  sub {item, amount, real, done} abonnement du compte conso, à venir ou déjà pointé ; buy {e} achat déjà saisi ; new {c, n} achat à créer ; other : rien trouvé.
+ *  sure : peut être pointé sans demander. Une opération marquée l: 'a' l'a déjà été puis annulée : on redemande.
  */
-export function propose(S, txs, { bank, chosen, rules = {} }, today = C.isoDay()) {
+export function propose(S, txs, { bank, chosen, rules = {}, names }, today = C.isoDay()) {
   const role = roles(bank, chosen), done = used(S), first = C.firstMonth(S, today.slice(0, 7)), last = C.add(today.slice(0, 7), 1), out = [];
   const all = followed(txs, role), pair = pairs(all, role), free = t => !done.has(t.id) && t.l !== 'no', of = (t, r) => role[t.c] === r;
   const other = t => pair.has(t.id) ? role[pair.get(t.id).c] : null;
   const taken = new Set(), take = p => { p.txs.forEach(t => taken.add(t.id)); out.push(p); };
-  const at = x => C.isoDay(new Date(x.at));
+  const at = x => C.isoDay(new Date(x.at)), byId = new Map(txs.map(t => [t.id, t])), potOf = potFinder(pair, role, rules, names);
 
   /* Salaire : il ouvre le mois, parfois quelques jours avant le 1er */
   const sal = S.items.find(i => i.kind === 'salary'), start = {};
   if (sal) {
-    for (const [m, mo] of Object.entries(S.months)) if (mo.done?.[sal.id]) start[m] = at(mo.done[sal.id]);
-    for (const t of all.filter(t => of(t, 'courant') && t.a > 0 && !other(t) && free(t))) {
+    for (const [m, mo] of Object.entries(S.months)) if (mo.done?.[sal.id]) start[m] = byId.get(mo.done[sal.id].tx?.[0])?.d ?? at(mo.done[sal.id]);
+    for (const t of all.filter(t => of(t, 'courant') && t.a > 0 && !other(t) && !potOf(t).to && free(t))) {
       const m = +t.d.slice(8) >= 20 ? C.add(ym(t.d), 1) : ym(t.d);
       if (m < first || m > last || !C.active(sal, m) || taken.has(t.id)) continue;
       const mo = S.months[m] ?? {}, want = C.amountAt(sal, m, mo), rule = rules[labelKey(t.n)]?.i === sal.id, word = /SALAIRE|\bPAIE\b|\bPAYE\b|REMUNERATION|TRAITEMENT/.test(plain(t.n)), near = want > 0 && Math.abs(t.a - want) <= want * .3;
       if (!(rule || same(t.a, want) || (word && (near || !want)))) continue;
-      if (mo.done?.[sal.id]) { if (!mo.done[sal.id].tx && gap(start[m], t.d) <= 10) take({ kind: 'link', txs: [t], m, ids: [sal.id], name: sal.name, sure: true }); continue; }
+      if (mo.done?.[sal.id]) { if (!mo.done[sal.id].tx && gap(start[m], t.d) <= 10) { start[m] = t.d; take({ kind: 'link', txs: [t], m, ids: [sal.id], name: sal.name, sure: true }); } continue; }
       if (start[m]) continue;
       start[m] = t.d;
-      take({ kind: 'salary', txs: [t], m, item: sal, name: sal.name, amount: t.a, opening: mo.opening == null ? before(t) : null, sure: false });
+      take({ kind: 'salary', txs: [t], m, item: sal, name: sal.name, amount: t.a, opening: mo.opening == null ? before(t) : null, sure: near && (word || rule) });
     }
   }
   /** Solde de la banque moins tout ce qui est passé depuis le salaire, salaire compris */
@@ -92,20 +119,20 @@ export function propose(S, txs, { bank, chosen, rules = {} }, today = C.isoDay()
   const cyc = d => { const n = C.add(ym(d), 1); return start[n] && d >= start[n] ? n : ym(d); };
 
   /* Épargne : tous les virements du mois forment un seul versement */
-  const cour = all.filter(t => of(t, 'courant') && free(t) && !taken.has(t.id) && cyc(t.d) >= first), pots = new Map();
-  const savings = m => C.monthLines(S, m).filter(l => l.item.kind === 'savings' && !l.skip);
+  const cour = all.filter(t => of(t, 'courant') && free(t) && !taken.has(t.id) && cyc(t.d) >= first), pots = new Map(), tot = x => C.r2(x.livret + x.tirelire);
   for (const t of cour.filter(t => t.a < 0)) {
-    const o = other(t), r = rules[labelKey(t.n)]?.s, to = ['tirelire', 'livret'].includes(o) ? o : o ? null : r ?? (/LIVRET|EPARGNE|\bLDD|\bLEP\b/.test(plain(t.n)) ? 'livret' : /TIRELIRE/.test(plain(t.n)) ? 'tirelire' : null);
-    if (!to) continue;
-    const m = cyc(t.d), g = pots.get(m) ?? pots.set(m, { txs: [], livret: 0, tirelire: 0, clear: true }).get(m);
-    g.txs.push(t); g[to] = C.r2(g[to] - t.a); if (!o && !r) g.clear = false;
+    const { to, clear } = potOf(t); if (!to) continue;
+    const m = cyc(t.d), ls = C.monthLines(S, m).filter(l => l.item.kind === 'savings' && !l.skip), l = ls.find(l => plain(l.item.name).includes(to.toUpperCase())) ?? ls[0]; if (!l) continue;
+    const k = `${m}|${l.item.id}`, g = pots.get(k) ?? pots.set(k, { m, l, txs: [], livret: 0, tirelire: 0, clear: true }).get(k);
+    g.txs.push(t); g[to] = C.r2(g[to] - t.a); g.clear &&= clear;
   }
-  for (const [m, g] of pots) {
-    const l = savings(m)[0]; if (!l) continue;
-    const sum = C.r2(g.livret + g.tirelire), p = { txs: g.txs, m, item: l.item, name: l.item.name, amount: sum, livret: g.livret, tirelire: g.tirelire };
-    if (l.done && !l.done.tx && same(l.amount, sum)) take({ ...p, kind: 'link', ids: [l.item.id], sure: true });
-    else if (l.done) take({ ...p, kind: 'save', add: l.done, sure: false });
-    else take({ ...p, kind: 'save', plan: l.amount, sure: g.clear && same(sum, l.amount) });
+  for (const { m, l, clear, ...g } of pots.values()) {
+    const d = l.done, c = covered(d, byId, potOf), now = { livret: C.r2(c.livret + g.livret), tirelire: C.r2(c.tirelire + g.tirelire) }, p = { txs: g.txs, m, item: l.item, name: l.item.name, amount: tot(g), livret: g.livret, tirelire: g.tirelire };
+    // Déjà pointé pour ce montant ou plus : on relie sans rien ajouter, même si toutes les opérations ne sont pas encore là
+    if (d && tot(now) <= tot(d) + .004) take({ ...p, kind: 'link', ids: [l.item.id], sure: !!d.tx || gap(at(d), g.txs.at(-1).d) <= 15 });
+    else if (d) { const known = same(tot(c), tot(d)); take({ ...p, kind: 'save', add: d, set: known ? now : { livret: Math.max(d.livret, now.livret), tirelire: Math.max(d.tirelire, now.tirelire) }, sure: known && clear }); }
+    // Une partie seulement du versement prévu : on attend la suite avant de le dire passé
+    else take({ ...p, kind: 'save', plan: l.amount, set: { livret: g.livret, tirelire: g.tirelire }, sure: clear && tot(g) >= l.amount - .004 });
   }
 
   /* Dépenses et rentrées prévues : on note chaque paire possible, puis on garde les meilleures */
@@ -118,7 +145,7 @@ export function propose(S, txs, { bank, chosen, rules = {} }, today = C.isoDay()
   };
   const cache = {};
   for (const t of cour) {
-    const o = other(t); if (taken.has(t.id) || (o && !(o === 'conso' && t.a < 0))) continue;
+    const { to } = potOf(t), o = to ?? other(t); if (taken.has(t.id) || (o && !to && !(o === 'conso' && t.a < 0))) continue;
     const c0 = cyc(t.d), a = Math.abs(t.a), key = labelKey(t.n);
     for (const m of [c0, C.add(c0, -1), C.add(c0, 1)]) {
       if (m < first || m > last) continue;
@@ -126,6 +153,8 @@ export function propose(S, txs, { bank, chosen, rules = {} }, today = C.isoDay()
         if ((u.dir === 'in') !== t.a > 0) continue;
         const toCb = o === 'conso'; if (toCb !== (u.ids[0] === cb && toCb)) continue;
         const rule = rules[key]?.i === u.ids[0] && !u.whole, name = nameHit(u.name, t.n) || (!!u.alt && nameHit(u.alt, t.n)), exact = same(a, u.amount), near = u.amount > 0 && Math.abs(a - u.amount) <= Math.max(2, u.amount * .35);
+        // Virement avec l'épargne : seulement une ligne qui en porte le nom, ou déjà pointée au même montant
+        if (to && (u.ids[0] === cb || !(u.done ? exact : (rule || name || nameHit(u.name, to)) && near))) continue;
         if (u.done) {
           if (u.done.tx) { if (toCb && m === c0) cand.push({ t, u, m, s: 4, add: true, sure: false }); continue; }
           if (gap(at(u.done), t.d) <= 10 && (exact || ((rule || name || toCb) && near))) cand.push({ t, u, m, s: 9 + (exact ? 2 : 0) + (name || rule ? 1 : 0) - gap(at(u.done), t.d) / 20, link: true, sure: exact && (name || rule || toCb || gap(at(u.done), t.d) <= 4) });
@@ -133,10 +162,10 @@ export function propose(S, txs, { bank, chosen, rules = {} }, today = C.isoDay()
         }
         const h = C.habit(S, u.it, m), far = h ? gap(h.date, t.d) : null;
         if (m > c0 && !(far != null && far <= 6)) continue;
-        if (u.whole ? !exact : !(rule || toCb || exact || (name && near))) continue;
+        if (u.whole ? !exact : !(rule || toCb || exact || ((name || to) && near))) continue;
         // Un montant identique sans nom ni date connue ne suffit pas à relier un virement quelconque
-        const s = (rule ? 6 : 0) + (name ? 3 : 0) + (toCb ? 5 : 0) + (exact ? 3 : near ? 1 : -2) + (far == null ? 0 : far <= 4 ? 2 : far <= 8 ? 1 : far > 15 ? -2 : 0) + (m === c0 ? 1 : -1);
-        if (s >= 3) cand.push({ t, u, m, s, sure: (rule || toCb || (exact && name)) && (exact || (near && rule)) });
+        const s = (rule ? 6 : 0) + (name || to ? 3 : 0) + (toCb ? 5 : 0) + (exact ? 3 : near ? 1 : -2) + (far == null ? 0 : far <= 4 ? 2 : far <= 8 ? 1 : far > 15 ? -2 : 0) + (m === c0 ? 1 : -1);
+        if (s >= 3) cand.push({ t, u, m, s, sure: (rule || toCb || (exact && (name || !!to))) && (exact || (near && rule)) });
       }
     }
   }
@@ -146,9 +175,12 @@ export function propose(S, txs, { bank, chosen, rules = {} }, today = C.isoDay()
     const k = c.u.ids.map(i => `${c.m}|${i}`); if (taken.has(c.t.id) || (!c.add && k.some(x => lineTaken.has(x)))) continue;
     const rival = cand.some(x => x !== c && x.s > c.s - 1 && ((x.t === c.t && !taken.has(x.t.id) && x.u.ids[0] !== c.u.ids[0]) || (x.t !== c.t && x.m === c.m && x.u.ids[0] === c.u.ids[0] && !taken.has(x.t.id))));
     k.forEach(x => lineTaken.add(x));
-    take({ kind: c.link ? 'link' : 'line', txs: [c.t], m: c.m, ids: c.u.ids, name: c.u.name, amount: c.u.amount, real: Math.abs(c.t.a), add: !!c.add, dir: c.u.dir, sure: c.sure && !rival });
+    take({ kind: c.link ? 'link' : 'line', txs: [c.t], m: c.m, ids: c.u.ids, name: c.u.name, amount: c.u.amount, real: Math.abs(c.t.a), add: !!c.add, dir: c.u.dir, ...(!c.link && !c.u.whole && potOf(c.t).to && { pot: potOf(c.t).to }), sure: c.sure && !rival });
   }
-  for (const t of cour) if (!taken.has(t.id) && !['tirelire', 'livret'].includes(other(t))) take({ kind: 'other', txs: [t], m: cyc(t.d), sure: false });
+  for (const t of cour) if (!taken.has(t.id)) {
+    const { to, clear } = potOf(t), x = { livret: 0, tirelire: 0 }; if (!to) { take({ kind: 'other', txs: [t], m: cyc(t.d), sure: false }); continue; }
+    x[to] = C.r2(-t.a); take({ kind: 'move', txs: [t], m: cyc(t.d), ...x, name: moveName(x), sure: clear });
+  }
 
   /* Compte conso : abonnements, puis achats déjà saisis, puis achats à créer */
   const buys = [], cons = all.filter(t => of(t, 'conso') && free(t) && ym(t.d) >= first && !other(t));
@@ -184,15 +216,59 @@ export function propose(S, txs, { bank, chosen, rules = {} }, today = C.isoDay()
     eTaken.add(b.id); take({ kind: 'buy', txs: [b.t], m: b.m, id: b.id, e: b.e, name: b.e.n || b.e.c, amount: b.e.a, sure: !rival });
   }
   takeSubs(false);
-  for (const t of cons) if (!taken.has(t.id)) { if (t.a > 0) take({ kind: 'other', txs: [t], m: ym(t.d), refund: true, sure: false }); else { const g = guessCat(t, S, rules); take({ kind: 'new', txs: [t], m: ym(t.d), c: g.c, name: g.n || niceName(t), amount: -t.a, sure: g.known }); } }
+  for (const t of cons) if (!taken.has(t.id)) { if (t.a > 0) take({ kind: 'other', txs: [t], m: ym(t.d), refund: true, sure: false }); else {
+    const g = guessCat(t, S, rules), twin = [ym(C.addDays(t.d, -4)), ym(C.addDays(t.d, 4))].some(m => Object.values(S.conso?.[m]?.e ?? {}).some(e => !e.tx && !e.sub && gap(e.d, t.d) <= 4 && Math.abs(e.a + t.a) <= Math.max(1, e.a * .2)));
+    // Un achat saisi à la main lui ressemble : c'est peut-être le même, au montant près
+    take({ kind: 'new', txs: [t], m: ym(t.d), c: g.c, name: g.n || niceName(t), amount: -t.a, sure: (g.known || g.c !== 'Autre') && !twin });
+  } }
 
-  /* Tirelire : la banque connaît le vrai solde. On attend qu'aucun virement d'épargne ne soit en attente. */
-  const pot = Object.values(bank).flatMap(b => b.accounts ?? []).filter(a => role[a.id] === 'tirelire' && a.bal != null);
-  if (pot.length === 1 && !out.some(p => p.kind === 'save') && !cour.some(t => other(t) === 'tirelire' && !taken.has(t.id))) {
-    const have = C.savingsBalances(S).tirelire, diff = C.r2(pot[0].bal - have);
-    if (!same(diff, 0)) out.push({ kind: 'pot', txs: [], m: today.slice(0, 7), name: 'Tirelire', diff, have, bal: pot[0].bal, sure: false });
-  }
+  for (const p of out) if (p.txs.some(t => t.l === 'a')) p.sure = false;
   return out.sort((x, y) => (x.txs[0]?.d ?? '9') < (y.txs[0]?.d ?? '9') ? -1 : 1);
+}
+
+const LAG = 5; // jours pendant lesquels une opération pointée à la main peut manquer à la banque
+/**
+ * Ce que la banque dit du mois en cours, à poser dans S.live avant les calculs : { m, bal, at, seen, wait, pot: { bal, wait, at } }, ou null.
+ * seen : déjà passé à la banque, pas encore pointé. wait : pointé à la main, pas encore passé à la banque. Clés « mois|ligne », valeurs en euros.
+ */
+export function live(S, txs, { bank, chosen, rules = {}, names }, props = [], today = C.isoDay()) {
+  const role = roles(bank, chosen), accs = Object.values(bank).filter(b => b.state !== 'off').flatMap(b => (b.accounts ?? []).filter(a => a.bal != null).map(a => ({ ...a, at: a.balAt ?? b.lastOk ?? null })));
+  const of = r => { const l = accs.filter(a => role[a.id] === r); return l.length ? { bal: C.r2(l.reduce((s, a) => s + a.bal, 0)), at: l.map(a => a.at).sort((x, y) => x - y)[0] } : null; };
+  const main = of('courant'), pot = of('tirelire'); if (!main && !pot) return null;
+  const now = today.slice(0, 7), first = C.firstMonth(S, now), n = now < first ? first : now, nx = C.add(n, 1), sal = S.items.find(i => i.kind === 'salary'), m = sal && S.months[nx]?.done?.[sal.id] ? nx : n;
+  const all = followed(txs, role), byId = new Map(txs.map(t => [t.id, t])), pair = pairs(all, role), potOf = potFinder(pair, role, rules, names), done = used(S), seen = {}, wait = {}, linked = new Set();
+  for (const p of props) {
+    if (p.kind === 'line' && !p.add) for (const i of p.ids) seen[`${p.m}|${i}`] = Infinity;
+    else if (p.kind === 'salary') seen[`${p.m}|${p.item.id}`] = Infinity;
+    else if (p.kind === 'save' && !p.add) seen[`${p.m}|${p.item.id}`] = p.amount;
+    else if (p.kind === 'link') for (const i of p.ids) linked.add(`${p.m}|${i}`);
+  }
+  const read = C.isoDay(new Date(main?.at ?? pot.at ?? Date.now())), cour = all.filter(t => role[t.c] === 'courant' && !done.has(t.id));
+  // Même montant vu à la banque autour de cette date, même sans être relié : c'est passé
+  const found = (a, d) => cour.some(t => same(t.a, a) && gap(t.d, d) <= 10);
+  let potWait = 0;
+  for (const k of [C.add(m, -1), m, nx, C.add(m, 1)].filter((x, i, l) => x >= first && l.indexOf(x) === i)) {
+    const ls = C.monthLines(S, k).filter(l => l.done && !l.skip);
+    for (const l of ls) {
+      const key = `${k}|${l.item.id}`, d = C.isoDay(new Date(l.done.at)); if (linked.has(key) || C.daysBetween(d, read) > LAG) continue;
+      if (l.item.kind === 'savings') {
+        const c = covered(l.done, byId, potOf), miss = p => { const a = C.r2(l.done[p] - c[p]); return a > 0 && !found(-a, d) && !found(-l.amount, d) ? a : 0; }, li = miss('livret'), ti = miss('tirelire');
+        // Tout est expliqué par la banque, même réparti autrement
+        if (c.livret + c.tirelire >= l.amount - .004 || !(li + ti)) continue;
+        wait[key] = C.r2(li + ti); potWait = C.r2(potWait + ti);
+      } else if (!l.done.tx?.length) {
+        const s = l.item.dir === 'in' ? 1 : -1, group = l.item.group ? ls.filter(x => x.item.group === l.item.group).reduce((t, x) => t + x.amount, 0) : l.amount;
+        if (!found(s * l.amount, d) && !found(s * group, d)) wait[key] = l.amount;
+      }
+    }
+  }
+  return { m, bal: main?.bal ?? null, at: main?.at ?? null, seen, wait, pot: pot && { ...pot, wait: potWait } };
+}
+
+/** Pointages automatiques encore en place, le plus récent d'abord. can : rien n'a été ajouté dessus depuis, donc annulable */
+export function autoDone(S, log = {}) {
+  const u = used(S), ends = Object.values(S.months).flatMap(mo => Object.values(mo.done ?? {})).map(d => d?.tx).filter(Boolean);
+  return Object.entries(log).map(([id, e]) => ({ id, ...e })).filter(e => e.tx.every(t => u.has(t))).map(e => ({ ...e, can: ends.every(l => !l.some(t => e.tx.includes(t)) || e.tx.includes(l.at(-1))) })).sort((x, y) => x.d < y.d ? 1 : x.d > y.d ? -1 : 0);
 }
 
 /** Jours de passage lus dans les anciennes opérations : même libellé et même montant sur deux mois ou plus */

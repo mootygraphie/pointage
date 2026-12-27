@@ -1,6 +1,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, connectAuthEmulator } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch, deleteField, terminate, clearIndexedDbPersistence } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch, deleteField, getDocFromServer, getDocsFromServer, terminate, clearIndexedDbPersistence } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import * as C from './calc.js';
 import * as K from './lock.js';
 import * as G from './agenda.js';
@@ -142,8 +142,8 @@ const fail = e => {
   if (e.code === 'permission-denied') { refused = true; signOut(auth); }
   else gate(`Impossible de lire tes données (${e.code}). Recharge la page.`, false);
 };
-const got = k => { if (k) loaded[k] = true; if (open && loaded.i && loaded.m && loaded.c && loaded.x) { $('#gate').hidden = true; if ($('#lock').hidden) $('#app').hidden = false; render(); if (dlg.open && $('#rvPage')) reviewDlg(); } };
-const bankShow = () => { render(); if (dlg.open && $('#bkPage')) setDlg('bank'); if (dlg.open && $('#rvPage')) reviewDlg(); };
+const got = k => { if (k) loaded[k] = true; if (open && loaded.i && loaded.m && loaded.c && loaded.x) { $('#gate').hidden = true; if ($('#lock').hidden) $('#app').hidden = false; render(); if (dlg.open && $('#rvPage')) reviewDlg(); autoSoon(); } };
+const bankShow = () => { autoSoon(); render(); if (dlg.open && $('#bkPage') && !form.contains(document.activeElement?.closest('[data-pot]'))) setDlg('bank'); if (dlg.open && $('#rvPage')) reviewDlg(); };
 function listenData() {
   // Un résultat vide venu du cache ne prouve pas que la base est vide : on attend le serveur.
   const fresh = s => !(s.metadata.fromCache && s.empty);
@@ -153,8 +153,8 @@ function listenData() {
     onSnapshot(collection(db, 'conso'), s => { S.conso = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); got('x'); }, fail),
     // La liaison bancaire est facultative : une erreur ici ne ferme pas l'appli
     onSnapshot(collection(db, 'bank'), s => { bank = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); if (open && loaded.i) { bankShow(); } }, e => console.warn(e)),
-    onSnapshot(collection(db, 'bankTx'), s => { bankTx = s.docs.flatMap(d => Object.entries(d.data().t ?? {}).map(([id, t]) => ({ id, ...t }))); if (open && loaded.i) bankShow(); }, e => console.warn(e)),
-    onSnapshot(doc(db, 'config', 'bank'), s => { bankCfg = s.data() ?? {}; if (open && loaded.i) bankShow(); }, e => console.warn(e)),
+    onSnapshot(collection(db, 'bankTx'), s => { bankTx = s.docs.flatMap(d => Object.entries(d.data().t ?? {}).map(([id, t]) => ({ id, ...t }))); loaded.t = true; if (open && loaded.i) bankShow(); }, e => console.warn(e)),
+    onSnapshot(doc(db, 'config', 'bank'), s => { bankCfg = s.data() ?? {}; loaded.g = true; if (open && loaded.i) bankShow(); }, e => console.warn(e)),
   );
   bankBack();
 }
@@ -231,7 +231,7 @@ document.querySelector('nav').addEventListener('click', e => { const a = e.targe
 
 let lastStars = null, lastView = '';
 function render() {
-  if (turning) return; found = null;
+  if (turning) return; found = null; S.live = null; S.live = Object.keys(bank).length ? R.live(S, bankTx, bankOpts(), finds().list) : null;
   if (!S.items.length) { $('#main').innerHTML = welcome(); return; }
   cur ??= startMonth(); core(); fillBox();
   const [n] = doneCount(cur); if (lastStars?.m === cur && n > lastStars.n && lastStars.k === S.items.length) burst(); lastStars = { m: cur, n, k: S.items.length };
@@ -471,7 +471,7 @@ function moveRow(x) {
 }
 const moveDays = l => { let d = ''; return l.map(x => (x.d !== d ? (d = x.d, `<h3 class="mday">${esc(nearDay(x.d))}</h3>`) : '') + moveRow(x)).join(''); };
 function movePage() {
-  const o = { bank, chosen: bankCfg.roles, rules: bankCfg.rules }, { list, days } = finds(), role = R.roles(bank, bankCfg.roles), f = mv.acc, on = Object.values(bank).some(B.linked);
+  const o = bankOpts(), { list, days } = finds(), role = R.roles(bank, bankCfg.roles), f = mv.acc, on = Object.values(bank).some(B.linked);
   const mine = list.filter(p => f === 'all' || (p.txs[0] ? role[p.txs[0].c] === f : f === 'courant')).sort((x, y) => y.sure - x.sure), top = mine.slice(0, 4);
   const seg = (a, now, l) => `<div class="tabs" role="group">${l.map(([k, t]) => `<button data-a="${a}" data-k="${k}" id="${a}-${k}" aria-pressed="${k === now}">${t}</button>`).join('')}</div>`;
   let body;
@@ -525,7 +525,7 @@ function gamePage() {
     ${rocket(lv.k, to, `Fusée au niveau ${lv.k + 1} sur ${C.LEVELS.length}, dernier équipement : ${C.LEVELS[lv.k][1]}`, up)}
     <div class="dest"><h2>${g.goal ? esc(g.goal.name) : 'Ton voyage'}</h2><p>${g.goal ? (g.pct >= 1 ? `Objectif de ${eur0(g.goal.amount)} atteint, bravo !` : `${Math.floor(g.pct * 100)} % de ${eur0(g.goal.amount)}${g.eta ? `, arrivée en ${esc(mName(g.eta))}` : ''}`) : 'Choisis une destination pour ton épargne'}</p></div>
     <div class="btns"><button data-a="goal" class="${g.goal ? '' : 'pink'}">${g.goal ? 'Changer d’objectif' : 'Choisir un objectif'}</button><button data-a="pots">Ajuster l’épargne</button></div>
-    <div class="key two"><div><span>Livret</span><b class="num">${eur(b.livret)}</b><small>mis à jour à la main</small></div><div><span>Tirelire</span><b class="num">${eur(b.tirelire)}</b><small>${pot ? `${eur(pot.bal)} à la banque` : 'mise à jour à la main'}</small></div></div></div>
+    <div class="key two"><div><span>Livret</span><b class="num">${eur(b.livret)}</b><small>mis à jour à la main</small></div><div><span>Tirelire</span><b class="num">${eur(b.tirelire)}</b><small>${pot ? readAt(pot.seen ?? Date.now()) : 'mise à jour à la main'}</small></div></div></div>
   <div class="pad cols"><div><section><div class="top"><h2>Défis du mois</h2><span class="note">${esc(cap(mName(cur)))} · ${n} sur ${ms.length}</span></div>
     <div class="mis">${ms.map(x => { const [t, d, c] = T[x.id](x); return `<article class="card ${x.state}">${icon(c)}<div><h3>${esc(t)}</h3><p class="note">${esc(d)}</p><div class="pbar" style="--k:${x.state === 'lost' ? 'var(--c0)' : color(c)}"><i style="width:${x.p * 100}%"></i></div></div><span role="img" aria-label="${{ done: 'Étoile gagnée', open: 'En cours', lost: 'Manqué' }[x.state]}">${star(x.state === 'done')}</span></article>`; }).join('')}</div>${future ? '<p class="note foot">Ce mois n’a pas encore commencé : les étoiles comptent à partir du 1er.</p>' : ''}</section></div>
     <div><div class="tools">${wheelFold()}${etsiFold()}${bilanFold()}</div><section class="panel rank"><h2>${esc(g.rank)}</h2><p class="note">${g.stars} étoile${g.stars > 1 ? 's' : ''} au total${g.streak > 1 ? `, ${g.streak} mois de suite sous le budget` : ''}</p>${g.next ? `<div class="pbar" style="--k:var(--c4)"><i style="width:${(g.stars - g.from) / (g.next[0] - g.from) * 100}%"></i></div><p class="note">Encore ${g.next[0] - g.stars} pour devenir ${esc(g.next[1])}</p>` : ''}</section>
@@ -687,12 +687,14 @@ function setDlg(page = '') {
       const on = Object.values(bank).some(B.linked), old = $('#bkPage') && $('#setMsg').textContent;
       show('Mes banques', `<p class="note" id="bkPage">Lecture seule. Aucun virement n’est possible depuis l’appli.</p>${Object.entries(B.BANKS).map(([k, t]) => { const st = bank[k], need = B.needsLink(st);
         return `<h3 class="sh">${t}</h3><p class="note bkst">${esc(B.status(st))}</p>${sBox(...(B.linked(st) ? st.accounts ?? [] : []).map(a => `<label class="srow bk"><span>${esc(B.accountName(a))}<small class="num">${a.bal == null ? 'Solde inconnu' : eur(a.bal)}</small></span><select data-role="${esc(a.id)}">${ROLES.map(([v, x]) => `<option value="${v}" ${v === R.roles(bank, bankCfg.roles)[a.id] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`), sRow(`data-bk="${k}"`, '', !B.linked(st) ? 'Relier' : need ? 'Reconnecter' : 'Renouveler l’accord'), B.linked(st) && sRow(`data-bkoff="${k}"`, '', 'Déconnecter', '', '', 'danger'))}`; }).join('')}
-      ${on ? `${sBox(sRow('id="bkNow"', sico('bank', 'var(--c3)'), 'Actualiser', 'La banque limite à 4 lectures par jour', ''), canPush && sSw('bkP', pushOn(), 'Me prévenir d’une déconnexion', 'Sur cet appareil, même appli fermée'))}` : ''}`);
+      ${B.linked(bank.bp) ? `<h3 class="sh">Virements d’épargne</h3><p class="note">Le nom qui revient dans les virements de chaque épargne, comme ta banque l’écrit. Il sert dans les deux sens et reste dans tes données privées.</p>${[['tirelire', 'Tirelire'], ['livret', 'Livret']].map(([k, t]) => `<label class="bkpot">${t}<input data-pot="${k}" maxlength="80" autocomplete="off" autocapitalize="off" value="${esc(bankCfg.names?.[k] ?? '')}"></label>`).join('')}` : ''}
+      ${on ? `<h3 class="sh">Pointage</h3>${sBox(sSw('bkA', autoOn(), 'Pointer tout seul', 'Seulement ce qui est sûr. Le reste t’est demandé.'))}${autoRow()}${sBox(sRow('id="bkNow"', sico('bank', 'var(--c3)'), 'Actualiser', 'La banque limite à 4 lectures par jour', ''), canPush && sSw('bkP', pushOn(), 'Me prévenir d’une déconnexion', 'Sur cet appareil, même appli fermée'))}` : ''}`);
       if (old) $('#setMsg').textContent = old;
       form.querySelectorAll('[data-bk]').forEach(b => b.onclick = () => bankLink(b.dataset.bk));
       form.querySelectorAll('[data-bkoff]').forEach(b => b.onclick = () => { if (b.dataset.sure) return bankOff(b.dataset.bkoff); b.dataset.sure = 1; b.querySelector('span').textContent = 'Toucher encore pour déconnecter'; });
       if (on) $('#bkNow').onclick = bankRead;
-      form.onchange = async e => { if (e.target.dataset.role) guard(setDoc(doc(db, 'config', 'bank'), { roles: { [e.target.dataset.role]: e.target.value } }, { merge: true })); if (e.target.id === 'bkP') { if (e.target.checked) await pushStart(); else await pushOff(); if ($('#bkP')) $('#bkP').checked = pushOn(); } };
+      if ($('#rvAuto')) $('#rvAuto').onclick = () => autoDlg(() => setDlg('bank'));
+      form.onchange = async e => { if (e.target.dataset.role) guard(setDoc(doc(db, 'config', 'bank'), { roles: { [e.target.dataset.role]: e.target.value } }, { merge: true })); if (e.target.id === 'bkA') guard(setDoc(doc(db, 'config', 'bank'), { hand: !e.target.checked }, { merge: true })); if (e.target.dataset.pot) { guard(setDoc(doc(db, 'config', 'bank'), { names: { [e.target.dataset.pot]: e.target.value.trim() } }, { merge: true })); $('#setMsg').textContent = 'Libellé enregistré.'; } if (e.target.id === 'bkP') { if (e.target.checked) await pushStart(); else await pushOff(); if ($('#bkP')) $('#bkP').checked = pushOn(); } };
     },
     sec: () => show('Sécurité', lock ? `<p class="note">Ton code est demandé à chaque ouverture, et après 2 minutes en arrière-plan.</p>${sBox(sRow('data-a="lockNow"', sico('sec', 'var(--c6)'), 'Verrouiller maintenant', '', ''))}${sBox(sRow('data-a="pinNew"', '', 'Changer le code', K.size(lock) < K.LEN ? 'Passe à 6 chiffres, plus sûr' : ''), bioOk && sRow('data-a="bio"', '', 'Face ID ou empreinte', 'Sur cet appareil', `<span class="sw ${bio ? 'on' : ''}" aria-hidden="true"></span>`).replace('<button', `<button role="switch" aria-checked="${!!bio}"`))}${sBox(sRow('data-a="pinOff"', '', 'Supprimer le code', '', '', 'danger'))}`
       : `<p class="note">Un code à 6 chiffres protège l’appli, même si quelqu’un a ton téléphone en main.</p>${sBox(sRow('data-a="pinNew"', sico('sec', 'var(--c6)'), 'Créer un code'))}`),
@@ -724,7 +726,10 @@ const bankLink = k => bankDo('Recherche de ta banque…', async () => {
   form.querySelectorAll('#bkPage ~ :not(#setMsg, .err)').forEach(x => { x.hidden = true; });
   form.querySelectorAll('#bkPage [data-i]').forEach(b => b.onclick = () => bankGo(k, l[b.dataset.i].name));
 });
-const bankOff = k => bankDo('Déconnexion…', async () => { const { closed } = await bankCall('banqueDeconnecter', { bank: k }); bankSay(closed ? `${B.BANKS[k]} est déconnectée.` : `${B.BANKS[k]} est retirée de l’appli. Retire aussi l’accès dans l’espace client de ta banque.`); });
+const bankOff = k => bankDo('Déconnexion…', async () => {
+  // Sans la banque, l'appli reprend son propre calcul : on le cale sur le dernier solde connu de la Tirelire
+  if (S.live?.pot && k === lead('tirelire')?.bank) guard(setDoc(doc(db, 'config', 'main'), { tirelire: C.r2((S.config.tirelire ?? 0) + C.savingsBalances(S).tirelire - C.savingsBalances({ ...S, live: null }).tirelire) }, { merge: true }));
+  const { closed } = await bankCall('banqueDeconnecter', { bank: k }); bankSay(closed ? `${B.BANKS[k]} est déconnectée.` : `${B.BANKS[k]} est retirée de l’appli. Retire aussi l’accès dans l’espace client de ta banque.`); });
 const bankRead = () => bankDo('Lecture en cours…', async () => {
   const r = Object.values(await bankCall('banqueLire')).filter(x => x.state !== 'off'), n = r.reduce((s, x) => s + x.added, 0);
   bankSay(r.some(x => x.state === 'cut') ? 'Une banque est déconnectée.' : r.some(x => x.state === 'error') ? 'Une banque ne répond pas. L’appli réessaiera toute seule.' : r.length && r.every(x => x.quota) ? 'Limite du jour atteinte. Prochaine lecture automatique à 7 h ou 18 h.' : n ? `${n} ${n > 1 ? 'nouvelles opérations' : 'nouvelle opération'}.` : 'Tout est à jour.');
@@ -741,8 +746,9 @@ function bankBack() {
 /* ---------- Opérations reconnues ---------- */
 const ROLES = [['courant', 'Compte courant'], ['conso', 'Compte conso'], ['tirelire', 'Tirelire'], ['livret', 'Livret'], ['none', 'Ne pas suivre']];
 let found = null, rvNote = null;
+const bankOpts = () => ({ bank, chosen: bankCfg.roles, rules: bankCfg.rules, names: bankCfg.names });
 /** Propositions du moment, calculées une fois par affichage */
-const finds = () => found ??= bankTx.length || Object.keys(bank).length ? { list: R.propose(S, bankTx, { bank, chosen: bankCfg.roles, rules: bankCfg.rules }), days: R.learnDays(S, bankTx, { bank, chosen: bankCfg.roles }) } : { list: [], days: [] };
+const finds = () => found ??= bankTx.length || Object.keys(bank).length ? { list: R.propose(S, bankTx, bankOpts()), days: R.learnDays(S, bankTx, { bank, chosen: bankCfg.roles }) } : { list: [], days: [] };
 const learn = (key, rule) => { if (key) guard(setDoc(doc(db, 'config', 'bank'), { rules: { [key]: { i: deleteField(), c: deleteField(), n: deleteField(), s: deleteField(), ...rule } } }, { merge: true })); };
 const plural = (n, a, b) => `${n} ${n > 1 ? b : a}`;
 function foundCard() {
@@ -751,47 +757,93 @@ function foundCard() {
 }
 const noon = d => new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8), 12).getTime();
 const txIds = p => p.txs.map(t => t.id), lastDay = p => p.txs.at(-1).d;
+// Une annulation peut servir plus tard : elle est gardée en texte, et DEL y marque les champs à effacer
+const DEL = '\u0000';
+const revive = x => x === DEL ? deleteField() : Array.isArray(x) || !x || typeof x !== 'object' ? x : Object.fromEntries(Object.entries(x).map(([k, v]) => [k, revive(v)]));
+const undoAll = list => { const b = writeBatch(db); for (const [path, d] of [...list].reverse()) b.set(doc(db, ...path), revive(d), { merge: true }); guard(b.commit()); };
 /** Remet un objet comme avant : les champs ajoutés sont retirés */
-const undoTo = (old, now) => old ? { ...Object.fromEntries(Object.keys(now).map(k => [k, deleteField()])), ...old } : deleteField();
-/** Enregistre des propositions en une seule fois, avec de quoi tout annuler */
-function accept(ps) {
-  const more = finds().list.length > ps.length;
-  const b = writeBatch(db), back = [], put = (path, data, undo) => { b.set(doc(db, ...path), data, { merge: true }); back.push([path, undo]); };
+const undoTo = (old, now) => old ? { ...Object.fromEntries(Object.keys(now).map(k => [k, DEL])), ...old } : DEL;
+/** Enregistre des propositions en une seule fois, avec de quoi tout annuler. auto : pointées par l'appli, sans passer par la liste */
+function accept(ps, auto = false) {
+  const more = !auto && dlg.open && finds().list.length > ps.length;
+  const b = writeBatch(db), back = [], log = {};
   for (const p of ps) {
-    const mo = S.months[p.m] ?? {}, tx = txIds(p), key = p.txs.length === 1 ? R.labelKey(p.txs[0].n) : '';
-    if (p.kind === 'pot') put(['config', 'main'], { tirelire: C.r2((S.config.tirelire ?? 0) + p.diff) }, { tirelire: S.config.tirelire ?? 0 });
-    else if (p.kind === 'no') put(['bankTx', p.txs[0].d.slice(0, 7)], { t: { [tx[0]]: { l: 'no' } } }, { t: { [tx[0]]: { l: deleteField() } } });
-    else if (p.kind === 'buy') { put(['conso', p.m], { e: { [p.id]: { ok: true, tx } } }, { e: { [p.id]: { ok: !!p.e.ok, tx: deleteField() } } }); learn(key, { c: p.e.c, n: p.e.n }); }
-    else if (p.kind === 'sub') { const id = p.item.id; put(['conso', p.m], { e: { [id]: p.done ? { a: p.real, ok: true, tx } : subBuy(p.item, p.real, p.txs[0].d, { tx }) } }, { e: { [id]: p.done ? { a: p.done.a, ok: !!p.done.ok, tx: deleteField() } : deleteField() } }); learn(key, { i: id }); }
-    else if (p.kind === 'new') { const id = newId(); put(['conso', p.m], { e: { [id]: { d: p.txs[0].d, a: p.amount, c: p.c, n: p.name, at: Date.now(), ok: true, s: null, tx } } }, { e: { [id]: deleteField() } }); }
-    else if (p.kind === 'save') { const id = p.item.id, now = { at: noon(lastDay(p)), livret: p.livret, tirelire: p.tirelire, tx }; put(['months', p.m], { done: { [id]: now } }, { done: { [id]: undoTo(mo.done?.[id], now) } }); }
-    else {
+    const mine = [], put = (path, data, undo) => { b.set(doc(db, ...path), data, { merge: true }); mine.push([path, undo]); };
+    const mo = S.months[p.m] ?? {}, tx = txIds(p), key = p.txs.length === 1 && !p.pot ? R.labelKey(p.txs[0].n) : '';
+    if (p.kind === 'no') put(['bankTx', p.txs[0].d.slice(0, 7)], { t: { [tx[0]]: { l: 'no' } } }, { t: { [tx[0]]: { l: p.txs[0].l ?? DEL } } });
+    else if (p.kind === 'buy') { put(['conso', p.m], { e: { [p.id]: { ok: true, tx } } }, { e: { [p.id]: { ok: !!p.e.ok, tx: DEL } } }); learn(key, { c: p.e.c, n: p.e.n }); }
+    else if (p.kind === 'sub') { const id = p.item.id; put(['conso', p.m], { e: { [id]: p.done ? { a: p.real, ok: true, tx } : subBuy(p.item, p.real, p.txs[0].d, { tx }) } }, { e: { [id]: p.done ? { a: p.done.a, ok: !!p.done.ok, tx: DEL } : DEL } }); learn(key, { i: id }); }
+    // Le même identifiant sur tous les appareils : un achat ne peut pas être créé deux fois
+    else if (p.kind === 'new') { const id = `b${tx[0]}`; put(['conso', p.m], { e: { [id]: { d: p.txs[0].d, a: p.amount, c: p.c, n: p.name, at: Date.now(), ok: true, s: null, tx } } }, { e: { [id]: DEL } }); }
+    else if (p.kind === 'save') { const id = p.item.id, old = mo.done?.[id], now = { at: old?.at ?? noon(lastDay(p)), ...p.set, tx: [...(old?.tx ?? []), ...tx] }; put(['months', p.m], { done: { [id]: now } }, { done: { [id]: undoTo(old, now) } }); }
+    else if (p.kind === 'move') put(['months', p.m], { moves: { [tx[0]]: { at: noon(lastDay(p)), livret: p.livret, tirelire: p.tirelire } } }, { moves: { [tx[0]]: DEL } });
+    else if (p.kind === 'salary') {
+      const id = p.item.id, chg = Math.abs(p.amount - C.amountAt(p.item, p.m, mo)) > .004, own = p.opening != null && mo.opening == null;
+      put(['months', p.m], { done: { [id]: { at: noon(lastDay(p)), tx } }, ...(own && { opening: p.opening }), ...(chg && { amt: { [id]: p.amount } }) }, { done: { [id]: undoTo(mo.done?.[id], { at: 1, tx }) }, ...(own && { opening: DEL }), ...(chg && { amt: { [id]: mo.amt?.[id] ?? DEL } }) });
+      learn(key, { i: id });
+    } else {
       const done = {}, was = {}, one = p.ids.length === 1, id = p.ids[0], old = mo.amt?.[id], real = p.kind === 'line' || p.real != null ? (p.add ? C.r2(p.amount + p.real) : p.real) : null;
-      for (const i of p.ids) { const o = mo.done?.[i]; done[i] = o ? { ...o, tx: [...(o.tx ?? []), ...tx] } : { at: noon(lastDay(p)), tx }; was[i] = undoTo(o, done[i]); }
+      for (const i of p.ids) { const o = mo.done?.[i]; done[i] = o ? { ...o, tx: [...(o.tx ?? []), ...tx] } : { at: noon(lastDay(p)), tx, ...(p.pot && { pot: p.pot }) }; was[i] = undoTo(o, done[i]); }
       const chg = one && real != null && Math.abs(real - p.amount) > .004;
-      put(['months', p.m], { done, ...(chg && { amt: { [id]: real } }) }, { done: was, ...(chg && { amt: { [id]: old ?? deleteField() } }) });
+      put(['months', p.m], { done, ...(chg && { amt: { [id]: real } }) }, { done: was, ...(chg && { amt: { [id]: old ?? DEL } }) });
       if (one && id !== C.consoItem(S)?.id && !p.item) learn(key, { i: id });
     }
+    back.push(...mine);
+    if (auto) {
+      // l: 'a' reste après une annulation : l'appli ne repointe pas toute seule ce que tu as refusé
+      for (const t of p.txs) b.set(doc(db, 'bankTx', t.d.slice(0, 7)), { t: { [t.id]: { l: 'a' } } }, { merge: true });
+      log[tx[0]] = { at: Date.now(), d: lastDay(p), a: rvAmount(p), n: rvName(p), w: p.kind === 'link' ? 'Déjà pointé, relié' : rvWhat(p), c: rvCat(p), tx, u: JSON.stringify(mine) };
+    }
+  }
+  if (auto) {
+    for (const [k, e] of Object.entries(bankCfg.auto ?? {})) if (Date.now() - e.at > 45 * 864e5) log[k] = deleteField();
+    b.set(doc(db, 'config', 'bank'), { auto: log }, { merge: true });
   }
   guard(b.commit());
-  const undo = () => { const u = writeBatch(db); for (const [path, d] of back.reverse()) u.set(doc(db, ...path), d, { merge: true }); guard(u.commit()); };
-  const text = ps.length > 1 ? `${ps.length} opérations validées.` : ps[0].kind === 'no' ? 'Opération ignorée.' : `${ps[0].name} : validé.`;
+  const undo = () => undoAll(back), text = auto ? `${plural(ps.length, 'opération pointée', 'opérations pointées')} d’après ta banque.` : ps.length > 1 ? `${ps.length} opérations validées.` : ps[0].kind === 'no' ? 'Opération ignorée.' : `${rvName(ps[0])} : validé.`;
   // S'il en reste, on revient à la liste, avec l'annulation à portée de main
-  if (more && dlg.open) { rvNote = { text, undo }; found = null; reviewDlg(); } else { dlg.close(); toast(text, undo); }
+  if (more) { rvNote = { text, undo }; found = null; reviewDlg(); } else { if (!auto) dlg.close(); toast(text, undo); }
 }
-const rvAmount = p => p.kind === 'pot' ? p.diff : C.r2(p.txs.reduce((s, t) => s + t.a, 0));
-const rvCat = p => p.kind === 'pot' || p.kind === 'save' ? 'Épargne' : p.kind === 'salary' || rvAmount(p) > 0 ? 'Rentrées' : p.c ?? p.e?.c ?? p.item?.cat ?? S.items.find(i => i.id === p.ids?.[0])?.cat ?? 'Autre';
+
+/* Pointage automatique : seulement ce qui est sûr, une fois les données relues sur le serveur */
+let autoT, autoFresh = false, autoBusy = false;
+const autoOn = () => !bankCfg.hand;
+function autoSoon() { clearTimeout(autoT); autoT = setTimeout(autoRun, 1200); }
+async function autoRun() {
+  const ready = () => open && !document.hidden && !dlg.open && S.items.length && ['i', 'm', 'c', 'x', 't', 'g'].every(k => loaded[k]) && autoOn();
+  if (autoBusy || !ready() || !finds().list.some(p => p.sure)) return;
+  if (!autoFresh) {
+    // Une copie locale en retard pourrait faire repointer ce qui l'est déjà
+    autoBusy = true;
+    try { await Promise.all([...['items', 'months', 'conso', 'bankTx'].map(c => getDocsFromServer(collection(db, c))), getDocFromServer(doc(db, 'config', 'bank'))]); autoFresh = true; autoSoon(); } catch (e) { console.warn(e.code); } finally { autoBusy = false; }
+    return;
+  }
+  accept(finds().list.filter(p => p.sure).slice(0, 80), true);
+}
+document.addEventListener('visibilitychange', () => { autoFresh = false; if (!document.hidden) autoSoon(); });
+const autoRow = () => { const n = R.autoDone(S, bankCfg.auto).length; return n ? sBox(sRow('id="rvAuto"', sico('bank', 'var(--c3)'), 'Pointées par l’appli', plural(n, 'opération, à revoir ou annuler', 'opérations, à revoir ou annuler'))) : ''; };
+/** Ce que l'appli a pointé d'elle-même, avec de quoi l'annuler */
+function autoDlg(back = reviewDlg) {
+  const l = R.autoDone(S, bankCfg.auto);
+  openDlg(`<div class="shead"><button type="button" id="sBack" aria-label="Retour"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button><h2 tabindex="-1">Pointées par l’appli</h2><button type="button" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></div><div id="auPage"><p class="note">Une opération annulée revient dans « À confirmer ». L’appli ne la pointera plus toute seule.</p>
+  ${l.length ? sBox(...l.map((e, i) => `<div class="srow bk">${icon(e.c)}<span>${esc(e.n)}<small>${esc(`${dayName(e.d, { day: 'numeric', month: 'short' })} · ${e.w}`)}</small></span><span class="auR"><b class="num rva">${e.a > 0 ? '+ ' : ''}${eur(e.a)}</b>${e.can ? `<button type="button" class="link" data-u="${i}" aria-label="Annuler ${esc(e.n)}">Annuler</button>` : ''}</span></div>`)) : '<p class="note">Rien pour l’instant.</p>'}</div>`, () => false);
+  $('#sBack').onclick = back;
+  form.querySelectorAll('[data-u]').forEach(b => b.onclick = () => { undoAll(JSON.parse(l[b.dataset.u].u)); found = null; autoDlg(back); });
+}
+const rvAmount = p => C.r2(p.txs.reduce((s, t) => s + t.a, 0));
+const rvCat = p => p.kind === 'move' || p.kind === 'save' ? 'Épargne' : p.kind === 'salary' || rvAmount(p) > 0 ? 'Rentrées' : p.c ?? p.e?.c ?? p.item?.cat ?? S.items.find(i => i.id === p.ids?.[0])?.cat ?? 'Autre';
 const rvName = p => p.name || R.niceName(p.txs[0]);
-const rvWhat = p => ({ pot: 'Solde différent de celui de la banque', salary: `Salaire de ${mName(p.m, { month: 'long' })}`, save: p.add ? 'Complément d’épargne' : 'Versement d’épargne', link: 'Déjà pointé, à relier', buy: 'Achat déjà saisi', sub: `Abonnement${p.done ? ' déjà pointé' : ''}${p.real !== p.amount ? `, prévu ${eur(p.amount)}` : ''}`, new: `Nouvel achat, ${p.c}`, other: p.refund ? 'Argent reçu sur le compte conso' : 'Pas reconnue', line: p.add ? 'Complément versé' : p.real !== p.amount ? `Prévu ${eur(p.amount)}` : 'Montant prévu' })[p.kind];
+const rvWhat = p => ({ move: 'Virement avec ton épargne', salary: `Salaire de ${mName(p.m, { month: 'long' })}`, save: p.add ? 'Complément d’épargne' : p.amount < p.plan ? `Versement d’épargne, ${eur(p.plan)} prévus` : 'Versement d’épargne', link: 'Déjà pointé, à relier', buy: 'Achat déjà saisi', sub: `Abonnement${p.done ? ' déjà pointé' : ''}${p.real !== p.amount ? `, prévu ${eur(p.amount)}` : ''}`, new: `Nouvel achat, ${p.c}`, other: p.refund ? 'Argent reçu sur le compte conso' : 'Pas reconnue', line: p.add ? 'Complément versé' : p.real !== p.amount ? `Prévu ${eur(p.amount)}` : 'Montant prévu' })[p.kind];
 function reviewDlg() {
   const { list, days } = finds(), sure = list.filter(p => p.sure), ask = list.filter(p => !p.sure && p.kind !== 'other'), rest = list.filter(p => p.kind === 'other');
   const box = (l, k) => sBox(...l.map((p, i) => sRow(`data-${k}="${i}"`, icon(rvCat(p)), esc(rvName(p)), esc(`${p.txs[0] ? `${dayName(lastDay(p), { day: 'numeric', month: 'short' })} · ` : ''}${rvWhat(p)}`), `<b class="num rva">${rvAmount(p) > 0 ? '+ ' : ''}${eur(rvAmount(p))}</b>`)));
-  openDlg(`<div class="shead"><h2 tabindex="-1">Opérations de la banque</h2><button type="button" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></div><div id="rvPage">${rvNote ? `<p class="note rvn" role="status">${esc(rvNote.text)} <button type="button" class="link" id="rvUndo">Annuler</button></p>` : ''}
+  openDlg(`<div class="shead"><h2 tabindex="-1">Opérations de la banque</h2><button type="button" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></div><div id="rvPage">${autoRow()}${rvNote ? `<p class="note rvn" role="status">${esc(rvNote.text)} <button type="button" class="link" id="rvUndo">Annuler</button></p>` : ''}
   ${sure.length ? `<h3 class="sh">Reconnues</h3>${box(sure, 's')}<button type="button" class="pink" id="rvAll">${sure.length > 1 ? `Valider les ${sure.length}` : 'Valider'}</button>` : ''}
   ${ask.length ? `<h3 class="sh">À confirmer</h3>${box(ask, 'q')}` : ''}${rest.length ? `<h3 class="sh">Pas reconnues</h3>${box(rest, 'o')}` : ''}
   ${days.length ? `<h3 class="sh">Jours de passage</h3><p class="note">Trouvés dans tes anciennes opérations. L’appli pourra t’annoncer ces paiements.</p>${sBox(...days.map((d, i) => `<label class="srow"><span>${esc(d.item.name)}<small>le ${d.day === 1 ? '1er' : d.day}, vu ${d.months} mois · ${esc(d.label.slice(0, 40))}</small></span><input type="checkbox" class="sw" role="switch" data-d="${i}" checked></label>`))}<button type="button" id="rvDays">Retenir ces jours</button>` : ''}
   ${list.length || days.length ? '' : '<p class="note">Tout est à jour.</p>'}</div>`, () => false);
   for (const [k, l] of [['s', sure], ['q', ask], ['o', rest]]) form.querySelectorAll(`[data-${k}]`).forEach(b => b.onclick = () => reviewOne(l[b.dataset[k]]));
+  if ($('#rvAuto')) $('#rvAuto').onclick = () => autoDlg();
   if (rvNote) $('#rvUndo').onclick = () => { const { undo } = rvNote; rvNote = null; undo(); reviewDlg(); };
   if (sure.length) $('#rvAll').onclick = () => accept(sure);
   if (days.length) $('#rvDays').onclick = () => {
@@ -803,11 +855,11 @@ function reviewDlg() {
 function reviewOne(p) {
   const t = p.txs[0], conso = t && R.roles(bank, bankCfg.roles)[t.c] === 'conso', a = Math.abs(rvAmount(p)), pre = t && { tx: txIds(p), at: noon(lastDay(p)), key: p.txs.length === 1 ? R.labelKey(t.n) : '' };
   const save = (item, m, li, ti) => { const l = C.monthLines(S, m).find(x => x.item.id === item.id), o = l.done; cur = m; savingsDlg(l, { livret: C.r2(li + (o?.livret ?? 0)), total: C.r2(li + ti + (o?.livret ?? 0) + (o?.tirelire ?? 0)), at: pre.at, tx: [...(o?.tx ?? []), ...pre.tx], key: li && !ti ? pre.key : '' }); };
-  const why = { pot: `La banque affiche ${eur(p.bal ?? 0)} et l’appli ${eur(p.have ?? 0)}. Un retrait ou des intérêts peuvent l’expliquer. Valider reprend le solde de la banque.`,
-    salary: 'L’appli va remplir ton salaire et le solde d’avant salaire. Tu vérifies avant d’enregistrer.', save: `${p.livret ? `${eur(p.livret)} vers le livret` : ''}${p.livret && p.tirelire ? ', ' : ''}${p.tirelire ? `${eur(p.tirelire)} vers la tirelire` : ''}. Tu peux changer la répartition avant d’enregistrer.`,
+  const why = { move: `Un virement entre ton compte courant et ton épargne. Il change ton épargne, pas tes dépenses ni tes rentrées.`,
+    salary: 'L’appli va remplir ton salaire et le solde d’avant salaire. Tu vérifies avant d’enregistrer.', save: `${p.livret ? `${eur(p.livret)} vers le livret` : ''}${p.livret && p.tirelire ? ', ' : ''}${p.tirelire ? `${eur(p.tirelire)} vers la tirelire` : ''}. ${p.amount < p.plan && !p.add ? `C’est moins que les ${eur(p.plan)} prévus : l’appli attend la suite. ` : ''}Tu peux changer la répartition avant d’enregistrer.`,
     link: `« ${p.name} » est déjà pointé. L’opération y sera reliée, sans être comptée une seconde fois.`, buy: 'Tu avais déjà saisi cet achat. Il sera pointé, sans être compté une seconde fois.', new: 'Cet achat n’est pas encore dans l’appli.', sub: `${p.done ? `« ${p.name} » est déjà pointé. L’opération y sera reliée, sans être comptée une seconde fois.` : `Pointer l’abonnement « ${p.name} » sur ton compte conso.`}${p.real !== p.amount ? ` Le montant réel, ${eur(p.real ?? 0)} au lieu de ${eur(p.amount ?? 0)}, sera gardé pour ce mois-ci.` : ''}`, other: p.refund ? 'Un remboursement, par exemple. Il ne change pas tes achats.' : 'Rien de prévu ne correspond.',
     line: p.add ? `« ${p.name} » est déjà pointé à ${eur(p.amount)}. Ce virement s’y ajoute.` : p.real !== p.amount ? `Relier à « ${p.name} », prévu à ${eur(p.amount ?? 0)}. Le montant réel sera gardé pour ce mois-ci.` : `Pointer « ${p.name} ».` }[p.kind];
-  const ok = { salary: 'Vérifier et enregistrer', save: 'Vérifier et enregistrer', new: 'Ajouter cet achat', pot: 'Reprendre ce solde', other: '' }[p.kind] ?? 'Valider';
+  const ok = { salary: 'Vérifier et enregistrer', save: 'Vérifier et enregistrer', new: 'Ajouter cet achat', other: '' }[p.kind] ?? 'Valider';
   openDlg(`<div class="shead"><button type="button" id="sBack" aria-label="Retour aux opérations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button><h2 tabindex="-1">${esc(rvName(p))}</h2><button type="button" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></div>
   ${p.txs.length ? sBox(...p.txs.map(x => `<div class="srow bk"><span>${esc(x.n)}<small>${esc(dayName(x.d, { weekday: 'long', day: 'numeric', month: 'long' }))}</small></span><b class="num">${eur(x.a)}</b></div>`)) : ''}<p class="note">${esc(why)}</p>
   ${ok ? `<button type="button" class="pink" id="rvOk">${ok}</button>` : ''}${t && !p.refund ? sBox(sRow('id="rvTo"', '', conso ? 'Relier à un achat ou un abonnement' : 'Relier à autre chose'), sRow('id="rvNew"', '', conso ? 'Ajouter en modifiant' : 'Ajouter à l’appli', conso ? '' : t.a > 0 ? 'Une rentrée qui n’était pas prévue' : 'Une dépense qui n’était pas prévue')) : ''}
@@ -815,7 +867,7 @@ function reviewOne(p) {
   $('#sBack').onclick = reviewDlg;
   if (ok) $('#rvOk').onclick = () => {
     if (p.kind === 'salary') { cur = p.m; return salaryDlg({ a: p.amount, o: p.opening, ...pre }); }
-    if (p.kind === 'save') return save(p.item, p.m, p.livret, p.tirelire);
+    if (p.kind === 'save') { const o = p.add; return save(p.item, p.m, C.r2(p.set.livret - (o?.livret ?? 0)), C.r2(p.set.tirelire - (o?.tirelire ?? 0))); }
     if (p.kind === 'new') learn(pre.key, { c: p.c, n: p.name });
     accept([p]);
   };
@@ -885,6 +937,7 @@ const dlg = $('#dlg'), form = $('#form');
 let onSave = null, heldAt = null;
 /** Le fond ne bouge plus tant qu'un volet est ouvert, y compris sur iPhone */
 function hold() { if (heldAt != null) return; heldAt = scrollY; document.body.style.top = `${-heldAt}px`; document.body.classList.add('held'); }
+dlg.addEventListener('close', () => { if (!dlg.open) autoSoon(); });
 dlg.addEventListener('close', () => { if (dlg.open || heldAt == null) return; const y = heldAt; heldAt = null; document.body.classList.remove('held'); document.body.style.top = ''; scrollTo({ top: y, behavior: 'instant' }); });
 function openDlg(html, save, live) {
   form.innerHTML = html + '<p class="err" role="alert" hidden></p>'; onSave = save; form.oninput = live ?? null; form.onchange = null; form.classList.remove('picking'); live?.(); if (!dlg.open) { hold(); dlg.showModal(); } dlg.scrollTop = 0;
@@ -929,14 +982,14 @@ function salaryDlg(pre) {
   pre = pre?.tx ? pre : null;
   const v = C.view(S, cur), l = v.ins.find(x => x.item.kind === 'salary'), typed = v.openingKind === 'typed', m = cur;
   if (!l) return toast('Aucun salaire pour ce mois.');
-  const od = S.config.set?.od ?? 0, others = C.r2(v.balance - v.opening - (l.done ? l.amount : 0)), here = () => $('#fR').checked, sign = () => form.elements.sg.value === 'neg' ? -1 : 1;
-  const put = () => here() ? amt('fS') ?? 0 : 0, read = () => { const a = amt('fO'); return a == null ? null : C.r2(sign() * Math.abs(a) - others - put()); };
+  const od = S.config.set?.od ?? 0, net = C.r2(C.progress(v.ins).ok - v.passedSum - C.moved(S, m)), others = C.r2(net - (l.done ? l.amount : 0)), here = () => $('#fR').checked, sign = () => form.elements.sg.value === 'neg' ? -1 : 1;
+  const put = () => here() ? amt('fS') ?? 0 : 0, fixed = v.bank ? pre?.o ?? (typed ? v.opening : C.r2(v.balance - net - (pre && !l.done ? pre.a : 0))) : null, read = () => { if (fixed != null) return fixed; const a = amt('fO'); return a == null ? null : C.r2(sign() * Math.abs(a) - others - put()); };
   let mine = v.openingKind === 'missing' || pre?.o != null;
   openDlg(`<h2>Salaire, ${esc(mName(m, { month: 'long' }))}</h2>${pre?.o != null ? '<p class="note">Rempli d’après ta banque. Vérifie surtout « Avant le salaire ».</p>' : ''}
   ${sBox(sSw('fR', l.done || pre || !typed, 'Le salaire est arrivé'))}
   ${money('fS', 'Montant du salaire', pre?.a ?? l.amount)}
   <label class="opt"><input type="checkbox" id="fK">Garder ce salaire pour les mois suivants</label>
-  <fieldset class="solde"><legend>Solde du compte affiché par ta banque</legend><div class="seg sign" role="radiogroup" aria-label="Signe du solde">${[['pos', 'En positif'], ['neg', 'En négatif']].map(([k, t]) => `<label><input type="radio" name="sg" value="${k}" ${k === 'pos' ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+  <fieldset class="solde" ${fixed != null ? 'hidden' : ''}><legend>Solde du compte affiché par ta banque</legend><div class="seg sign" role="radiogroup" aria-label="Signe du solde">${[['pos', 'En positif'], ['neg', 'En négatif']].map(([k, t]) => `<label><input type="radio" name="sg" value="${k}" ${k === 'pos' ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
   <input id="fO" aria-label="Solde du compte" inputmode="decimal" autocomplete="off" placeholder="0,00"><p class="note" id="fOn"></p></fieldset>
   <div class="warnl" id="big" role="status" hidden><p></p><button type="button"></button></div>
   <div class="prev"><div><span id="p0l"></span><strong id="p0"></strong></div><div><span>Fin de mois prévue</span><strong id="p2"></strong></div></div>${foot('Enregistrer')}`,
@@ -957,7 +1010,7 @@ function salaryDlg(pre) {
     const o = read(), s = amt('fS'), ok = o != null && s != null, over = ok && od > 0 && o < -od;
     $('#fOn').textContent = here() ? 'Avec le salaire déjà dessus.' : 'Avant l’arrivée du salaire.';
     $('#p0l').textContent = ok && o < 0 ? 'Découvert avant le salaire' : 'Avant le salaire'; $('#p0').textContent = ok ? eur(o) : '–'; $('#p0').className = o < 0 ? 'neg' : '';
-    $('#p2').textContent = ok ? eur(C.r2(v.end - v.opening - l.amount + o + s)) : '–';
+    $('#p2').textContent = !ok ? '–' : eur(!v.bank ? C.r2(v.end - v.opening - l.amount + o + s) : l.done || pre ? v.end : C.r2(v.end - l.amount + s));
     $('#big').hidden = !over; if (over) { $('#big p').textContent = `Cela donne un découvert de ${eur(-o)} avant le salaire, au-delà des ${eur0(od)} autorisés.`; $('#big button').textContent = here() ? 'Le salaire n’est pas encore dessus' : 'Mon compte est en positif'; }
   });
   if (pre?.o != null) { const b = C.r2(pre.o + others + pre.a); $('#fO').value = field(Math.abs(b)); form.elements.sg.value = b < 0 ? 'neg' : 'pos'; form.oninput({}); }
@@ -966,7 +1019,9 @@ function salaryDlg(pre) {
 const setFrom = (it, m, a) => [...it.amounts.filter(x => x.from < m), { from: m, amount: a }];
 
 function savingsDlg(l, pre = null) {
-  const all = C.savingsBalances(S), m = cur, end = C.view(S, m).end, b = l.done ? { livret: C.r2(all.livret - l.done.livret), tirelire: C.r2(all.tirelire - l.done.tirelire) } : all;
+  const all = C.savingsBalances(S), m = cur, end = C.view(S, m).end, b = l.done ? { livret: C.r2(all.livret - l.done.livret), tirelire: C.r2(all.tirelire - l.done.tirelire) } : { ...all };
+  // Le solde lu à la banque contient déjà les virements qu'elle vient d'envoyer
+  if (pre && S.live?.pot) b.tirelire = C.r2(all.tirelire - pre.total + pre.livret);
   const modes = [['prop', 'Comme aujourd’hui'], ['half', 'Moitié-moitié'], ['level', 'Équilibrer les deux'], ['livret', 'Tout au livret'], ['tirelire', 'Tout à la tirelire']];
   // Le curseur va de 10 € en 10 € ; la part exacte est gardée à côté (raccourcis, « tout au livret »)
   let mode = pre ? null : 'prop', li = pre?.livret ?? 0;
@@ -1013,10 +1068,10 @@ function consoTick(l) {
 const KEEP = '<label class="opt"><input type="checkbox" id="xK">Garder ce montant pour les mois suivants</label>';
 
 function potsDlg() {
-  const b = C.savingsBalances(S);
-  openDlg(`<h2>Ajuster les soldes</h2><p>Après un retrait ou des intérêts, recopie les montants réels.</p><div class="two">${money('fL', 'Livret', b.livret)}${money('fT', 'Tirelire', b.tirelire)}</div>${foot('Enregistrer')}`, () => {
-    const l = amt('fL'), t = amt('fT'); if (l == null || t == null) return 'Indique deux montants valides.';
-    guard(setDoc(doc(db, 'config', 'main'), { livret: C.r2((S.config.livret ?? 0) + l - b.livret), tirelire: C.r2((S.config.tirelire ?? 0) + t - b.tirelire) }, { merge: true }));
+  const b = C.savingsBalances(S), auto = !!S.live?.pot;
+  openDlg(`<h2>Ajuster ${auto ? 'le livret' : 'les soldes'}</h2><p>${auto ? `La Tirelire suit ta banque : ${eur(b.tirelire)}. Pour le livret, recopie le montant réel.` : 'Après un retrait ou des intérêts, recopie les montants réels.'}</p><div class="${auto ? '' : 'two'}">${money('fL', 'Livret', b.livret)}${auto ? '' : money('fT', 'Tirelire', b.tirelire)}</div>${foot('Enregistrer')}`, () => {
+    const l = amt('fL'), t = auto ? b.tirelire : amt('fT'); if (l == null || t == null) return 'Indique deux montants valides.';
+    guard(setDoc(doc(db, 'config', 'main'), { livret: C.r2((S.config.livret ?? 0) + l - b.livret), ...(!auto && { tirelire: C.r2((S.config.tirelire ?? 0) + t - b.tirelire) }) }, { merge: true }));
   });
 }
 
@@ -1268,7 +1323,7 @@ const A = {
     for (const m of C.range(hist.a, hist.b)) for (const e of C.conso(S, m).list.reverse()) rows.push([e.d, e.n, e.c, field(e.a), C.isEssential(e.n || e.c, e.c, e.s) ? 'oui' : 'non', e.ok ? 'oui' : 'non']);
     download(`achats-cb-${hist.a}-${hist.b}.csv`, '\ufeff' + rows.map(r => r.map(csvCell).join(';')).join('\r\n'), 'text/csv');
   },
-  json: () => download(`mes-comptes-${C.nowMonth()}.json`, JSON.stringify({ version: 1, ...S, config: { ...S.config, lock: undefined } }, null, 1), 'application/json'),
+  json: () => download(`mes-comptes-${C.nowMonth()}.json`, JSON.stringify({ version: 1, ...S, live: undefined, config: { ...S.config, lock: undefined } }, null, 1), 'application/json'),
   blank: () => {
     const m = C.nowMonth(), b = writeBatch(db), base = { group: null, day: null, from: m, to: null, count: null, amounts: [{ from: m, amount: 0 }] };
     b.set(doc(db, 'items', 'salaire'), { ...base, name: 'Salaire', cat: 'Revenus', kind: 'salary', dir: 'in', order: 0 });

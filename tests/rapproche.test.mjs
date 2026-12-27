@@ -13,8 +13,8 @@ test('rien d’avant janvier, sauf un salaire de fin décembre qui ouvre janvier
   const p = run(state(), [t('cc', '2026-12-10', -600, 'LOYER'), t('bo', '2026-12-15', -20, 'CB CARREFOUR'), t('cc', '2026-12-29', 2000, 'VIR SALAIRE ACME'), t('cc', '2026-12-30', -9.99, 'PRLV VIDEO PLUS')], { bank: bank(2190.01) }, '2027-01-02');
   assert.deepEqual(p.map(x => [x.kind, x.m]), [['salary', '2027-01'], ['line', '2027-01']]); assert.equal(p[0].opening, 200); assert.ok(p[1].sure);
 });
-test('salaire : jamais validé tout seul, solde saisi respecté, déjà coché : seulement relié', () => {
-  const x = t('cc', '2027-01-04', 2100, 'VIR SALAIRE'), S = state(); let p = run(S, [x])[0]; assert.equal(p.kind, 'salary'); assert.equal(p.sure, false); assert.equal(p.amount, 2100);
+test('salaire : reconnu par son nom, solde saisi respecté, déjà coché : seulement relié', () => {
+  const x = t('cc', '2027-01-04', 2100, 'VIR SALAIRE'), S = state(); let p = run(S, [x])[0]; assert.equal(p.kind, 'salary'); assert.equal(p.sure, true); assert.equal(run(state(), [t('cc', '2027-01-04', 2000, 'VIR X')])[0].sure, false); assert.equal(p.amount, 2100);
   S.months['2027-01'] = { opening: 5 }; assert.equal(run(S, [x])[0].opening, null); S.months['2027-01'].done = { sal: { at: at('2027-01-04') } }; assert.equal(run(S, [x])[0].kind, 'link');
   assert.equal(run(state(), [t('cc', '2027-01-04', 50, 'VIR MAMIE')])[0].kind, 'other');
 });
@@ -36,10 +36,55 @@ test('épargne : tirelire reliée, livret à confirmer, un seul versement', () =
   assert.equal(p.length, 1); assert.deepEqual([p[0].kind, p[0].livret, p[0].tirelire, p[0].sure], ['save', 200, 100, false]);
   const q = run(state(), [t('cc', '2027-01-05', -300, 'VIR X'), t('ti', '2027-01-06', 300, 'VIR')], { bank: bank(1500, 800) }); assert.deepEqual([q[0].tirelire, q[0].sure], [300, true]);
 });
-test('tirelire : écart signalé, livret jamais touché', () => { const p = run(state(), [], { bank: bank(0, 470) }); assert.deepEqual([p[0].kind, p[0].diff, p[0].sure], ['pot', -30, false]); assert.equal(run(state(), []).length, 0); });
+test('virements avec l’épargne : retrouvés par leur libellé, mots répétés compris', () => {
+  const names = { tirelire: 'Zoé Martin Alpes', livret: 'Zoé Martin Zoé' }, N = (n, w) => R.namedPot({ n, w }, names);
+  assert.deepEqual([N('VIR INST ZOE MARTIN ALPES'), N('VIR SEPA ZOE MARTIN ZOE 0127'), N('VIR ZOE MARTIN'), N('ALPES', 'Zoe Martin'), N('VIR ZOE MARTIN', 'ZOE MARTIN'), N('ZOE MARTIN ALPES ZOE')], ['tirelire', 'livret', null, 'tirelire', null, null]);
+  assert.equal(R.namedPot({ n: 'VIR ZOE' }), null); assert.equal(R.namedPot({ n: 'VIR ZOE' }, { tirelire: '', livret: ' ' }), null);
+});
+const NM = { tirelire: 'Zoé Martin Alpes', livret: 'Zoé Martin Zoé' }, go = (S, l, o = {}, d) => R.propose(S, l, { bank: bank(1500, 600), names: NM, ...o }, d ?? '2027-01-20');
+test('épargne déjà pointée : reliée sans rien ajouter, même en plusieurs virements', () => {
+  const S = state(), a = t('cc', '2027-01-05', -100, 'VIR ZOE MARTIN ALPES'), b = t('cc', '2027-01-06', -200, 'VIR ZOE MARTIN ZOE'); S.months['2027-01'] = { done: { ep: { at: at('2027-01-05'), livret: 200, tirelire: 100 } } };
+  let p = go(S, [a]); assert.deepEqual(p.map(x => [x.kind, x.sure]), [['link', true]]); assert.deepEqual(go(S, [a, b]).map(x => [x.kind, x.txs.length]), [['link', 2]]);
+  S.months['2027-01'].done.ep.tx = [a.id]; assert.deepEqual(go(S, [a, b]).map(x => [x.kind, x.sure]), [['link', true]]);
+  // Tout est déjà expliqué : un virement de plus s'ajoute
+  S.months['2027-01'].done.ep.tx = [a.id, b.id]; p = go(S, [a, b, t('cc', '2027-01-15', -50, 'VIR ZOE MARTIN ZOE')])[0]; assert.deepEqual([p.kind, p.sure, p.set], ['save', true, { livret: 250, tirelire: 100 }]);
+  // Pointée à la main, mais la banque dit plus : on demande
+  delete S.months['2027-01'].done.ep.tx; p = go(S, [a, b, t('cc', '2027-01-07', -40, 'VIR ZOE MARTIN ZOE')])[0]; assert.deepEqual([p.kind, p.sure, p.set], ['save', false, { livret: 240, tirelire: 100 }]);
+});
+test('épargne : une partie seulement attend la suite', () => { const p = go(state(), [t('cc', '2027-01-05', -100, 'VIR ZOE MARTIN ALPES')])[0]; assert.deepEqual([p.kind, p.sure, p.plan], ['save', false, 300]); });
+test('argent qui revient de la tirelire : ni salaire ni rentrée, ou relié à la rentrée déjà pointée', () => {
+  const S = state(), a = t('cc', '2027-01-08', 80, 'VIR ZOE MARTIN ALPES'), b = t('ti', '2027-01-08', -80, 'VIR'); let p = go(S, [a, b]); assert.deepEqual(p.map(x => [x.kind, x.tirelire, x.sure, x.name]), [['move', -80, true, 'Depuis la Tirelire']]);
+  assert.equal(R.propose(S, [a, b], { bank: bank() }, '2027-01-20')[0].kind, 'move');
+  S.months['2027-01'] = { moves: { [a.id]: { at: 1, livret: 0, tirelire: -80 } } }; assert.equal(go(S, [a, b]).length, 0); assert.equal(C.savingsBalances(S).tirelire, 420); assert.equal(C.view(S, '2027-01').balance, 80);
+  S.items.push(L('ret', 'Retrait épargne', 80, { dir: 'in' })); S.months['2027-01'] = { done: { ret: { at: at('2027-01-08') } } }; p = go(S, [a, b]); assert.deepEqual(p.map(x => [x.kind, x.ids?.[0], x.sure]), [['link', 'ret', true]]);
+});
+test('annulée une fois : l’appli redemande', () => assert.equal(run(state(), [t('cc', '2027-01-05', -600, 'LOYER', { l: 'a' })])[0].sure, false));
+const live = (S, l, { bal = 1500, pot = 500, day = '2027-01-20', names = NM } = {}) => { const b = bank(bal, pot); b.bp.lastOk = at(day); const o = { bank: b, names }; S.live = null; S.live = R.live(S, l, o, R.propose(S, l, o, day), day); return C.view(S, '2027-01'); };
+test('solde de la banque : la projection n’enlève que ce qui doit encore passer', () => {
+  const S = state(), out = C.r2(C.monthLines(S, '2027-01').filter(l => l.item.dir !== 'in').reduce((s, l) => s + l.amount, 0)); let v = live(S, []);
+  assert.deepEqual([v.balance, v.end, v.openingKind], [1500, C.r2(1500 + 2000 - out), 'bank']); assert.equal(C.view(S, '2027-02').opening, v.end);
+  // Pointé et vu, vu mais pas pointé (montant à confirmer), pointé trop tôt pour la banque : jamais deux fois
+  const a = t('cc', '2027-01-05', -600, 'LOYER'), e = t('cc', '2027-01-08', -92.4, 'PRLV EDF'); S.months['2027-01'] = { done: { loyer: { at: at('2027-01-05'), tx: [a.id] }, sal: { at: at('2027-01-01') }, video: { at: at('2027-01-20') } } };
+  v = live(S, [a, e]); assert.equal(v.balance, 1500); assert.equal(v.end, C.r2(1500 - (out - 600 - 80))); assert.equal(S.live.wait['2027-01|video'], 9.99);
+  // Même montant vu à la banque, même sous un autre nom : passé
+  v = live(S, [a, e, t('cc', '2027-01-19', -9.99, 'ZZZ')]); assert.equal(v.end, C.r2(1500 - (out - 600 - 80 - 9.99)));
+  // Une dépense imprévue baisse le solde et la fin de mois, sans autre effet
+  assert.equal(live(S, [a, e], { bal: 1450 }).end, C.r2(1450 - (out - 600 - 80)));
+});
+test('solde de la banque : versement partiel, tirelire lue, virement du mois suivant', () => {
+  const S = state(), a = t('cc', '2027-01-05', -100, 'VIR ZOE MARTIN ALPES'), v0 = live(S, []).end; assert.equal(live(S, [a], { bal: 1400, pot: 600 }).end, v0); assert.deepEqual(C.savingsBalances(S), { livret: 1000, tirelire: 600 });
+  S.months['2027-01'] = { done: { ep: { at: at('2027-01-20'), livret: 200, tirelire: 100 } } }; assert.equal(live(S, []).end, v0); assert.deepEqual(C.savingsBalances(S), { livret: 1200, tirelire: 600 });
+  live(S, [a, t('cc', '2027-01-05', -200, 'VIR ZOE MARTIN ZOE')], { bal: 1200, pot: 600 }); assert.deepEqual(C.savingsBalances(S), { livret: 1200, tirelire: 600 }); assert.equal(C.view(S, '2027-01').end, v0);
+  const T = state(), x = t('cc', '2027-01-29', -600, 'LOYER'); T.months['2027-02'] = { done: { loyer: { at: at('2027-01-29'), tx: [x.id] } } }; assert.equal(live(T, [x], { bal: 900, day: '2027-01-29' }).end, v0);
+  T.live = null; assert.equal(C.view(T, '2027-01').openingKind, 'missing'); const off = bank(); off.bp.state = 'off'; assert.equal(R.live(T, [], { bank: off }, []), null);
+});
+test('pointages automatiques : le dernier ajouté s’annule en premier', () => {
+  const S = state(), E = (d, tx) => ({ d, tx, at: 1 }); S.months['2027-01'] = { done: { ep: { at: 1, livret: 1, tirelire: 1, tx: ['a', 'b'] } } };
+  assert.deepEqual(R.autoDone(S, { a: E('2027-01-01', ['a']), b: E('2027-01-02', ['b']), z: E('2027-01-03', ['z']) }).map(e => [e.id, e.can]), [['b', true], ['a', false]]);
+});
 test('achats : saisi d’abord, sinon à créer, doublon de carte écarté', () => {
   const S = state(); S.conso['2027-01'] = { e: { e1: { d: '2027-01-10', a: 23.5, c: 'Courses', n: 'Lidl', at: 1 } } };
-  const x = t('bo', '2027-01-12', -23.5, 'CB LIDL 1234'), p = run(S, [x, { ...x, id: 'dup', c: 'ca' }, t('bo', '2027-01-13', -12, 'CB PIZZA ROMA')]); assert.deepEqual(p.map(y => [y.kind, y.sure]), [['buy', true], ['new', false]]); assert.equal(p[1].c, 'Restos');
+  const x = t('bo', '2027-01-12', -23.5, 'CB LIDL 1234'), p = run(S, [x, { ...x, id: 'dup', c: 'ca' }, t('bo', '2027-01-13', -12, 'CB PIZZA ROMA')]); assert.deepEqual(p.map(y => [y.kind, y.sure]), [['buy', true], ['new', true]]); assert.equal(p[1].c, 'Restos');
   S.conso['2027-01'].e.e2 = { d: '2027-01-11', a: 23.5, c: 'Restos', n: '', at: 2 }; const q = run(S, [t('bo', '2027-01-12', -23.5, 'CB ZZZ')]); assert.equal(q[0].kind, 'buy'); assert.equal(q[0].sure, false);
 });
 test('ignorée : ne revient pas', () => assert.equal(run(state(), [t('bo', '2027-01-12', -5, 'CB', { l: 'no' })]).length, 0));

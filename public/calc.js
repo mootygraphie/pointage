@@ -50,9 +50,27 @@ export function monthLines(S, m) {
   });
 }
 
+/** Virements entre le compte courant et l'épargne faits en dehors du versement prévu : positif vers l'épargne, négatif quand l'argent en revient */
+export const moved = (S, m) => r2(Object.values(S.months[m]?.moves ?? {}).reduce((s, x) => s + x.livret + x.tirelire, 0));
+
 const sum = l => r2(l.reduce((s, x) => s + x.amount, 0));
 
-/** opening : solde juste avant le salaire. S'il n'est pas saisi, on reprend la fin estimée du mois précédent. */
+/** Part d'une ligne déjà visible dans le solde lu à la banque. Pointée à la main trop récemment, elle n'y est pas encore ; reconnue sans être pointée, elle y est déjà. */
+const inBank = (L, m, l) => { const k = `${m}|${l.item.id}`; return l.done ? r2(l.amount - Math.min(l.amount, L.wait?.[k] ?? 0)) : Math.min(l.amount, L.seen?.[k] ?? 0); };
+const way = l => l.item.dir === 'in' ? 1 : -1;
+/** Mois en cours avec le solde de la banque : la projection part de ce solde et n'ajoute que ce qui doit encore passer */
+function fromBank(S, v, first) {
+  const L = S.live, m = v.m, prev = add(m, -1), flow = (l, f) => r2(l.reduce((s, x) => s + way(x) * f(x), 0));
+  const rest = flow(v.lines, l => l.amount - inBank(L, m, l));
+  // Dépenses du mois d'avant jamais passées, et paiements du mois d'après déjà sortis
+  const late = prev < first ? 0 : flow(monthLines(S, prev).filter(l => !l.skip && l.item.dir !== 'in'), l => l.amount - inBank(L, prev, l));
+  const early = flow(monthLines(S, add(m, 1)).filter(l => !l.skip), l => inBank(L, add(m, 1), l));
+  const typed = v.openingKind === 'typed', gone = flow(v.lines, l => l.done ? inBank(L, m, l) : 0);
+  return { ...v, balance: L.bal, end: r2(L.bal + rest + late - early), bank: { at: L.at }, ...(!typed && { openingKind: 'bank', opening: r2(L.bal - gone - early + moved(S, m)) }) };
+}
+
+/** opening : solde juste avant le salaire. S'il n'est pas saisi, on reprend la fin estimée du mois précédent.
+    S.live, posé par l'appli quand la banque est reliée : { m, bal, at, seen, wait, pot } (voir rapproche.js) */
 export function view(S, m) {
   const first = firstMonth(S, m);
   let est = null, v;
@@ -67,9 +85,10 @@ export function view(S, m) {
       openingKind: typed != null ? 'typed' : est != null ? 'estimated' : 'missing',
       income: sum(ins), out: sum(outs), todoSum: sum(todo), passedSum: sum(passed),
       savings: sum(outs.filter(l => l.item.kind === 'savings')),
-      balance: r2(opening + sum(ins.filter(l => l.done)) - sum(passed)),
-      end: r2(opening + sum(ins) - sum(outs)),
+      balance: r2(opening + sum(ins.filter(l => l.done)) - sum(passed) - moved(S, k)),
+      end: r2(opening + sum(ins) - sum(outs) - moved(S, k)),
     };
+    if (S.live?.m === k && S.live.bal != null) v = fromBank(S, v, first);
     // Sans aucun solde saisi jusque-là, on n'invente pas de report
     est = v.openingKind === 'missing' ? null : v.end;
   }
@@ -78,9 +97,17 @@ export function view(S, m) {
 
 export function savingsBalances(S) {
   let livret = S.config.livret ?? 0, tirelire = S.config.tirelire ?? 0;
-  for (const mo of monthsOf(S)) for (const i of S.items)
-    if (i.kind === 'savings' && mo.done?.[i.id]) { livret += mo.done[i.id].livret; tirelire += mo.done[i.id].tirelire; }
-  return { livret: r2(livret), tirelire: r2(tirelire) };
+  for (const [m, mo] of Object.entries(S.months).filter(([m]) => m >= startOf(S))) {
+    for (const i of S.items) {
+      const d = mo.done?.[i.id]; if (!d) continue;
+      if (i.kind === 'savings') { livret += d.livret; tirelire += d.tirelire; }
+      // Dépense ou rentrée ordinaire reconnue comme un virement avec l'épargne
+      else if (d.pot) { const a = amountAt(i, m, mo) * (i.dir === 'in' ? -1 : 1); if (d.pot === 'livret') livret += a; else tirelire += a; }
+    }
+    for (const x of Object.values(mo.moves ?? {})) { livret += x.livret; tirelire += x.tirelire; }
+  }
+  // La banque connaît le vrai solde de la Tirelire
+  const pot = S.live?.pot; return { livret: r2(livret), tirelire: r2(pot ? pot.bal + pot.wait : tirelire) };
 }
 
 /** Part du livret proposée pour un versement */
@@ -229,7 +256,7 @@ export function habit(S, it, m) {
 export function upcoming(S, today = isoDay(), span = S.config.set?.span ?? 7) {
   const now = today.slice(0, 7), first = firstMonth(S, now), late = [], soon = [];
   for (const m of [now, add(now, 1)].filter(x => x >= first)) for (const l of [...monthLines(S, m), ...consoSubs(S, m)]) {
-    if (l.done || l.skip) continue;
+    if (l.done || l.skip || S.live?.seen?.[`${m}|${l.item.id}`] >= l.amount) continue;
     const h = habit(S, l.item, m); if (!h) continue;
     const n = daysBetween(today, h.date), e = { m, item: l.item, amount: l.amount, date: h.date, n, sure: h.sure };
     if (n < 0) late.push(e); else if (n <= span) soon.push(e);
