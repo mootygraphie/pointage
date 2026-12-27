@@ -32,3 +32,5 @@ Le code à 6 chiffres et l'empreinte (WebAuthn) verrouillent l'écran de l'appli
 
 ## Liaison bancaire (lecture seule)
 `functions/` lit les comptes par Enable Banking, sans aucune fonction de paiement. `banque.sh`, lancé dans Google Cloud Shell, contrôle l'offre Blaze et la clé, range la clé dans Secret Manager puis met le serveur en ligne. GitHub ne déploie que le site, pas ce serveur. Tests : `tests/banque.test.mjs`, sans réseau.
+
+`public/rapproche.js` propose de relier les opérations aux dépenses, au salaire, aux épargnes et aux achats. Rien n'est écrit sans validation. Une opération reliée est notée dans le pointage (`tx`), donc dépointer la libère. Tests : `tests/rapproche.test.mjs`.

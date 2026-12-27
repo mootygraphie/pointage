@@ -7,6 +7,7 @@ import * as G from './agenda.js';
 import { orb, ORBS } from './orb.js';
 import { rocket, fly } from './rocket.js';
 import * as B from './banque.js';
+import * as R from './rapproche.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -50,7 +51,7 @@ function ring(parts, center = '', w = 9, cls = '') {
   }).join('')}</svg><div class="mid">${center}</div></div>`;
 }
 
-let db, auth, fbApp, bank = {}, S = { items: [], months: {}, conso: {}, config: {} }, loaded = {}, unsubs = [];
+let db, auth, fbApp, bank = {}, bankTx = [], bankCfg = {}, S = { items: [], months: {}, conso: {}, config: {} }, loaded = {}, unsubs = [];
 let cur = null, stat = { a: null, b: null, done: false, cat: '' }, sel = {}, hist = { a: null, b: null };
 
 /* ---------- Connexion ---------- */
@@ -63,7 +64,7 @@ try {
   db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
   if (location.hostname === 'localhost') { connectAuthEmulator(auth, 'http://localhost:9099', { disableWarnings: true }); connectFirestoreEmulator(db, 'localhost', 8080); }
   onAuthStateChanged(auth, u => {
-    unsubs.forEach(f => f()); unsubs = []; loaded = {}; bank = {}; open = false;
+    unsubs.forEach(f => f()); unsubs = []; loaded = {}; bank = {}; bankTx = []; bankCfg = {}; open = false;
     if (!u) { gate(refused ? 'Ce compte Google n’a pas accès à cette application. Choisis un autre compte.' : 'Application privée. Connecte-toi avec le compte Google autorisé.', true); return; }
     refused = false; gate('Ouverture de tes comptes…', false); listen();
   });
@@ -139,7 +140,8 @@ const fail = e => {
   if (e.code === 'permission-denied') { refused = true; signOut(auth); }
   else gate(`Impossible de lire tes données (${e.code}). Recharge la page.`, false);
 };
-const got = k => { if (k) loaded[k] = true; if (open && loaded.i && loaded.m && loaded.c && loaded.x) { $('#gate').hidden = true; if ($('#lock').hidden) $('#app').hidden = false; render(); } };
+const got = k => { if (k) loaded[k] = true; if (open && loaded.i && loaded.m && loaded.c && loaded.x) { $('#gate').hidden = true; if ($('#lock').hidden) $('#app').hidden = false; render(); if (dlg.open && $('#rvPage')) reviewDlg(); } };
+const bankShow = () => { render(); if (dlg.open && $('#bkPage')) setDlg('bank'); if (dlg.open && $('#rvPage')) reviewDlg(); };
 function listenData() {
   // Un résultat vide venu du cache ne prouve pas que la base est vide : on attend le serveur.
   const fresh = s => !(s.metadata.fromCache && s.empty);
@@ -148,7 +150,9 @@ function listenData() {
     onSnapshot(collection(db, 'months'), s => { S.months = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); got('m'); }, fail),
     onSnapshot(collection(db, 'conso'), s => { S.conso = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); got('x'); }, fail),
     // La liaison bancaire est facultative : une erreur ici ne ferme pas l'appli
-    onSnapshot(collection(db, 'bank'), s => { bank = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); if (open && loaded.i) { render(); if (dlg.open && $('#bkPage')) setDlg('bank'); } }, e => console.warn(e)),
+    onSnapshot(collection(db, 'bank'), s => { bank = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); if (open && loaded.i) { bankShow(); } }, e => console.warn(e)),
+    onSnapshot(collection(db, 'bankTx'), s => { bankTx = s.docs.flatMap(d => Object.entries(d.data().t ?? {}).map(([id, t]) => ({ id, ...t }))); if (open && loaded.i) bankShow(); }, e => console.warn(e)),
+    onSnapshot(doc(db, 'config', 'bank'), s => { bankCfg = s.data() ?? {}; if (open && loaded.i) bankShow(); }, e => console.warn(e)),
   );
   bankBack();
 }
@@ -222,7 +226,7 @@ $('#core').addEventListener('click', () => { if (S.items.length) { cur = startMo
 
 let lastStars = null, lastView = '';
 function render() {
-  if (turning) return;
+  if (turning) return; found = null;
   if (!S.items.length) { $('#main').innerHTML = welcome(); return; }
   cur ??= startMonth(); core(); fillBox();
   const [n] = doneCount(cur); if (lastStars?.m === cur && n > lastStars.n && lastStars.k === S.items.length) burst(); lastStars = { m: cur, n, k: S.items.length };
@@ -249,7 +253,7 @@ function grouped(lines) { // une ligne par dépense, ou par groupe pointé ensem
 }
 const more = (i) => `<button class="more" data-a="edit" data-id="${esc(i.id)}" aria-label="Modifier ${esc(i.name)}">•••</button>`;
 function row(g, last) {
-  const l = g.ls[0], many = g.ls.length > 1, done = !!l.done, ids = g.ls.map(x => x.item.id).join(' ');
+  const l = g.ls[0], many = g.ls.length > 1, done = g.ls.every(x => x.done), ids = g.ls.map(x => x.item.id).join(' ');
   const bits = [];
   if (!many && l.nth) bits.push(`mensualité ${l.nth} sur ${l.item.count}`);
   if (done) { bits.push(`pointé le ${new Date(l.done.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`); if (l.item.kind === 'savings') bits.push(`livret ${eur(l.done.livret)}, tirelire ${eur(l.done.tirelire)}`); }
@@ -326,7 +330,7 @@ function monthPage() {
       <div><span>Sur le compte</span><b class="num ${v.balance < 0 ? 'neg' : ''}" id="bal">${eur(v.balance)}</b></div>
     </div>${moodCard(v)}${typed ? '' : openBtn}</div></div></div>
   <div class="pad home">
-    ${installCard()}${bankCard()}
+    ${installCard()}${bankCard()}${foundCard()}
     ${late.length ? `<div class="warn"><span>${late.length} ${late.length > 1 ? 'paiements ne sont pas passés' : 'paiement n’est pas passé'} en ${esc(mName(prev, { month: 'long' }))}.</span><span><button data-a="go" data-n="-1">Voir</button> <button data-a="carry">Reporter ici</button></span></div>` : ''}
     ${S.config.set?.od == null ? `<form class="card ask" id="odF"><label>Quel est ton découvert autorisé ?<input id="odI" inputmode="decimal" autocomplete="off" placeholder="0,00"></label><button class="pink">Enregistrer</button><p class="note">Le bouton ne passera au rouge qu’au-delà. Mets 0 si tu n’en as pas.</p></form>` : ''}
     ${recapNew() ? '<button class="card news" data-a="recap"><span class="stars">' + star(true) + '</span><span>Ton bilan de la semaine est prêt<small>Moins d’une minute à parcourir</small></span></button>' : ''}
@@ -410,7 +414,7 @@ function consoPage() {
     <div><span>Pointé sur le relevé</span><b class="num" id="cOk">${eur(v.checked)}</b></div>
     ${pc == null ? `<div><span>Achats</span><b class="num">${v.list.length}</b></div>` : `<div><span>${pc < 0 ? 'Au-dessus du rythme' : 'Sous le rythme'}</span><b class="num ${pc < 0 ? 'neg' : ''}">${eur(Math.abs(pc))}</b></div>`}</div></div>
     ${it && has ? `<button class="start" data-a="edit" data-id="${esc(it.id)}"><span>Budget du mois, « ${esc(it.name)} »</span><strong>${eur(v.budget)}</strong></button>` : '<button class="start pink" data-a="link">Choisir mon budget</button>'}</div>
-  <div class="pad cols"><div><div class="quick"><button data-a="scan">${ico('M4 8V5.500A1.500 1.500 0 015.500 4H8M16 4h2.500A1.500 1.500 0 0120 5.500V8M20 16v2.500a1.500 1.500 0 01-1.500 1.500H16M8 20H5.500A1.500 1.500 0 014 18.500V16M8 9h8M8 12h8M8 15h5')}<span>Scanner un ticket</span></button><button data-a="wero">${ico('M4 12l16-7-5 15-3.500-6zM11.500 14L20 5')}<span>Préparer un Wero</span></button><button class="link" data-a="scanFile">Ticket déjà en photo ? Choisir dans mes photos</button></div>
+  <div class="pad cols"><div>${foundCard()}<div class="quick"><button data-a="scan">${ico('M4 8V5.500A1.500 1.500 0 015.500 4H8M16 4h2.500A1.500 1.500 0 0120 5.500V8M20 16v2.500a1.500 1.500 0 01-1.500 1.500H16M8 20H5.500A1.500 1.500 0 014 18.500V16M8 9h8M8 12h8M8 15h5')}<span>Scanner un ticket</span></button><button data-a="wero">${ico('M4 12l16-7-5 15-3.500-6zM11.500 14L20 5')}<span>Préparer un Wero</span></button><button class="link" data-a="scanFile">Ticket déjà en photo ? Choisir dans mes photos</button></div>
     <section><div class="top"><h2>Achats à la CB</h2><button data-a="buy" class="add"><b aria-hidden="true">+</b><span>Ajouter</span></button></div>
     ${[...days].map(([d, es]) => `<article class="card"><div class="cat"><span class="day"><b>${+d.slice(8)}</b>${esc(dayName(d, { month: 'short' }))}</span><h3>${esc(cap(dayName(d, { weekday: 'long' })))}<small>${es.length} achat${es.length > 1 ? 's' : ''}</small></h3><span class="num">${eur(C.r2(es.reduce((s, e) => s + e.a, 0)))}</span></div>${es.map((e, i) => `<div class="row ${i === es.length - 1 ? 'last' : ''}"><button class="tick ${e.ok ? 'done' : ''}" id="k-${esc(e.id)}" data-a="seen" data-id="${esc(e.id)}" aria-pressed="${!!e.ok}" aria-label="Pointer sur le relevé : ${esc(e.n || e.c)}, ${eur(e.a)}">${CHECK}</button><div class="buy">${icon(e.c)}<div>${esc(e.n || e.c)}${e.n ? `<small>${esc(e.c)}</small>` : ''}</div></div><span class="num">${eur(e.a)}</span><button class="more" data-a="buy" data-id="${esc(e.id)}" aria-label="Modifier ${esc(e.n || e.c)}">•••</button></div>`).join('')}</article>`).join('') || '<div class="empty"><h3>Aucun achat noté ce mois-ci.</h3><p class="note">Ajoute tes courses, restos ou pleins au fil de l’eau. Coche-les quand tu les retrouves sur ton relevé.</p></div>'}</section></div>
     <div>${v.cats.length ? `<section class="panel"><h2>Où part l’argent</h2>${pie('pConso', v.cats, v.spent)}</section>` : ''}<p class="note foot">Ces achats ne changent pas ton solde principal : le virement vers ce compte y est déjà compté.</p></div></div>`;
@@ -607,13 +611,13 @@ function setDlg(page = '') {
     bank: () => {
       const on = Object.values(bank).some(B.linked), old = $('#bkPage') && $('#setMsg').textContent;
       show('Mes banques', `<p class="note" id="bkPage">Lecture seule. Aucun virement n’est possible depuis l’appli.</p>${Object.entries(B.BANKS).map(([k, t]) => { const st = bank[k], need = B.needsLink(st);
-        return `<h3 class="sh">${t}</h3><p class="note bkst">${esc(B.status(st))}</p>${sBox(...(B.linked(st) ? st.accounts ?? [] : []).map(a => `<div class="srow bk"><span>${esc(B.accountName(a))}</span><b class="num">${a.bal == null ? '…' : eur(a.bal)}</b></div>`), sRow(`data-bk="${k}"`, '', !B.linked(st) ? 'Relier' : need ? 'Reconnecter' : 'Renouveler l’accord'), B.linked(st) && sRow(`data-bkoff="${k}"`, '', 'Déconnecter', '', '', 'danger'))}`; }).join('')}
+        return `<h3 class="sh">${t}</h3><p class="note bkst">${esc(B.status(st))}</p>${sBox(...(B.linked(st) ? st.accounts ?? [] : []).map(a => `<label class="srow bk"><span>${esc(B.accountName(a))}<small class="num">${a.bal == null ? 'Solde inconnu' : eur(a.bal)}</small></span><select data-role="${esc(a.id)}">${ROLES.map(([v, x]) => `<option value="${v}" ${v === R.roles(bank, bankCfg.roles)[a.id] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`), sRow(`data-bk="${k}"`, '', !B.linked(st) ? 'Relier' : need ? 'Reconnecter' : 'Renouveler l’accord'), B.linked(st) && sRow(`data-bkoff="${k}"`, '', 'Déconnecter', '', '', 'danger'))}`; }).join('')}
       ${on ? `${sBox(sRow('id="bkNow"', sico('bank', 'var(--c3)'), 'Actualiser', 'La banque limite à 4 lectures par jour', ''), canPush && sSw('bkP', pushOn(), 'Me prévenir d’une déconnexion', 'Sur cet appareil, même appli fermée'))}` : ''}`);
       if (old) $('#setMsg').textContent = old;
       form.querySelectorAll('[data-bk]').forEach(b => b.onclick = () => bankLink(b.dataset.bk));
       form.querySelectorAll('[data-bkoff]').forEach(b => b.onclick = () => { if (b.dataset.sure) return bankOff(b.dataset.bkoff); b.dataset.sure = 1; b.querySelector('span').textContent = 'Toucher encore pour déconnecter'; });
       if (on) $('#bkNow').onclick = bankRead;
-      form.onchange = async e => { if (e.target.id === 'bkP') { if (e.target.checked) await pushStart(); else await pushOff(); if ($('#bkP')) $('#bkP').checked = pushOn(); } };
+      form.onchange = async e => { if (e.target.dataset.role) guard(setDoc(doc(db, 'config', 'bank'), { roles: { [e.target.dataset.role]: e.target.value } }, { merge: true })); if (e.target.id === 'bkP') { if (e.target.checked) await pushStart(); else await pushOff(); if ($('#bkP')) $('#bkP').checked = pushOn(); } };
     },
     sec: () => show('Sécurité', lock ? `<p class="note">Ton code est demandé à chaque ouverture, et après 2 minutes en arrière-plan.</p>${sBox(sRow('data-a="lockNow"', sico('sec', 'var(--c6)'), 'Verrouiller maintenant', '', ''))}${sBox(sRow('data-a="pinNew"', '', 'Changer le code', K.size(lock) < K.LEN ? 'Passe à 6 chiffres, plus sûr' : ''), bioOk && sRow('data-a="bio"', '', 'Face ID ou empreinte', 'Sur cet appareil', `<span class="sw ${bio ? 'on' : ''}" aria-hidden="true"></span>`).replace('<button', `<button role="switch" aria-checked="${!!bio}"`))}${sBox(sRow('data-a="pinOff"', '', 'Supprimer le code', '', '', 'danger'))}`
       : `<p class="note">Un code à 6 chiffres protège l’appli, même si quelqu’un a ton téléphone en main.</p>${sBox(sRow('data-a="pinNew"', sico('sec', 'var(--c6)'), 'Créer un code'))}`),
@@ -657,6 +661,101 @@ function bankBack() {
   const b = back; back = null; if (!b) return;
   if (b.error) return toast('Connexion à la banque annulée.');
   bankDo('Connexion à ta banque…', async () => { const { bank: k, accounts } = await bankCall('banqueTerminer', b); toast(`${B.BANKS[k]} est reliée, ${accounts} ${accounts > 1 ? 'comptes' : 'compte'}. Lecture en cours…`); await bankCall('banqueLire'); setDlg('bank'); });
+}
+
+/* ---------- Opérations reconnues ---------- */
+const ROLES = [['courant', 'Compte courant'], ['conso', 'Compte conso'], ['tirelire', 'Tirelire'], ['livret', 'Livret'], ['none', 'Ne pas suivre']];
+let found = null, rvNote = null;
+/** Propositions du moment, calculées une fois par affichage */
+const finds = () => found ??= bankTx.length || Object.keys(bank).length ? { list: R.propose(S, bankTx, { bank, chosen: bankCfg.roles, rules: bankCfg.rules }), days: R.learnDays(S, bankTx, { bank, chosen: bankCfg.roles }) } : { list: [], days: [] };
+const learn = (key, rule) => { if (key) guard(setDoc(doc(db, 'config', 'bank'), { rules: { [key]: { i: deleteField(), c: deleteField(), n: deleteField(), s: deleteField(), ...rule } } }, { merge: true })); };
+const plural = (n, a, b) => `${n} ${n > 1 ? b : a}`;
+function foundCard() {
+  const { list, days } = finds(), n = list.length, ok = list.filter(p => p.sure).length; if (!n && !days.length) return '';
+  return `<button class="card news" data-a="review">${sico('bank', 'var(--c3)')}<span>${n ? plural(n, 'opération à vérifier', 'opérations à vérifier') : 'Des jours de passage ont été trouvés'}<small>${ok ? `${plural(ok, 'reconnue, prête', 'reconnues, prêtes')} à valider` : n ? 'Relie-les à tes dépenses' : 'Pour t’annoncer tes prochains paiements'}</small></span></button>`;
+}
+const noon = d => new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8), 12).getTime();
+const txIds = p => p.txs.map(t => t.id), lastDay = p => p.txs.at(-1).d;
+/** Remet un objet comme avant : les champs ajoutés sont retirés */
+const undoTo = (old, now) => old ? { ...Object.fromEntries(Object.keys(now).map(k => [k, deleteField()])), ...old } : deleteField();
+/** Enregistre des propositions en une seule fois, avec de quoi tout annuler */
+function accept(ps) {
+  const more = finds().list.length > ps.length;
+  const b = writeBatch(db), back = [], put = (path, data, undo) => { b.set(doc(db, ...path), data, { merge: true }); back.push([path, undo]); };
+  for (const p of ps) {
+    const mo = S.months[p.m] ?? {}, tx = txIds(p), key = p.txs.length === 1 ? R.labelKey(p.txs[0].n) : '';
+    if (p.kind === 'pot') put(['config', 'main'], { tirelire: C.r2((S.config.tirelire ?? 0) + p.diff) }, { tirelire: S.config.tirelire ?? 0 });
+    else if (p.kind === 'no') put(['bankTx', p.txs[0].d.slice(0, 7)], { t: { [tx[0]]: { l: 'no' } } }, { t: { [tx[0]]: { l: deleteField() } } });
+    else if (p.kind === 'buy') { put(['conso', p.m], { e: { [p.id]: { ok: true, tx } } }, { e: { [p.id]: { ok: !!p.e.ok, tx: deleteField() } } }); learn(key, { c: p.e.c, n: p.e.n }); }
+    else if (p.kind === 'new') { const id = newId(); put(['conso', p.m], { e: { [id]: { d: p.txs[0].d, a: p.amount, c: p.c, n: p.name, at: Date.now(), ok: true, s: null, tx } } }, { e: { [id]: deleteField() } }); }
+    else if (p.kind === 'save') { const id = p.item.id, now = { at: noon(lastDay(p)), livret: p.livret, tirelire: p.tirelire, tx }; put(['months', p.m], { done: { [id]: now } }, { done: { [id]: undoTo(mo.done?.[id], now) } }); }
+    else {
+      const done = {}, was = {}, one = p.ids.length === 1, id = p.ids[0], old = mo.amt?.[id], real = p.kind === 'line' || p.real != null ? (p.add ? C.r2(p.amount + p.real) : p.real) : null;
+      for (const i of p.ids) { const o = mo.done?.[i]; done[i] = o ? { ...o, tx: [...(o.tx ?? []), ...tx] } : { at: noon(lastDay(p)), tx }; was[i] = undoTo(o, done[i]); }
+      const chg = one && real != null && Math.abs(real - p.amount) > .004;
+      put(['months', p.m], { done, ...(chg && { amt: { [id]: real } }) }, { done: was, ...(chg && { amt: { [id]: old ?? deleteField() } }) });
+      if (one && id !== C.consoItem(S)?.id && !p.item) learn(key, { i: id });
+    }
+  }
+  guard(b.commit());
+  const undo = () => { const u = writeBatch(db); for (const [path, d] of back.reverse()) u.set(doc(db, ...path), d, { merge: true }); guard(u.commit()); };
+  const text = ps.length > 1 ? `${ps.length} opérations validées.` : ps[0].kind === 'no' ? 'Opération ignorée.' : `${ps[0].name} : validé.`;
+  // S'il en reste, on revient à la liste, avec l'annulation à portée de main
+  if (more) { rvNote = { text, undo }; found = null; reviewDlg(); } else { dlg.close(); toast(text, undo); }
+}
+const rvAmount = p => p.kind === 'pot' ? p.diff : C.r2(p.txs.reduce((s, t) => s + t.a, 0));
+const rvCat = p => p.kind === 'pot' || p.kind === 'save' ? 'Épargne' : p.kind === 'salary' || rvAmount(p) > 0 ? 'Rentrées' : p.c ?? p.e?.c ?? S.items.find(i => i.id === p.ids?.[0])?.cat ?? 'Autre';
+const rvName = p => p.name || R.niceName(p.txs[0]);
+const rvWhat = p => ({ pot: 'Solde différent de celui de la banque', salary: `Salaire de ${mName(p.m, { month: 'long' })}`, save: p.add ? 'Complément d’épargne' : 'Versement d’épargne', link: 'Déjà pointé, à relier', buy: 'Achat déjà saisi', new: `Nouvel achat, ${p.c}`, other: p.refund ? 'Argent reçu sur le compte conso' : 'Pas reconnue', line: p.add ? 'Complément versé' : p.real !== p.amount ? `Prévu ${eur(p.amount)}` : 'Montant prévu' })[p.kind];
+function reviewDlg() {
+  const { list, days } = finds(), sure = list.filter(p => p.sure), ask = list.filter(p => !p.sure && p.kind !== 'other'), rest = list.filter(p => p.kind === 'other');
+  const box = (l, k) => sBox(...l.map((p, i) => sRow(`data-${k}="${i}"`, icon(rvCat(p)), esc(rvName(p)), esc(`${p.txs[0] ? `${dayName(lastDay(p), { day: 'numeric', month: 'short' })} · ` : ''}${rvWhat(p)}`), `<b class="num rva">${rvAmount(p) > 0 ? '+ ' : ''}${eur(rvAmount(p))}</b>`)));
+  openDlg(`<div class="shead"><h2 tabindex="-1">Opérations de la banque</h2><button type="button" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></div><div id="rvPage">${rvNote ? `<p class="note rvn" role="status">${esc(rvNote.text)} <button type="button" class="link" id="rvUndo">Annuler</button></p>` : ''}
+  ${sure.length ? `<h3 class="sh">Reconnues</h3>${box(sure, 's')}<button type="button" class="pink" id="rvAll">${sure.length > 1 ? `Valider les ${sure.length}` : 'Valider'}</button>` : ''}
+  ${ask.length ? `<h3 class="sh">À confirmer</h3>${box(ask, 'q')}` : ''}${rest.length ? `<h3 class="sh">Pas reconnues</h3>${box(rest, 'o')}` : ''}
+  ${days.length ? `<h3 class="sh">Jours de passage</h3><p class="note">Trouvés dans tes anciennes opérations. L’appli pourra t’annoncer ces paiements.</p>${sBox(...days.map((d, i) => `<label class="srow"><span>${esc(d.item.name)}<small>le ${d.day === 1 ? '1er' : d.day}, vu ${d.months} mois · ${esc(d.label.slice(0, 40))}</small></span><input type="checkbox" class="sw" role="switch" data-d="${i}" checked></label>`))}<button type="button" id="rvDays">Retenir ces jours</button>` : ''}
+  ${list.length || days.length ? '' : '<p class="note">Tout est à jour.</p>'}</div>`, () => false);
+  for (const [k, l] of [['s', sure], ['q', ask], ['o', rest]]) form.querySelectorAll(`[data-${k}]`).forEach(b => b.onclick = () => reviewOne(l[b.dataset[k]]));
+  if (rvNote) $('#rvUndo').onclick = () => { const { undo } = rvNote; rvNote = null; undo(); reviewDlg(); };
+  if (sure.length) $('#rvAll').onclick = () => accept(sure);
+  if (days.length) $('#rvDays').onclick = () => {
+    const l = days.filter((_, i) => form.querySelector(`[data-d="${i}"]`).checked); if (!l.length) return;
+    for (const d of l) { patchItem(d.item.id, { day: d.day }); learn(d.key, { i: d.item.id }); }
+    dlg.close(); toast(`${plural(l.length, 'jour retenu', 'jours retenus')}.`, () => l.forEach(d => patchItem(d.item.id, { day: d.item.day ?? null })));
+  };
+}
+function reviewOne(p) {
+  const t = p.txs[0], conso = t && R.roles(bank, bankCfg.roles)[t.c] === 'conso', a = Math.abs(rvAmount(p)), pre = t && { tx: txIds(p), at: noon(lastDay(p)), key: p.txs.length === 1 ? R.labelKey(t.n) : '' };
+  const save = (item, m, li, ti) => { const l = C.monthLines(S, m).find(x => x.item.id === item.id), o = l.done; cur = m; savingsDlg(l, { livret: C.r2(li + (o?.livret ?? 0)), total: C.r2(li + ti + (o?.livret ?? 0) + (o?.tirelire ?? 0)), at: pre.at, tx: [...(o?.tx ?? []), ...pre.tx], key: li && !ti ? pre.key : '' }); };
+  const why = { pot: `La banque affiche ${eur(p.bal ?? 0)} et l’appli ${eur(p.have ?? 0)}. Un retrait ou des intérêts peuvent l’expliquer. Valider reprend le solde de la banque.`,
+    salary: 'L’appli va remplir ton salaire et le solde d’avant salaire. Tu vérifies avant d’enregistrer.', save: `${p.livret ? `${eur(p.livret)} vers le livret` : ''}${p.livret && p.tirelire ? ', ' : ''}${p.tirelire ? `${eur(p.tirelire)} vers la tirelire` : ''}. Tu peux changer la répartition avant d’enregistrer.`,
+    link: `« ${p.name} » est déjà pointé. L’opération y sera reliée, sans être comptée une seconde fois.`, buy: 'Tu avais déjà saisi cet achat. Il sera pointé, sans être compté une seconde fois.', new: 'Cet achat n’est pas encore dans l’appli.', other: p.refund ? 'Un remboursement, par exemple. Il ne change pas tes achats.' : 'Rien de prévu ne correspond.',
+    line: p.add ? `« ${p.name} » est déjà pointé à ${eur(p.amount)}. Ce virement s’y ajoute.` : p.real !== p.amount ? `Relier à « ${p.name} », prévu à ${eur(p.amount ?? 0)}. Le montant réel sera gardé pour ce mois-ci.` : `Pointer « ${p.name} ».` }[p.kind];
+  const ok = { salary: 'Vérifier et enregistrer', save: 'Vérifier et enregistrer', new: 'Ajouter cet achat', pot: 'Reprendre ce solde', other: '' }[p.kind] ?? 'Valider';
+  openDlg(`<div class="shead"><button type="button" id="sBack" aria-label="Retour aux opérations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button><h2 tabindex="-1">${esc(rvName(p))}</h2><button type="button" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></div>
+  ${p.txs.length ? sBox(...p.txs.map(x => `<div class="srow bk"><span>${esc(x.n)}<small>${esc(dayName(x.d, { weekday: 'long', day: 'numeric', month: 'long' }))}</small></span><b class="num">${eur(x.a)}</b></div>`)) : ''}<p class="note">${esc(why)}</p>
+  ${ok ? `<button type="button" class="pink" id="rvOk">${ok}</button>` : ''}${t && !p.refund ? sBox(sRow('id="rvTo"', '', conso ? 'Relier à un achat saisi' : 'Relier à autre chose'), sRow('id="rvNew"', '', conso ? 'Ajouter en modifiant' : 'Ajouter à l’appli', conso ? '' : t.a > 0 ? 'Une rentrée qui n’était pas prévue' : 'Une dépense qui n’était pas prévue')) : ''}
+  ${t ? sBox(...p.txs.map((x, i) => sRow(`data-no="${i}"`, '', p.txs.length > 1 ? `Ignorer celle de ${eur(Math.abs(x.a))}` : 'Ignorer cette opération', '', '', 'danger'))) : ''}`, () => false);
+  $('#sBack').onclick = reviewDlg;
+  if (ok) $('#rvOk').onclick = () => {
+    if (p.kind === 'salary') { cur = p.m; return salaryDlg({ a: p.amount, o: p.opening, ...pre }); }
+    if (p.kind === 'save') return save(p.item, p.m, p.livret, p.tirelire);
+    if (p.kind === 'new') learn(pre.key, { c: p.c, n: p.name });
+    accept([p]);
+  };
+  form.querySelectorAll('[data-no]').forEach(b => b.onclick = () => accept([{ kind: 'no', txs: [p.txs[b.dataset.no]], m: p.m }]));
+  if ($('#rvNew')) $('#rvNew').onclick = () => {
+    if (conso) return buyDlg(null, { a, d: t.d, c: p.c ?? null, n: p.kind === 'new' ? p.name : R.niceName(t), title: 'Ajouter l’achat', ...pre });
+    cur = p.m; newDlg(t.a > 0 ? 'in' : 'out', a, { n: R.niceName(t), ...pre });
+  };
+  if ($('#rvTo')) $('#rvTo').onclick = () => {
+    const first = C.firstMonth(S, p.m), ms = [p.m, C.add(p.m, -1), C.add(p.m, 1)].filter(m => m >= first), l = conso
+      ? ms.slice(0, 2).flatMap(m => C.conso(S, m).list.filter(e => !e.tx).map(e => ({ name: e.n || e.c, cat: e.c, sub: `${dayName(e.d, { day: 'numeric', month: 'long' })}, ${eur(e.a)}`, go: () => accept([{ kind: 'buy', txs: p.txs, m, id: e.id, e, name: e.n || e.c }]) })))
+      : ms.flatMap(m => C.monthLines(S, m).filter(x => !x.skip && (x.item.dir === 'in') === t.a > 0 && !x.done?.tx).map(x => ({ name: x.item.name, cat: x.item.cat, sub: `${mName(m, { month: 'long' })}, ${eur(x.amount)}${x.done ? ', déjà pointé' : ''}`,
+        go: () => { if (x.item.kind === 'salary' && !x.done) { cur = m; return salaryDlg({ a, o: null, ...pre }); } if (x.item.kind === 'savings') return x.done ? accept([{ kind: 'link', txs: p.txs, m, ids: [x.item.id], name: x.item.name, item: x.item }]) : save(x.item, m, a, 0); accept([{ kind: x.done ? 'link' : 'line', txs: p.txs, m, ids: [x.item.id], name: x.item.name, amount: x.amount, real: a }]); } })));
+    openDlg(`<div class="shead"><button type="button" id="sBack" aria-label="Retour"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button><h2 tabindex="-1">Relier ${eur(a)} à…</h2></div>${l.length ? sBox(...l.map((x, i) => sRow(`data-i="${i}"`, icon(x.cat), esc(x.name), esc(x.sub)))) : `<p class="note">${conso ? 'Aucun achat saisi à relier.' : 'Rien à relier sur cette période.'}</p>`}`, () => false);
+    $('#sBack').onclick = () => reviewOne(p); form.querySelectorAll('[data-i]').forEach(b => b.onclick = () => l[b.dataset.i].go());
+  };
 }
 
 /* Alerte de déconnexion, envoyée par le serveur même quand l'appli est fermée */
@@ -751,15 +850,16 @@ const foot = t => `<div class="act"><button type="button" data-a="close">Annuler
 const money = (id, label, v) => `<label>${label}<input id="${id}" inputmode="decimal" autocomplete="off" value="${field(v)}"></label>`;
 
 /** On recopie le solde de la banque. La situation d'avant le salaire, découvert compris, s'en déduit. */
-function salaryDlg() {
+function salaryDlg(pre) {
+  pre = pre?.tx ? pre : null;
   const v = C.view(S, cur), l = v.ins.find(x => x.item.kind === 'salary'), typed = v.openingKind === 'typed', m = cur;
   if (!l) return toast('Aucun salaire pour ce mois.');
   const od = S.config.set?.od ?? 0, others = C.r2(v.balance - v.opening - (l.done ? l.amount : 0)), here = () => $('#fR').checked, sign = () => form.elements.sg.value === 'neg' ? -1 : 1;
   const put = () => here() ? amt('fS') ?? 0 : 0, read = () => { const a = amt('fO'); return a == null ? null : C.r2(sign() * Math.abs(a) - others - put()); };
-  let mine = v.openingKind === 'missing';
-  openDlg(`<h2>Salaire, ${esc(mName(m, { month: 'long' }))}</h2>
-  ${sBox(sSw('fR', l.done || !typed, 'Le salaire est arrivé'))}
-  ${money('fS', 'Montant du salaire', l.amount)}
+  let mine = v.openingKind === 'missing' || pre?.o != null;
+  openDlg(`<h2>Salaire, ${esc(mName(m, { month: 'long' }))}</h2>${pre?.o != null ? '<p class="note">Rempli d’après ta banque. Vérifie surtout « Avant le salaire ».</p>' : ''}
+  ${sBox(sSw('fR', l.done || pre || !typed, 'Le salaire est arrivé'))}
+  ${money('fS', 'Montant du salaire', pre?.a ?? l.amount)}
   <label class="opt"><input type="checkbox" id="fK">Garder ce salaire pour les mois suivants</label>
   <fieldset class="solde"><legend>Solde du compte affiché par ta banque</legend><div class="seg sign" role="radiogroup" aria-label="Signe du solde">${[['pos', 'En positif'], ['neg', 'En négatif']].map(([k, t]) => `<label><input type="radio" name="sg" value="${k}" ${k === 'pos' ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
   <input id="fO" aria-label="Solde du compte" inputmode="decimal" autocomplete="off" placeholder="0,00"><p class="note" id="fOn"></p></fieldset>
@@ -770,8 +870,9 @@ function salaryDlg() {
     if (s == null || s < 0) return 'Indique un salaire valide.';
     if (o == null) return 'Indique le solde de ton compte, par exemple 1 250,40.';
     const id = l.item.id, keep = $('#fK').checked;
-    saveMonth(m, { opening: o, done: { [id]: here() ? (l.done ?? stamp()) : deleteField() }, amt: { [id]: !keep && s !== l.amount ? s : keep ? deleteField() : S.months[m]?.amt?.[id] ?? deleteField() } });
+    saveMonth(m, { opening: o, done: { [id]: here() ? (l.done ?? (pre ? { at: pre.at, tx: pre.tx } : stamp())) : deleteField() }, amt: { [id]: !keep && s !== l.amount ? s : keep ? deleteField() : S.months[m]?.amt?.[id] ?? deleteField() } });
     if (keep) patchItem(id, { amounts: setFrom(l.item, m, s) });
+    if (pre && here()) learn(pre.key, { i: id });
     toast('Salaire et solde enregistrés.');
   }, e => {
     if (e?.target && (e.target.id === 'fO' || e.target.name === 'sg')) mine = true;
@@ -784,21 +885,22 @@ function salaryDlg() {
     $('#p2').textContent = ok ? eur(C.r2(v.end - v.opening - l.amount + o + s)) : '–';
     $('#big').hidden = !over; if (over) { $('#big p').textContent = `Cela donne un découvert de ${eur(-o)} avant le salaire, au-delà des ${eur0(od)} autorisés.`; $('#big button').textContent = here() ? 'Le salaire n’est pas encore dessus' : 'Mon compte est en positif'; }
   });
+  if (pre?.o != null) { const b = C.r2(pre.o + others + pre.a); $('#fO').value = field(Math.abs(b)); form.elements.sg.value = b < 0 ? 'neg' : 'pos'; form.oninput({}); }
   $('#big button').onclick = () => { if (here()) $('#fR').checked = false; else form.elements.sg.value = 'pos'; form.oninput({}); };
 }
 const setFrom = (it, m, a) => [...it.amounts.filter(x => x.from < m), { from: m, amount: a }];
 
-function savingsDlg(l) {
-  const b = C.savingsBalances(S), m = cur, end = C.view(S, m).end;
+function savingsDlg(l, pre = null) {
+  const all = C.savingsBalances(S), m = cur, end = C.view(S, m).end, b = l.done ? { livret: C.r2(all.livret - l.done.livret), tirelire: C.r2(all.tirelire - l.done.tirelire) } : all;
   const modes = [['prop', 'Comme aujourd’hui'], ['half', 'Moitié-moitié'], ['level', 'Équilibrer les deux'], ['livret', 'Tout au livret'], ['tirelire', 'Tout à la tirelire']];
   // Le curseur va de 10 € en 10 € ; la part exacte est gardée à côté (raccourcis, « tout au livret »)
-  let mode = 'prop', li = 0;
+  let mode = pre ? null : 'prop', li = pre?.livret ?? 0;
   const total = () => amt('fA');
   const live = e => {
     const t = total(); if (t == null || t < 0) return;
     const r = $('#fL');
     if (e?.target?.id === 'fL') { mode = null; li = Math.min(t, +r.value); }
-    if (e?.target?.id === 'fA' || !e) { r.max = Math.ceil(t / 10) * 10; if (!mode) mode = 'prop'; }
+    if (e?.target?.id === 'fA' || !e) { r.max = Math.ceil(t / 10) * 10; if (!mode && (e || !pre)) mode = 'prop'; }
     if (mode) li = C.split(t, mode, b);
     if (e?.target?.id !== 'fL') r.value = li;
     r.setAttribute('aria-valuetext', eur(li)); $('#fLv').textContent = eur(li);
@@ -806,16 +908,17 @@ function savingsDlg(l) {
     form.querySelectorAll('[data-mode]').forEach(x => { x.classList.toggle('on', x.dataset.mode === mode); x.setAttribute('aria-pressed', x.dataset.mode === mode); });
     $('#sL').textContent = `+ ${eur(li)} → ${eur(C.r2(b.livret + li))}`; $('#sT').textContent = `+ ${eur(ti)} → ${eur(C.r2(b.tirelire + ti))}`; $('#xE').textContent = eur(C.r2(end + l.amount - t));
   };
-  openDlg(`<h2 tabindex="-1" autofocus>Répartir l’épargne</h2>${money('fA', 'Montant épargné ce mois-ci', l.amount)}
+  openDlg(`<h2 tabindex="-1" autofocus>Répartir l’épargne</h2>${money('fA', 'Montant épargné ce mois-ci', pre?.total ?? l.amount)}
   <div class="chips">${modes.map(([k, t]) => `<button type="button" data-mode="${k}">${t}</button>`).join('')}</div>
-  <div class="fine"><label for="fL">Part du livret</label><strong id="fLv"></strong><input type="range" id="fL" min="0" max="${Math.ceil(l.amount / 10) * 10}" step="10"></div>
+  <div class="fine"><label for="fL">Part du livret</label><strong id="fLv"></strong><input type="range" id="fL" min="0" max="${Math.ceil((pre?.total ?? l.amount) / 10) * 10}" step="10"></div>
   <div class="prev"><div><span>Livret</span><strong id="sL"></strong></div><div><span>Tirelire</span><strong id="sT"></strong></div><div><span>Fin de mois prévue</span><strong id="xE"></strong></div></div>${l.item.count === 1 ? '' : KEEP}${foot('Pointer l’épargne')}`,
   () => {
     const t = total(); if (t == null || t < 0) return 'Indique un montant valide.';
     const keep = $('#xK')?.checked && t !== C.amountAt(l.item, m, null), was = l.item.amounts;
     if (keep) patchItem(l.item.id, { amounts: setFrom(l.item, m, t) });
-    saveMonth(m, { done: { [l.item.id]: stamp({ livret: li, tirelire: C.r2(t - li) }) } });
-    toast('Épargne pointée.', () => { if (keep) patchItem(l.item.id, { amounts: was }); saveMonth(m, { done: { [l.item.id]: deleteField() } }); });
+    saveMonth(m, { done: { [l.item.id]: stamp({ livret: li, tirelire: C.r2(t - li), ...(pre && { at: pre.at, tx: pre.tx }) }) } });
+    if (pre?.key && li === t) learn(pre.key, { s: 'livret' });
+    toast('Épargne pointée.', () => { if (keep) patchItem(l.item.id, { amounts: was }); saveMonth(m, { done: { [l.item.id]: l.done ? { ...l.done, tx: l.done.tx ?? deleteField() } : deleteField() } }); });
   }, live);
   form.querySelectorAll('[data-mode]').forEach(x => x.onclick = () => { mode = x.dataset.mode; live({}); });
 }
@@ -861,7 +964,7 @@ function readCommon() {
 }
 
 const GAINS = ['Prime', 'Remboursement', 'Vente', 'Aide', 'Cadeau'];
-function newDlg(dir = 'out', need = null) {
+function newDlg(dir = 'out', need = null, pre = null) {
   let ew;
   const opts = C.range(C.firstMonth(S, cur), C.add(C.nowMonth(), 24)).map(m => `<option value="${m}" ${m === cur ? 'selected' : ''}>${esc(cap(mName(m)))}</option>`).join(''), v = C.view(S, cur), way = () => form.elements.dw.value;
   openDlg(`<h2>Ajouter</h2><div class="seg" role="radiogroup" aria-label="Type">${[['out', 'Dépense'], ['in', 'Rentrée d’argent']].map(([k, t]) => `<label><input type="radio" name="dw" value="${k}" ${k === dir ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>${common()}
@@ -875,9 +978,10 @@ function newDlg(dir = 'out', need = null) {
     if (typeof c === 'string') return c;
     if (!(a > 0)) return 'Indique un montant supérieur à zéro.';
     if (ry === 'n' && !(Number.isInteger(n) && n >= 2 && n <= 360)) return 'Indique entre 2 et 360 mois.';
-    const id = newId(), got = isIn && $('#fR').checked;
+    const id = newId(), got = pre ? true : isIn && $('#fR').checked;
     saveItem(id, { ...c, ...(isIn ? { cat: 'Revenus', group: null, day: null } : {}), ess: isIn ? null : ew.get(), kind: 'line', dir: way(), from, to: null, count: ry === 'once' ? 1 : ry === 'n' ? n : null, amounts: [{ from, amount: a }], order: Date.now() });
-    if (got) saveMonth(from, { done: { [id]: stamp() } });
+    if (got) saveMonth(from, { done: { [id]: pre ? { at: pre.at, tx: pre.tx } : stamp() } });
+    if (pre) learn(pre.key, { i: id });
     toast(`${c.name} ajouté.`, () => { guard(deleteDoc(doc(db, 'items', id))); if (got) saveMonth(from, { done: { [id]: deleteField() } }); });
   }, () => {
     ew?.sync(); const isIn = way() === 'in', ry = form.elements.ry.value, a = amt('fA'), n = +val('fNb'), from = val('fF');
@@ -886,6 +990,7 @@ function newDlg(dir = 'out', need = null) {
     const here = from === cur || (from < cur && ry !== 'once'); $('#p2').textContent = !(a > 0) || !here ? eur(v.end) : `${eur(v.end)} → ${eur(C.r2(v.end + (isIn ? a : -a)))}`;
   });
   form.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { $('#fN').value = b.dataset.g; });
+  if (pre) { $('#fN').value = pre.n; $('#fR').closest('label').hidden = true; }
   ew = essWatch(() => C.isEssential(val('fN'), val('fC'), null), null); ew.sync();
 }
 
@@ -934,7 +1039,8 @@ function buyDlg(id, pre = null) {
     if (!/^\d{4}-\d\d-\d\d$/.test(d) || n < C.firstMonth(S, m)) return `Choisis une date à partir de ${mName(C.firstMonth(S, m))}.`;
     const k = id ?? newId(), was = e ? { ...e } : null; lastCat = c;
     if (e && n !== m) saveConso(m, { [k]: deleteField() });
-    saveConso(n, { [k]: { d, a, c, n: val('fN'), at: e?.at ?? Date.now(), ok: e?.ok ?? false, s: ew.get() } });
+    saveConso(n, { [k]: { d, a, c, n: val('fN'), at: e?.at ?? Date.now(), ok: e?.ok ?? !!pre?.tx, s: ew.get(), ...((e?.tx ?? pre?.tx) && { tx: e?.tx ?? pre.tx }) } });
+    if (pre?.tx) learn(pre.key, { c, n: val('fN') });
     toast(`${val('fN') || c} : ${eur(a)}${n !== m ? `, en ${mName(n, { month: 'long' })}` : ''}.`, () => { if (!was || n !== m) saveConso(n, { [k]: deleteField() }); if (was) saveConso(m, { [k]: was }); });
   });
   const paint = () => form.querySelectorAll('[data-cat]').forEach(x => { const on = x.dataset.cat === c; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
@@ -1004,7 +1110,7 @@ const A = {
   bio: () => { if (K.bioOn(S.config.lock)) { K.bioOff(); render(); if (dlg.open) setDlg('sec'); toast('Désactivé sur cet appareil.'); } else confirmPin(async () => { try { await K.bioAdd(S.config.lock); unlock(); toast('Activé sur cet appareil.'); } catch { unlock(); toast('L’activation n’a pas abouti.'); } }); },
   logout, install,
   slice: (d, b) => { const p = b.closest('.pie'); sel[p.id] = sel[p.id] === d.key ? '' : d.key; center(p, sel[p.id]); },
-  goal: goalDlg, buy: d => buyDlg(d.id), scan: () => { picker.setAttribute('capture', 'environment'); picker.click(); }, scanFile: () => { picker.removeAttribute('capture'); picker.click(); }, wero: weroDlg, spin: turn, recap: recapDlg, remind: remindDlg, settings: () => setDlg(), banks: () => setDlg('bank'),
+  goal: goalDlg, buy: d => buyDlg(d.id), scan: () => { picker.setAttribute('capture', 'environment'); picker.click(); }, scanFile: () => { picker.removeAttribute('capture'); picker.click(); }, wero: weroDlg, spin: turn, recap: recapDlg, remind: remindDlg, settings: () => setDlg(), banks: () => setDlg('bank'), review: () => { rvNote = null; reviewDlg(); },
   wheelOk: () => { const m = C.monday(); guard(setDoc(doc(db, 'config', 'main'), { wheel: { [m]: { ok: true } } }, { merge: true })); burst(); toast('Défi réussi, une étoile de plus.', () => guard(setDoc(doc(db, 'config', 'main'), { wheel: { [m]: { ok: deleteField() } } }, { merge: true }))); },
   cut: d => { cuts[d.id] = +d.n; render(); }, link: linkDlg,
   seen: d => { const e = S.conso[cur].e[d.id]; saveConso(cur, { [d.id]: { ok: !e.ok } }); },
@@ -1013,15 +1119,15 @@ const A = {
   go: d => { const m = C.add(cur, +d.n); if (m >= C.firstMonth(S, cur)) { cur = m; render(); } },
   today: () => { cur = startMonth(); render(); },
   open: d => { cur = d.m; location.hash = '#mois'; },
-  salary: salaryDlg, pots: potsDlg, new: () => newDlg(), income: d => newDlg('in', d.n ? +d.n : null),
+  salary: () => salaryDlg(), pots: potsDlg, new: () => newDlg(), income: d => newDlg('in', d.n ? +d.n : null),
   all: () => { const ds = [...document.querySelectorAll('details[data-k^="m:"]')], o = !ds.some(d => d.open); ds.forEach(d => { d.open = o; }); }, edit: d => editDlg(d.id),
   tick: d => {
     navigator.vibrate?.(12);
     const m = cur, ids = d.id.split(' '), ls = C.monthLines(S, m).filter(l => ids.includes(l.item.id));
     const sv = ls.find(l => l.item.kind === 'savings'); if (sv) return savingsDlg(sv);
     if (ls.length === 1 && ls[0].item.id === C.consoItem(S)?.id) return consoTick(ls[0]);
-    const at = Date.now(); saveMonth(m, { done: Object.fromEntries(ids.map(i => [i, { at }])) });
-    toast(`${ls.length > 1 ? ls[0].item.group : ls[0].item.name} : pointé.`, () => saveMonth(m, { done: Object.fromEntries(ids.map(i => [i, deleteField()])) }));
+    const at = Date.now(), todo = ls.filter(l => !l.done).map(l => l.item.id); saveMonth(m, { done: Object.fromEntries(todo.map(i => [i, { at }])) });
+    toast(`${ls.length > 1 ? ls[0].item.group : ls[0].item.name} : pointé.`, () => saveMonth(m, { done: Object.fromEntries(todo.map(i => [i, deleteField()])) }));
   },
   untick: d => {
     const m = cur, ids = d.id.split(' '), old = Object.fromEntries(ids.map(i => [i, S.months[m].done[i]]));
