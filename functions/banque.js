@@ -44,10 +44,16 @@ export function normalize(t, account, nth = 0) {
   return { id, c: account, d, b: t.booking_date ?? d, a: Math.round((out ? -a : a) * 100) / 100, n, ...(who && { w: who.slice(0, 80) }), ...(t.merchant_category_code && { mcc: t.merchant_category_code }) };
 }
 
-/** Opérations comptabilisées seulement : celles en attente changent encore */
-export function normalizeAll(list, account) {
+const future = (t, today) => (t.booking_date ?? t.transaction_date ?? t.value_date ?? '') > today;
+/** Opérations passées et comptabilisées seulement : les autres changent encore */
+export const normalizeAll = (list, account, today = '9999') => rowsOf(list.filter(t => (!t.status || t.status === 'BOOK') && !future(t, today)), account);
+/** En attente ou annoncées par la banque. À afficher seulement : elles ne vont jamais dans bankTx. */
+export const upcoming = (list, account, today) => rowsOf(list.filter(t => !['CNCL', 'RJCT'].includes(t.status) && ((t.status && t.status !== 'BOOK') || future(t, today)))
+  // Pour un prélèvement annoncé, la date utile est celle du passage, pas celle de l'annonce
+  .map(t => { const d = [t.booking_date, t.value_date, t.transaction_date].filter(x => x > today).sort()[0]; return d ? { ...t, transaction_date: d } : t; }), account);
+function rowsOf(list, account) {
   const seen = new Map();
-  return list.filter(t => !t.status || t.status === 'BOOK').flatMap(t => {
+  return list.flatMap(t => {
     const k = JSON.stringify([t.transaction_date ?? t.booking_date ?? t.value_date, t.credit_debit_indicator, t.transaction_amount?.amount, t.remittance_information]), nth = seen.get(k) ?? 0;
     seen.set(k, nth + 1);
     return normalize(t, account, nth) ?? [];
@@ -117,7 +123,7 @@ export function service({ api, store, push = async () => {}, now = Date.now, red
       // On oublie l'accès même si Enable Banking répond mal, mais on le dit
       let closed = true;
       await api('DELETE', `/sessions/${k.session}`).catch(e => { closed = e.eb === 'EXPIRED_SESSION' || e.status === 404; });
-      await store.del(`bankKeys/${bank}`); await store.merge(`bank/${bank}`, { state: 'off' });
+      await store.del(`bankKeys/${bank}`); await store.merge(`bank/${bank}`, { state: 'off', next: [] });
       return { closed };
     }
     return { closed: true };
@@ -139,7 +145,7 @@ export function service({ api, store, push = async () => {}, now = Date.now, red
     const rows = []; let next = null;
     for (let i = 0; i < 40; i++) {
       const q = new URLSearchParams({ date_from: from, ...(next && { continuation_key: next }) }), p = await api('GET', `/accounts/${encodeURIComponent(uid)}/transactions?${q}`);
-      rows.push(...(p.transactions ?? [])); next = p.continuation_key; if (!next) return normalizeAll(rows, id);
+      rows.push(...(p.transactions ?? [])); next = p.continuation_key; if (!next) return { past: normalizeAll(rows, id, iso(now())), next: upcoming(rows, id, iso(now())) };
     }
     throw Object.assign(new Error('trop de pages'), { status: 0, eb: 'TOO_MANY_PAGES' });
   }
@@ -151,7 +157,7 @@ export function service({ api, store, push = async () => {}, now = Date.now, red
     // Réservé avant la lecture : deux appareils ne peuvent pas dépasser le quota ensemble
     await store.once(`bank/${bank}`, d => { const reads = (d.reads ?? []).filter(t => now() - t < DAY); allowed = reads.length < PER_DAY; return allowed ? { ...d, reads: [...reads, now()] } : undefined; });
     if (!allowed) return { state: st.state, added: 0, quota: true };
-    let added = 0; const accounts = structuredClone(st.accounts);
+    let added = 0; const accounts = structuredClone(st.accounts), next = [];
     try {
       const s = await api('GET', `/sessions/${keys.session}`);
       if (s.status !== 'AUTHORIZED') throw Object.assign(new Error('session fermée'), { eb: 'EXPIRED_SESSION' });
@@ -162,12 +168,12 @@ export function service({ api, store, push = async () => {}, now = Date.now, red
         const full = a.readTo ? Math.min(FIRST, Math.ceil((now() - a.readTo) / DAY) + BACK) : FIRST;
         let rows; try { rows = await read(uid, a.id, iso(now() - full * DAY)); }
         catch (e) { if (e.eb !== 'WRONG_TRANSACTIONS_PERIOD') throw e; rows = await read(uid, a.id, iso(now() - 30 * DAY)); }
-        added += await save(rows); a.readTo = now();
+        added += await save(rows.past); next.push(...rows.next); a.readTo = now();
       }
-      await store.merge(`bank/${bank}`, { state: 'ok', accounts, lastOk: now(), failSince: null, why: null });
+      await store.merge(`bank/${bank}`, { state: 'ok', accounts, next, lastOk: now(), failSince: null, why: null });
     } catch (e) {
       const cut = e.eb === 'EXPIRED_SESSION' || st.until <= now();
-      await store.merge(`bank/${bank}`, { accounts, state: cut ? 'cut' : 'error', why: e.eb || `HTTP_${e.status ?? '?'}`, ...(cut ? { cutAt: now() } : { failSince: st.failSince ?? now() }) });
+      await store.merge(`bank/${bank}`, { accounts, state: cut ? 'cut' : 'error', why: e.eb || `HTTP_${e.status ?? '?'}`, ...(cut ? { cutAt: now(), next: [] } : { failSince: st.failSince ?? now() }) });
     }
     st = await store.get(`bank/${bank}`);
     return { state: st.state, added, label };

@@ -49,6 +49,14 @@ test('deux achats identiques le même jour restent deux ; en attente ignoré ; I
   const l = B.normalizeAll([tx(null, '2027-01-02', -4, 'CAFE'), tx(null, '2027-01-02', -4, 'CAFE'), tx(null, '2027-01-03', -5, 'X', { status: 'PDNG' }), tx('9', '2027-01-04', 50, 'VIR FR76 1234 5678 9012 3456 7890 123 MERCI')], 'c');
   assert.equal(l.length, 3); assert.equal(new Set(l.map(r => r.id)).size, 3); assert.equal(l[2].n, 'VIR … MERCI'); assert.equal(l[2].a, 50); assert.equal(l[0].a, -4);
 });
+test('à venir : à part, remplacé à chaque lecture, jamais dans les opérations', async () => {
+  const x = setup(), next = () => x.docs.get('bank/bp').next; await x.link();
+  x.w.tx.courant.push(tx(null, '2027-01-19', -12, 'CB RESTO', { status: 'PDNG' }), tx('f', '2027-01-28', -40, 'PRLV EAU', { status: 'SCHD', transaction_date: '2027-01-15' }), tx('g', '2027-01-27', -7, 'PRLV PRESSE'), tx('h', '2027-01-26', -9, 'X', { status: 'CNCL' }), tx('i', '2027-01-26', -9, 'Y', { status: 'RJCT' }), tx('j', '2027-01-19', -3, 'CHEQUE', { value_date: '2027-01-22' }));
+  assert.equal((await x.s.sync('bp')).added, 2); assert.deepEqual(next().map(r => [r.d, r.a]), [['2027-01-19', -12], ['2027-01-28', -40], ['2027-01-27', -7]]);
+  assert.deepEqual(Object.keys(next()[1]).sort(), ['a', 'b', 'c', 'd', 'id', 'n']);
+  x.w.now += 8 * B.DAY; x.w.tx.courant = [tx('g', '2027-01-27', -7, 'PRLV PRESSE')]; assert.equal((await x.s.sync('bp')).added, 1); assert.deepEqual(next(), []);
+  x.w.fail = { status: 503, eb: 'ASPSP_ERROR' }; await x.s.sync('bp'); assert.deepEqual(next(), []);
+});
 test('quota : quatre lectures par 24 h', async () => {
   const x = setup(); await x.link(); for (let i = 0; i < 4; i++) assert.ok(!(await x.s.sync('bp')).quota); assert.ok((await x.s.sync('bp')).quota); x.w.now += B.DAY; assert.ok(!(await x.s.sync('bp')).quota);
 });
