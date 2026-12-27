@@ -38,3 +38,5 @@ Un abonnement payé avec le compte conso est une ligne de `items` avec `acc: 'co
 `functions/` lit les comptes par Enable Banking, sans aucune fonction de paiement. `banque.sh`, lancé dans Google Cloud Shell, contrôle l'offre Blaze et la clé, range la clé dans Secret Manager puis met le serveur en ligne. GitHub ne déploie que le site, pas ce serveur. Tests : `tests/banque.test.mjs`, sans réseau.
 
 `public/rapproche.js` propose de relier les opérations aux dépenses, au salaire, aux épargnes et aux achats. Rien n'est écrit sans validation. Une opération reliée est notée dans le pointage (`tx`), donc dépointer la libère. Tests : `tests/rapproche.test.mjs`.
+
+`public/mouvements.js` réunit les mouvements des deux comptes, passés (`bankTx`, plus ce qui est noté à la main) et à venir (`bank/{banque}.next`, complété par les dépenses prévues). Un virement entre les deux comptes ne compte qu'une fois. Tests : `tests/mouvements.test.mjs`.

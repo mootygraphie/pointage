@@ -35,19 +35,25 @@ export function guessCat(t, S, rules = {}) {
   return { c: MCC[t.mcc] ?? WORDS.find(([, re]) => re.test(n))?.[0] ?? 'Autre', n: niceName(t), known: false };
 }
 
-const nameHit = (name, label) => { const l = new Set(words(label)); return words(name).some(w => w.length > 2 && l.has(w)); };
+export const nameHit = (name, label) => { const l = new Set(words(label)); return words(name).some(w => w.length > 2 && l.has(w)); };
 
 /** Part du nom retrouvée dans le libellé, de 0 à 1 : « Musique Plus » passe devant « Vidéo Plus » */
 const nameFit = (name, label) => { const l = new Set(words(label)), w = words(name).filter(x => x.length > 2); return w.length ? w.filter(x => l.has(x)).length / w.length : 0; };
 
 /** Un virement interne apparaît sur deux comptes : on associe les deux côtés */
-function pairs(list, role) {
+export function pairs(list, role) {
   const p = new Map(), ins = list.filter(t => t.a > 0);
   for (const o of list.filter(t => t.a < 0)) {
     const i = ins.filter(x => !p.has(x.id) && role[x.c] !== role[o.c] && same(x.a, -o.a) && gap(x.d, o.d) <= 4 && !(role[o.c] === 'conso' && role[x.c] === 'conso')).sort((a, b) => gap(a.d, o.d) - gap(b.d, o.d))[0];
     if (i) { p.set(o.id, i); p.set(i.id, o); }
   }
   return p;
+}
+
+/** Opérations des comptes suivis, par date. Certaines banques répètent un achat dans un sous-compte carte : même jour, même montant, même libellé, autre compte */
+export function followed(txs, role) {
+  const seen = new Map();
+  return txs.filter(t => role[t.c] && role[t.c] !== 'none').sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.id < b.id ? -1 : 1).filter(t => { const k = `${role[t.c]}|${t.d}|${t.a}|${t.n}`, c = seen.get(k); if (c == null) seen.set(k, t.c); return c == null || c === t.c; });
 }
 
 /**
@@ -57,10 +63,7 @@ function pairs(list, role) {
  */
 export function propose(S, txs, { bank, chosen, rules = {} }, today = C.isoDay()) {
   const role = roles(bank, chosen), done = used(S), first = C.firstMonth(S, today.slice(0, 7)), last = C.add(today.slice(0, 7), 1), out = [];
-  const seen = new Map();
-  // Certaines banques répètent un achat dans un sous-compte carte : même jour, même montant, même libellé, autre compte
-  const all = txs.filter(t => role[t.c] && role[t.c] !== 'none').sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.id < b.id ? -1 : 1).filter(t => { const k = `${role[t.c]}|${t.d}|${t.a}|${t.n}`, c = seen.get(k); if (c == null) seen.set(k, t.c); return c == null || c === t.c; });
-  const pair = pairs(all, role), free = t => !done.has(t.id) && t.l !== 'no', of = (t, r) => role[t.c] === r;
+  const all = followed(txs, role), pair = pairs(all, role), free = t => !done.has(t.id) && t.l !== 'no', of = (t, r) => role[t.c] === r;
   const other = t => pair.has(t.id) ? role[pair.get(t.id).c] : null;
   const taken = new Set(), take = p => { p.txs.forEach(t => taken.add(t.id)); out.push(p); };
   const at = x => C.isoDay(new Date(x.at));

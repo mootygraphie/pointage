@@ -1,0 +1,77 @@
+// Mouvements des deux comptes, passés et à venir. Calculs purs : rien n'est écrit ici.
+import * as C from './calc.js';
+import * as R from './rapproche.js';
+
+const SHOWN = ['courant', 'conso'];
+const near = (a, b, tol) => Math.abs(a - b) <= tol;
+const at = x => C.isoDay(new Date(x.at));
+
+/** Compte de la banque qui tient ce rôle : { bank, id, bal, seen } ou null */
+export function account(bank, role, want) {
+  const l = Object.entries(bank).filter(([, st]) => st.state !== 'off').flatMap(([k, st]) => (st.accounts ?? []).filter(a => role[a.id] === want).map(a => ({ bank: k, id: a.id, bal: a.bal ?? null, seen: st.lastOk ?? null })));
+  return l.find(a => a.bal != null) ?? l[0] ?? null;
+}
+
+/** Ce que chaque opération reliée a pointé : id d'opération -> { name, cat } */
+function links(S) {
+  const by = new Map(S.items.map(i => [i.id, i])), out = new Map();
+  for (const mo of Object.values(S.months)) for (const [id, d] of Object.entries(mo.done ?? {})) for (const t of d?.tx ?? []) if (by.has(id)) out.set(t, { name: by.get(id).name, cat: by.get(id).dir === 'in' ? 'Rentrées' : by.get(id).cat });
+  for (const x of Object.values(S.conso ?? {})) for (const e of Object.values(x.e ?? {})) for (const t of e.tx ?? []) out.set(t, { name: e.n || e.c, cat: e.c });
+  return out;
+}
+
+/**
+ * Mouvements passés, le plus récent d'abord : [{ id, d, a, acc, name, cat, st }].
+ * acc : courant | conso | both (virement de l'un à l'autre, compté une fois) ; st : ok | todo (à vérifier) | no (ignoré) | old (avant l'appli) | hand (noté à la main, pas encore vu à la banque).
+ */
+export function past(S, txs, { bank, chosen }, props = [], today = C.isoDay()) {
+  const role = R.roles(bank, chosen), all = R.followed(txs, role), pair = R.pairs(all, role), link = links(S), todo = new Map(), out = [], first = C.firstMonth(S, today.slice(0, 7));
+  for (const p of props) for (const t of p.txs) todo.set(t.id, p);
+  for (const t of all) {
+    if (!SHOWN.includes(role[t.c]) || t.d > today) continue;
+    const o = pair.get(t.id), inner = o && SHOWN.includes(role[o.c]); if (inner && role[t.c] === 'conso') continue;
+    const l = link.get(t.id), p = todo.get(t.id);
+    out.push({ id: t.id, d: t.d, a: t.a, acc: inner ? 'both' : role[t.c], name: l?.name ?? (p?.name || R.niceName(t)), cat: l?.cat ?? (t.l === 'ep' ? 'Épargne' : inner ? 'Virement' : p?.c ?? p?.e?.c ?? S.items.find(i => i.id === (p?.item?.id ?? p?.ids?.[0]))?.cat ?? (t.a > 0 ? 'Rentrées' : R.guessCat(t, S).c)),
+      st: l ? 'ok' : t.l === 'no' ? 'no' : p ? 'todo' : inner && link.has(o.id) ? 'ok' : t.d.slice(0, 7) < first ? 'old' : 'ok' });
+  }
+  // Pointé ou noté dans l'appli, sans opération connue. S'il y a déjà une proposition pour le relier, on ne le montre pas deux fois.
+  const wait = new Set(props.filter(p => ['link', 'buy', 'sub', 'save'].includes(p.kind)).flatMap(p => (p.ids ?? [p.id ?? p.item?.id]).map(i => `${p.m}|${i}`)));
+  for (const m of Object.keys(S.months)) for (const l of C.monthLines(S, m)) if (l.done && !l.done.tx?.length && l.amount && at(l.done) <= today && !wait.has(`${m}|${l.item.id}`)) {
+    const both = l.item.id === C.consoItem(S)?.id;
+    out.push({ id: `${m}|${l.item.id}`, d: at(l.done), a: l.item.dir === 'in' ? l.amount : -l.amount, acc: both ? 'both' : 'courant', name: l.item.name, cat: l.item.dir === 'in' ? 'Rentrées' : both ? 'Virement' : l.item.cat, st: 'hand' });
+  }
+  for (const [m, x] of Object.entries(S.conso ?? {})) for (const [id, e] of Object.entries(x.e ?? {})) if (!e.tx?.length && e.d <= today && !wait.has(`${m}|${id}`)) out.push({ id: `${m}|${id}`, d: e.d, a: -e.a, acc: 'conso', name: e.n || e.c, cat: e.c, st: 'hand' });
+  return out.sort((x, y) => x.d < y.d ? 1 : x.d > y.d ? -1 : 0);
+}
+
+/**
+ * Mouvements à venir, le plus proche d'abord : [{ id, d, n, a, acc, name, cat, st }]. n : jours restants, négatif si en retard.
+ * st : bank (annoncé par la banque) | app (prévu par l'appli) | about (prévu à peu près). Une dépense prévue que la banque annonce n'apparaît qu'une fois, au jour et au montant de la banque.
+ */
+export function next(S, txs, { bank, chosen, rules = {}, props = [] }, today = C.isoDay(), span = 31) {
+  const role = R.roles(bank, chosen), u = C.upcoming(S, today, span), cb = C.consoItem(S)?.id, seen = new Set(txs.filter(t => t.d <= today).map(t => t.id)), out = [];
+  // Déjà arrivée à la banque et proposée au pointage : elle n'est plus à venir
+  const here = new Set(props.filter(p => ['line', 'sub', 'save', 'salary'].includes(p.kind)).flatMap(p => (p.ids ?? [p.item.id]).map(i => `${p.m}|${i}`)));
+  const plan = [...u.late, ...u.soon].map(e => ({ id: `${e.m}|${e.item.id}`, item: e.item.id, d: e.date, a: e.item.dir === 'in' ? e.amount : -e.amount, acc: C.isSub(e.item) ? 'conso' : e.item.id === cb ? 'both' : 'courant', name: e.item.name, cat: e.item.dir === 'in' ? 'Rentrées' : e.item.id === cb ? 'Virement' : e.item.cat, st: e.sure ? 'app' : 'about' })).filter(e => e.a && !here.has(e.id));
+  const told = R.followed(Object.values(bank).filter(b => b.state !== 'off').flatMap(b => b.next ?? []).filter(t => !seen.has(t.id)), role).filter(t => SHOWN.includes(role[t.c]) && C.daysBetween(today, t.d) <= span), pair = R.pairs(told, role);
+  for (const t of told) {
+    const o = pair.get(t.id), inner = o && SHOWN.includes(role[o.c]); if (inner && role[t.c] === 'conso') continue;
+    const acc = inner ? 'both' : role[t.c], key = R.labelKey(t.n), rate = p => {
+      if ((p.a > 0) !== (t.a > 0) || (p.acc !== acc && !(p.acc === 'both' && acc === 'courant'))) return 0;
+      const exact = near(p.a, t.a, .005), close = near(p.a, t.a, Math.max(2, Math.abs(p.a) * .35)), known = rules[key]?.i === p.item || R.nameHit(p.name, t.n), far = Math.abs(C.daysBetween(p.d, t.d));
+      return far <= 12 && (known ? close : exact && far <= 6) ? (known ? 4 : 0) + (exact ? 2 : 0) + 1 - far / 20 : 0;
+    };
+    const hit = plan.map((p, i) => ({ p, i, s: rate(p) })).sort((x, y) => y.s - x.s)[0], p = hit?.s > 0 ? plan.splice(hit.i, 1)[0] : null;
+    out.push({ id: t.id, d: t.d, a: t.a, acc, name: p?.name ?? (inner ? 'Virement vers Conso' : R.niceName(t)), cat: p?.cat ?? (inner ? 'Virement' : t.a > 0 ? 'Rentrées' : R.guessCat(t, S, rules).c), st: 'bank' });
+  }
+  return [...out, ...plan.map(({ item, ...p }) => p)].map(e => ({ ...e, n: C.daysBetween(today, e.d) })).sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : 0);
+}
+
+/** Dépenses du mois encore à passer dont l'appli ne connaît pas le jour */
+export const undated = (S, m) => [...C.monthLines(S, m), ...C.consoSubs(S, m)].filter(l => !l.done && !l.skip && l.item.dir !== 'in' && l.amount && !C.habit(S, l.item, m));
+
+export const inAcc = (x, f) => f === 'all' || x.acc === f || x.acc === 'both';
+/** Montant vu du compte choisi : un virement vers Conso y arrive en plus */
+export const seenFrom = (x, f) => x.acc === 'both' && f === 'conso' ? -x.a : x.a;
+/** Total des sorties et rentrées. Toutes banques réunies, un virement entre les deux comptes ne compte pas. */
+export const total = (l, f) => C.r2(l.filter(x => inAcc(x, f) && !(f === 'all' && x.acc === 'both')).reduce((s, x) => s + seenFrom(x, f), 0));

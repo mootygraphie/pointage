@@ -1,0 +1,39 @@
+// Montants et libellés fictifs
+import test from 'node:test'; import assert from 'node:assert/strict';
+import * as V from '../public/mouvements.js'; import * as R from '../public/rapproche.js';
+const L = (id, name, amount, x = {}) => ({ id, name, cat: 'A', kind: 'line', dir: 'out', from: '2027-01', to: null, count: null, day: null, group: null, order: 1, amounts: [{ from: '2027-01', amount }], ...x });
+const state = () => ({ config: { livret: 0, tirelire: 0 }, conso: {}, months: {}, items: [L('loyer', 'Loyer', 600, { day: 5 }), L('box', 'Box internet', 30, { day: 16 }), L('cb', 'Compte conso', 400, { day: 12 }), L('mus', 'Musique', 11, { acc: 'conso', day: 18, cat: 'Abonnements' }), L('div', 'Divers', 20)] });
+const bank = (next = {}) => ({ bp: { state: 'ok', lastOk: 1, accounts: [{ id: 'cc', type: 'CACC', name: '', bal: 900 }, { id: 'ti', type: 'SVGS', name: 'Tirelire', bal: 50 }], next: next.bp }, boursorama: { state: 'ok', lastOk: 2, accounts: [{ id: 'bo', type: 'CACC', name: '', bal: 250 }], next: next.bo } });
+const t = (id, c, d, a, n, x = {}) => ({ id, c, d, b: d, a, n, ...x }), T = '2027-01-14';
+const past = (S, txs, b = bank()) => V.past(S, txs, { bank: b }, R.propose(S, txs, { bank: b }, T), T), next = (S, b = bank(), txs = []) => V.next(S, txs, { bank: b }, T);
+const at = d => new Date(`${d}T12:00`).getTime();
+
+test('solde lu : le bon compte de la bonne banque, rien si elle est déconnectée', () => {
+  const b = bank(), r = R.roles(b); assert.deepEqual(V.account(b, r, 'courant'), { bank: 'bp', id: 'cc', bal: 900, seen: 1 }); assert.equal(V.account(b, r, 'conso').bal, 250);
+  b.bp.state = 'off'; assert.equal(V.account(b, r, 'courant'), null);
+});
+test('un virement entre les deux comptes n’apparaît qu’une fois, et compte zéro au total', () => {
+  const l = past(state(), [t('1', 'cc', '2027-01-12', -400, 'VIR CONSO'), t('2', 'bo', '2027-01-12', 400, 'VIR RECU'), t('3', 'bo', '2027-01-13', -20, 'CB CARREFOUR')]);
+  assert.deepEqual(l.map(x => [x.acc, x.a]), [['conso', -20], ['both', -400]]); assert.equal(V.total(l, 'all'), -20); assert.equal(V.total(l, 'courant'), -400); assert.equal(V.total(l, 'conso'), 380);
+});
+test('à vérifier, relié, ignoré, d’avant l’appli', () => {
+  const S = state(); S.months['2027-01'] = { done: { box: { at: at('2027-01-10'), tx: ['2'] } } };
+  const l = past(S, [t('1', 'cc', '2027-01-05', -600, 'PRLV LOYER'), t('2', 'cc', '2027-01-10', -30, 'PRLV XZ'), t('3', 'bo', '2027-01-11', -5, 'CB BAR', { l: 'no' }), t('4', 'bo', '2026-12-11', -5, 'CB BAR')]);
+  assert.deepEqual(l.map(x => [x.id, x.st, x.name]), [['3', 'no', 'Bar'], ['2', 'ok', 'Box internet'], ['1', 'todo', 'Loyer'], ['4', 'old', 'Bar']]);
+});
+test('pointé à la main : montré sans la banque, une seule fois quand la banque l’envoie', () => {
+  const S = state(); S.months['2027-01'] = { done: { loyer: { at: at('2027-01-05') } } }; S.conso['2027-01'] = { e: { a: { d: '2027-01-08', a: 12, c: 'Restos', n: 'Pizza', at: 1 } } };
+  assert.deepEqual(past(S, [], {}).map(x => [x.name, x.a, x.st]), [['Pizza', -12, 'hand'], ['Loyer', -600, 'hand']]);
+  const l = past(S, [t('1', 'cc', '2027-01-06', -600, 'PRLV LOYER'), t('2', 'bo', '2027-01-09', -12, 'CB PIZZA')]); assert.deepEqual(l.map(x => [x.name, x.st]), [['Pizza', 'todo'], ['Loyer', 'todo']]);
+});
+test('à venir sans annonce de la banque : tout vient de l’appli, retards compris', () => {
+  const l = next(state()); assert.deepEqual(l.slice(0, 4).map(x => [x.name, x.acc, x.n, x.st]), [['Loyer', 'courant', -9, 'app'], ['Compte conso', 'both', -2, 'app'], ['Box internet', 'courant', 2, 'app'], ['Musique', 'conso', 4, 'app']]);
+  assert.deepEqual(next(state(), {}).length, l.length); assert.deepEqual(V.undated(state(), '2027-01').map(x => x.item.id), ['div']);
+});
+test('annoncé par la banque : la dépense prévue n’est pas doublée', () => {
+  const l = next(state(), bank({ bp: [t('n1', 'cc', '2027-01-17', -31.5, 'PRLV BOX INTERNET'), t('n2', 'cc', '2027-01-20', -77, 'PRLV MUTUELLE'), t('n3', 'ti', '2027-01-20', 9, 'X')] }));
+  assert.deepEqual(l.filter(x => x.st === 'bank').map(x => [x.name, x.d, x.a]), [['Box internet', '2027-01-17', -31.5], ['Mutuelle', '2027-01-20', -77]]); assert.equal(l.filter(x => x.name === 'Box internet' && x.d < '2027-02').length, 1);
+});
+test('annonce déjà passée dans les opérations : elle disparaît', () => { const x = t('n1', 'cc', '2027-01-14', -77, 'PRLV MUTUELLE'); assert.ok(!next(state(), bank({ bp: [x] }), [x]).some(e => e.st === 'bank')); });
+test('nom proche mais autre compte ou autre sens : pas confondu', () => { const l = next(state(), bank({ bo: [t('n1', 'bo', '2027-01-16', -30, 'CB BOX INTERNET')], bp: [t('n2', 'cc', '2027-01-16', 25, 'REMB BOX INTERNET')] })); assert.equal(l.filter(x => x.st === 'bank').length, 2); assert.ok(l.some(x => x.st === 'app' && x.name === 'Box internet')); });
+test('déjà proposée au pointage : elle quitte les mouvements à venir', () => { const S = state(), b = bank(), txs = [t('1', 'cc', '2027-01-05', -600, 'PRLV LOYER')], props = R.propose(S, txs, { bank: b }, T); assert.ok(next(S).some(x => x.name === 'Loyer' && x.n < 0)); assert.ok(!V.next(S, txs, { bank: b, props }, T).some(x => x.name === 'Loyer' && x.n < 0)); });

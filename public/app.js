@@ -8,6 +8,7 @@ import { orb, ORBS } from './orb.js';
 import { rocket, fly } from './rocket.js';
 import * as B from './banque.js';
 import * as R from './rapproche.js';
+import * as V from './mouvements.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -30,6 +31,7 @@ const LOOK = {
   'Dons': [0, 'M12 19.500S4.500 15 4.500 9.500A3.800 3.800 0 0112 8a3.800 3.800 0 017.500 1.500C19.500 15 12 19.500 12 19.500z'],
 };
 Object.assign(LOOK, {
+  'Virement': [0, 'M5 8h13l-3-3M19 16H6l3 3'],
   'Loisirs': [1, 'M4 8h16v3a1.500 1.500 0 000 3v3H4v-3a1.500 1.500 0 000-3zM14 8v9'], 'Shopping': [2, 'M9 5l3 2 3-2 5 3-2 4-2-1v8H8v-8l-2 1-2-4z'],
   'Essence': [3, 'M5 20V6a2 2 0 012-2h5a2 2 0 012 2v14M4 20h11M7.500 8h4v3h-4zM14 11h2a1.500 1.500 0 011.500 1.500V16a1.500 1.500 0 003 0V9l-3-3'], 'Cadeaux': [4, 'M4 9h16v4H4zM5.500 13v7h13v-7M12 9v11M12 9C8 9 7.500 4.500 10 4.500S12 9 12 9s-.500-4.500 2-4.500S16 9 12 9z'],
   'Santé': [5, 'M9.500 4.500h5v5h5v5h-5v5h-5v-5h-5v-5h5z'], 'Courses': [6, 'M4 9h16l-1.500 10h-13zM8 9l3-5M16 9l-3-5M9.500 13v2.500M14.500 13v2.500'],
@@ -200,8 +202,10 @@ function startMonth() {
   const now = C.nowMonth(), first = C.firstMonth(S, now), n = now < first ? first : now, nx = C.add(n, 1), s = salary();
   return s && S.months[nx]?.done?.[s.id] ? nx : n;
 }
-const tab = () => ({ '#conso': 'conso', '#defis': 'defis', '#stats': 'stats', '#historique': 'historique' })[location.hash] ?? 'mois';
-addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
+// #defis : ancienne adresse de l'épargne, encore utilisée par les notifications
+const tab = () => ({ '#conso': 'conso', '#mouvements': 'mouvements', '#epargne': 'epargne', '#defis': 'epargne', '#stats': 'stats', '#historique': 'historique' })[location.hash] ?? 'mois';
+let before = 'mois', here = tab();
+addEventListener('hashchange', () => { if (tab() !== here) { before = here; here = tab(); } render(); scrollTo(0, 0); });
 
 /** Sections de l'accueil : fermées par défaut, l'appareil retient celles qu'on ouvre ('*' = toutes) */
 let opened = new Set(K.store.get('open') ?? []);
@@ -215,14 +219,15 @@ document.addEventListener('toggle', e => {
 
 const MOOD = { unknown: 'Mois', good: 'Tranquille', warn: 'Serré', bad: 'Mal barré' };
 const whole = n => (n < 0 ? '−' : '+') + eur0(Math.abs(n)).replace(/[−-]/, '');
-/** Bouton central : couleur et solde prévu du mois en cours */
+/** Bouton central : couleur du mois en cours, et un point s'il reste des opérations à vérifier */
 let coreKey = '';
 function core() {
-  const m = startMonth(), h = C.health(S, m), l = C.limits(S, C.view(S, m).income), p = C.margin(h, l), kind = S.config.set?.btn ?? 'anneau', a = $('#core'), k = `${kind}${h.state}${p.toFixed(3)}`;
-  a.dataset.s = h.state; a.setAttribute('aria-label', h.state === 'unknown' ? 'Mois en cours' : `Mois en cours : ${MOOD[h.state].toLowerCase()}, ${whole(h.end)} prévus en fin de mois`);
+  const m = startMonth(), h = C.health(S, m), l = C.limits(S, C.view(S, m).income), p = C.margin(h, l), n = finds().list.length, kind = S.config.set?.btn ?? 'anneau', a = $('#core'), k = `${kind}${h.state}${p.toFixed(3)}`;
+  a.dataset.s = h.state; a.setAttribute('aria-label', `Mouvements${h.state === 'unknown' ? '' : `. Mois en cours : ${MOOD[h.state].toLowerCase()}, ${whole(h.end)} prévus en fin de mois`}${n ? `. ${plural(n, 'opération', 'opérations')} à vérifier` : ''}`); a.classList.toggle('dot', n > 0);
   if (k !== coreKey) { coreKey = k; a.querySelector('span').innerHTML = orb(kind, h.state, p); }
 }
-$('#core').addEventListener('click', () => { if (S.items.length) { cur = startMonth(); if (tab() === 'mois') { render(); scrollTo({ top: 0, behavior: 'smooth' }); } } });
+// Toucher la rubrique déjà ouverte ramène en haut, au mois en cours
+document.querySelector('nav').addEventListener('click', e => { const a = e.target.closest('a'); if (a && a.hash === '#' + tab() && S.items.length) { cur = startMonth(); render(); scrollTo({ top: 0, behavior: 'smooth' }); } });
 
 let lastStars = null, lastView = '';
 function render() {
@@ -232,7 +237,7 @@ function render() {
   const [n] = doneCount(cur); if (lastStars?.m === cur && n > lastStars.n && lastStars.k === S.items.length) burst(); lastStars = { m: cur, n, k: S.items.length };
   document.querySelectorAll('nav a').forEach(a => a.hash === '#' + tab() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const seen = new Map([...document.querySelectorAll('details')].map(d => [d.dataset.k, d.open])), f = document.activeElement?.id;
-  $('#main').innerHTML = { mois: monthPage, conso: consoPage, defis: gamePage, stats: statsPage, historique: histPage }[tab()]();
+  $('#main').innerHTML = { mois: monthPage, conso: consoPage, mouvements: movePage, epargne: gamePage, stats: statsPage, historique: histPage }[tab()]();
   const sky = $('#space'); if (sky) fly(sky, C.level(C.game(S).total).k);
   document.querySelectorAll('details').forEach(d => d.open = d.dataset.k.startsWith('m:') ? isOpen(d.dataset.k) : seen.get(d.dataset.k) ?? false);
   if ($('#allBtn')) $('#allBtn').textContent = document.querySelector('details[data-k^="m:"][open]') ? 'Tout fermer' : 'Tout ouvrir';
@@ -295,9 +300,8 @@ function moodCard(v) {
 }
 
 function monthPage() {
-  const v = C.view(S, cur), sal = v.ins.find(l => l.item.kind === 'salary'), b = C.savingsBalances(S), cb = C.conso(S, cur);
-  const parts = [{ v: Math.max(0, -v.opening), color: 'var(--h-over)' }, { v: v.passedSum, color: 'var(--h-pass)' }, { v: v.todoSum, color: 'var(--h-todo)' }, { v: Math.max(0, v.end), color: 'var(--h-left)' }];
-  const typed = v.openingKind === 'typed', openBtn = `<button id="bOpen" data-a="salary" class="start ${typed ? '' : 'pink'}">${v.openingKind === 'missing' ? '<span>Saisir mon salaire et mon solde</span>' : `<span>${v.opening < 0 ? '<i style="background:var(--h-over)"></i>Découvert' : 'Solde'} avant le salaire${typed ? '' : ', estimé'}</span><strong>${eur(v.opening)}</strong>`}</button>`;
+  const v = C.view(S, cur), sal = v.ins.find(l => l.item.kind === 'salary'), b = C.savingsBalances(S);
+  const typed = ['typed', 'bank'].includes(v.openingKind), openBtn = `<button id="bOpen" data-a="salary" class="start ${typed ? '' : 'pink'}">${v.openingKind === 'missing' ? '<span>Saisir mon salaire et mon solde</span>' : `<span>${v.opening < 0 ? '<i style="background:var(--h-over)"></i>Découvert' : 'Solde'} avant le salaire${typed ? '' : ', estimé'}</span><strong>${eur(v.opening)}</strong>`}</button>`;
   // Restes du mois précédent, seulement quand le mois affiché a vraiment commencé
   const prev = C.add(cur, -1), first = C.firstMonth(S, cur);
   const late = prev >= first && (cur <= C.nowMonth() || sal?.done) ? C.view(S, prev).todo : [];
@@ -320,26 +324,24 @@ function monthPage() {
   secs.push({ c: 'Rentrées', p: inP, html: fold('in', icon('Rentrées'), 'Rentrées', inP, inP.pct === 100 ? `tout est reçu, ${eur(inP.tot)}` : inP.k ? `encore ${eur(inP.left)} attendus` : `${eur(inP.tot)} attendus`, salRow + rows(extra) + `<div class="btns">${typed ? openBtn : ''}<button data-a="income">Ajouter une rentrée</button></div>`, 'var(--c6)').replace('% passé"', '% reçu"') });
   if (!hasPots) secs.push({ c: 'Épargne', html: `<article class="card fold"><details data-k="m:pots"><summary>${icon('Épargne')}<h3>Épargne<small>${eur(b.livret + b.tirelire)} de côté</small></h3>${CHEV}</summary>${pots}</details></article>` });
   secs.sort((x, y) => (x.p?.pct === 100) - (y.p?.pct === 100) || x.c.localeCompare(y.c, 'fr'));
-  return `<div class="hero pad">
-    ${monthNav()}
-    <button class="gear" data-a="settings" aria-label="Réglages">${GEAR}</button>
-    <div class="sum">${ring(parts, `<span>Fin de mois</span><strong class="num ${v.end < 0 ? 'neg' : ''}" id="end">${eur(v.end)}</strong><span>prévu</span>`, 5, 'big')}
+  const real = cur === startMonth() ? lead('courant') : null;
+  return `<div class="hero pad">${acctBar('Compte Courant', 'courant')}<div class="acct">
+    ${real ? bigSum(real, v.openingKind !== 'missing' && Math.abs(real.bal - v.balance) > .004 ? `D’après l’appli : <span class="num" id="bal">${eur(v.balance)}</span>` : '') : `<p>Sur le compte, d’après l’appli</p><strong class="num ${v.balance < 0 ? 'neg' : ''}" id="bal">${eur(v.balance)}</strong>`}</div>
     <div class="side"><div class="key three">
+      <div><span>Fin de mois</span><b class="num ${v.end < 0 ? 'neg' : ''}" id="end">${eur(v.end)}</b></div>
       <div><span><i style="background:var(--h-todo)"></i>À passer</span><b class="num" id="todo">${eur(v.todoSum)}</b></div>
       <div><span><i style="background:var(--h-pass)"></i>Passé</span><b class="num">${eur(v.passedSum)}</b></div>
-      <div><span>Sur le compte</span><b class="num ${v.balance < 0 ? 'neg' : ''}" id="bal">${eur(v.balance)}</b></div>
-    </div>${moodCard(v)}${typed ? '' : openBtn}</div></div></div>
+    </div>${moodCard(v)}${typed ? '' : openBtn}</div></div>
   <div class="pad home">
-    ${installCard()}${bankCard()}${foundCard()}
+    ${installCard()}${bankCard()}
     ${late.length ? `<div class="warn"><span>${late.length} ${late.length > 1 ? 'paiements ne sont pas passés' : 'paiement n’est pas passé'} en ${esc(mName(prev, { month: 'long' }))}.</span><span><button data-a="go" data-n="-1">Voir</button> <button data-a="carry">Reporter ici</button></span></div>` : ''}
     ${S.config.set?.od == null ? `<form class="card ask" id="odF"><label>Quel est ton découvert autorisé ?<input id="odI" inputmode="decimal" autocomplete="off" placeholder="0,00"></label><button class="pink">Enregistrer</button><p class="note">Le bouton ne passera au rouge qu’au-delà. Mets 0 si tu n’en as pas.</p></form>` : ''}
     ${recapNew() ? '<button class="card news" data-a="recap"><span class="stars">' + star(true) + '</span><span>Ton bilan de la semaine est prêt<small>Moins d’une minute à parcourir</small></span></button>' : ''}
     ${soonCard()}
-    <div class="top"><h2>${v.passed.length} sur ${v.outs.length} pointées</h2><button class="link" id="allBtn" data-a="all">Tout ouvrir</button><button data-a="new" class="add"><b aria-hidden="true">+</b><span>Ajouter</span></button></div>
+    <div class="top"><h2>${v.passed.length} sur ${v.outs.length} pointées</h2><button class="link" id="allBtn" data-a="all">Tout ouvrir</button>${ADD}</div>
     <div class="cards">${secs.filter(x => x.p?.pct !== 100).map(x => x.html).join('')}</div>
     <div class="cards fin">${secs.filter(x => x.p?.pct === 100).map(x => x.html).join('')}
-      ${v.skipped.length ? `<article class="card fold"><details data-k="m:skip"><summary>${icon('Autre')}<h3>Ignorées ce mois-ci<small>${v.skipped.length} dépense${v.skipped.length > 1 ? 's' : ''}</small></h3>${CHEV}</summary>${v.skipped.map(l => `<div class="cat"><span>${esc(l.item.name)}, ${eur(l.amount)}</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('')}</details></article>` : ''}</div>
-    <div class="twin">${starCard()}${cb.budget != null ? `<section><a class="pots cb" href="#conso">${ring([{ v: cb.spent, color: 'var(--c2)' }, { v: Math.max(0, cb.left), color: 'var(--c1)' }], '', 12, 'small')}<span>Compte conso<small>${cb.left < 0 ? `dépassé de ${eur(-cb.left)}` : `reste ${eur(cb.left)}`}</small></span></a></section>` : ''}</div></div>`;
+      ${v.skipped.length ? `<article class="card fold"><details data-k="m:skip"><summary>${icon('Autre')}<h3>Ignorées ce mois-ci<small>${v.skipped.length} dépense${v.skipped.length > 1 ? 's' : ''}</small></h3>${CHEV}</summary>${v.skipped.map(l => `<div class="cat"><span>${esc(l.item.name)}, ${eur(l.amount)}</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('')}</details></article>` : ''}</div></div>`;
 }
 
 const monthOpts = sel => C.range(C.firstMonth(S, cur), C.add(C.nowMonth(), 12)).map(m => `<option value="${m}" ${m === sel ? 'selected' : ''}>${esc(cap(mName(m)))}</option>`).join('');
@@ -378,7 +380,7 @@ function statsPage() {
   const cx = C.consoRange(S, C.range(stat.a, stat.b));
   const pm = st.perMonth.map(p => ({ m: p.m, v: stat.cat ? C.r2(p.byCat[stat.cat] ?? 0) : p.total })), mx = Math.max(...pm.map(p => p.v), 1);
   const leg = (c, t, n, x) => `<li><span><i style="background:${c}"></i>${t}</span><b class="num ${n < 0 ? 'neg' : ''}">${eur(n)}</b><small>${x}</small></li>`;
-  return `<div class="pad page"><h1>Stats</h1><div class="filters">${period(stat, 'stat')}<div class="scroll">${presets('stat')}</div><label class="check"><input type="checkbox" id="onlyDone" ${stat.done ? 'checked' : ''}>Seulement ce qui est pointé</label></div>
+  return `<div class="pad page">${pageHead('Bilan')}<div class="filters">${period(stat, 'stat')}<div class="scroll">${presets('stat')}</div><label class="check"><input type="checkbox" id="onlyDone" ${stat.done ? 'checked' : ''}>Seulement ce qui est pointé</label></div>
   <div class="duo">${analysisCard()}<div class="stack"><section class="panel"><h2>Où vont tes rentrées</h2>${ring([{ v: spent, color: 'var(--c1)' }, { v: st.savings, color: 'var(--c2)' }, { v: Math.max(0, rest), color: 'var(--c3)' }], `<span>Rentrées</span><strong class="num">${eur(st.income)}</strong>`, 8, 'mid-r')}
   <ul class="leg">${leg('var(--c1)', 'Dépenses', spent, pct(spent, st.income))}${leg('var(--c2)', 'Épargne', st.savings, pct(st.savings, st.income))}${leg(rest < 0 ? 'var(--track)' : 'var(--c3)', rest < 0 ? 'Dépassement' : 'Reste', rest, pct(rest, st.income))}</ul></section>
   ${cx.spent ? `<section class="panel"><h2>Achats à la CB</h2><p class="note">${eur(cx.spent)} dépensés sur ${eur(cx.budget)} de budget</p>${pie('pStatConso', cx.cats, cx.spent)}</section>` : ''}</div>
@@ -402,7 +404,6 @@ function center(box, key) {
 
 /* ---------- Compte consommation ---------- */
 const dayName = (d, o) => new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8)).toLocaleDateString('fr-FR', o);
-const monthNav = () => `<div class="month"><button data-a="go" data-n="-1" id="mPrev" aria-label="Mois précédent"${cur <= C.firstMonth(S, cur) ? ' disabled' : ''}>←</button><h1>${esc(cap(mName(cur)))}</h1><button data-a="go" data-n="1" id="mNext" aria-label="Mois suivant">→</button>${cur !== startMonth() ? '<button class="link" data-a="today">Mois en cours</button>' : ''}</div>`;
 /** Achat créé quand on pointe un abonnement */
 const subBuy = (it, a, d, x = {}) => ({ d, a, c: it.cat, n: it.name, at: Date.now(), ok: true, s: it.ess ?? null, sub: true, ...x });
 /** Jour d'un pointage à la main : aujourd'hui, sinon le jour prévu quand on regarde un autre mois */
@@ -414,34 +415,86 @@ function subRow({ item: i, amount, done, nth, when }) {
 /** Abonnements payés avec le compte conso */
 function subsCard(v) {
   const add = '<div class="btns"><button data-a="newSub">Ajouter un abonnement</button></div>', ls = v.subs.filter(l => !l.skip), off = v.subs.filter(l => l.skip), p = C.progress(ls);
-  if (!v.subs.length) return `<section class="card subs">${icon('Abonnements')}<div><h3>Abonnements</h3><p class="note">Ceux qui passent sur ce compte. Pour en déplacer un depuis ton compte courant, ouvre-le avec « ••• » dans l’onglet Mois.</p>${add}</div></section>`;
+  if (!v.subs.length) return `<section class="card subs">${icon('Abonnements')}<div><h3>Abonnements</h3><p class="note">Ceux qui passent sur ce compte. Pour en déplacer un depuis ton compte courant, ouvre-le avec « ••• » dans l’onglet Courant.</p>${add}</div></section>`;
   const when = ls.map(l => ({ ...l, when: C.habit(S, l.item, cur) })), body = [...when.filter(l => !l.done).sort(byDate), ...when.filter(l => l.done).sort((x, y) => x.done.d < y.done.d ? 1 : -1)].map(subRow).join('');
   return `<section class="subs">${fold('subs', icon('Abonnements'), 'Abonnements', p, p.pct === 100 ? `tout est passé, ${eur(p.tot)}` : !ls.length ? 'aucun ce mois-ci' : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`,
     body + off.map(l => `<div class="cat"><span>${esc(l.item.name)}, ignoré ce mois-ci</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('') + add, color('Abonnements'))}</section>`;
 }
+const SCAN = 'M4 8V5.500A1.500 1.500 0 015.500 4H8M16 4h2.500A1.500 1.500 0 0120 5.500V8M20 16v2.500a1.500 1.500 0 01-1.500 1.500H16M8 20H5.500A1.500 1.500 0 014 18.500V16M8 9h8M8 12h8M8 15h5', WERO = 'M4 12l16-7-5 15-3.500-6zM11.500 14L20 5';
 function consoPage() {
   const v = C.conso(S, cur), it = C.consoItem(S), pc = C.pace(S, cur), days = new Map(), mine = new Set(v.subs.map(l => l.item.id)), buys = v.list.filter(e => !(e.sub && mine.has(e.id)));
   for (const e of buys) (days.get(e.d) ?? days.set(e.d, []).get(e.d)).push(e);
   const has = v.budget != null, over = has && v.left < 0;
-  const mid = has ? `<span>${over ? 'Dépassement' : 'Il te reste'}</span><strong class="num ${over ? 'neg' : ''}" id="cLeft">${eur(Math.abs(v.left))}</strong><span>sur ${eur(v.budget)}</span>` : `<span>Dépensé</span><strong class="num">${eur(v.spent)}</strong>`;
-  return `<div class="hero pad">${monthNav()}<div class="sum">${ring([{ v: v.spent, color: over ? 'var(--h-over)' : 'var(--h-todo)' }, { v: Math.max(0, v.left ?? 0), color: 'var(--h-pass)' }], mid, 5, 'big')}
-    <div class="key"><div><span><i style="background:var(--h-todo)"></i>Dépensé</span><b class="num" id="cSpent">${eur(v.spent)}</b></div>
+  const real = cur === startMonth() ? lead('conso') : null, left = `<strong class="num ${over ? 'neg' : ''}" id="cLeft">${eur(has ? Math.abs(v.left) : v.spent)}</strong>`, name = has ? `${over ? 'Dépassement' : 'Il te reste'} sur ${eur(v.budget)}` : 'Dépensé';
+  return `<div class="hero pad">${acctBar('Compte Conso', 'conso')}<div class="acct">${real ? bigSum(real) : `<p>${name}</p>${left}`}</div>
+    <div class="side"><div class="key">${real && has ? `<div><span>${name}</span>${left.replaceAll('strong', 'b')}</div>` : ''}
+    ${real || has ? `<div><span><i style="background:var(--h-todo)"></i>Dépensé</span><b class="num" id="cSpent">${eur(v.spent)}</b></div>` : ''}
     <div><span>Par jour jusqu’à la fin</span><b class="num" id="cDay">${v.perDay ? eur(v.perDay) : '–'}</b></div>
-    <div><span>Pointé sur le relevé</span><b class="num" id="cOk">${eur(v.checked)}</b></div>
     ${pc == null ? `<div><span>Achats</span><b class="num">${buys.length}</b></div>` : `<div><span>${pc < 0 ? 'Au-dessus du rythme' : 'Sous le rythme'}</span><b class="num ${pc < 0 ? 'neg' : ''}">${eur(Math.abs(pc))}</b></div>`}</div></div>
-    ${it && has ? `<button class="start" data-a="edit" data-id="${esc(it.id)}"><span>Budget du mois, « ${esc(it.name)} »</span><strong>${eur(v.budget)}</strong></button>` : '<button class="start pink" data-a="link">Choisir mon budget</button>'}</div>
-  <div class="pad cols"><div>${foundCard()}<div class="quick"><button data-a="scan">${ico('M4 8V5.500A1.500 1.500 0 015.500 4H8M16 4h2.500A1.500 1.500 0 0120 5.500V8M20 16v2.500a1.500 1.500 0 01-1.500 1.500H16M8 20H5.500A1.500 1.500 0 014 18.500V16M8 9h8M8 12h8M8 15h5')}<span>Scanner un ticket</span></button><button data-a="wero">${ico('M4 12l16-7-5 15-3.500-6zM11.500 14L20 5')}<span>Préparer un Wero</span></button><button class="link" data-a="scanFile">Ticket déjà en photo ? Choisir dans mes photos</button></div>
+    ${it && has ? `<button class="start" data-a="edit" data-id="${esc(it.id)}"><span>Budget du mois, « ${esc(it.name)} »</span><strong>${eur(v.budget)}</strong></button>` : '<button class="start pink" data-a="link">Choisir mon budget</button>'}</div>
+  <div class="pad cols"><div><div class="quick"><button data-a="scan">${ico(SCAN)}<span>Scanner un ticket</span></button><button data-a="wero">${ico(WERO)}<span>Préparer un Wero</span></button><button class="link" data-a="scanFile">Ticket déjà en photo ? Choisir dans mes photos</button></div>
     ${subsCard(v)}
-    <section><div class="top"><h2>Achats à la CB</h2><button data-a="buy" class="add"><b aria-hidden="true">+</b><span>Ajouter</span></button></div>
+    <section><div class="top"><h2>Achats à la CB</h2>${v.checked ? `<span class="note">${eur(v.checked)} pointés</span>` : ''}${ADD}</div>
     ${[...days].map(([d, es]) => `<article class="card"><div class="cat"><span class="day"><b>${+d.slice(8)}</b>${esc(dayName(d, { month: 'short' }))}</span><h3>${esc(cap(dayName(d, { weekday: 'long' })))}<small>${es.length} achat${es.length > 1 ? 's' : ''}</small></h3><span class="num">${eur(C.r2(es.reduce((s, e) => s + e.a, 0)))}</span></div>${es.map((e, i) => `<div class="row ${i === es.length - 1 ? 'last' : ''}"><button class="tick ${e.ok ? 'done' : ''}" id="k-${esc(e.id)}" data-a="seen" data-id="${esc(e.id)}" aria-pressed="${!!e.ok}" aria-label="Pointer sur le relevé : ${esc(e.n || e.c)}, ${eur(e.a)}">${CHECK}</button><div class="buy">${icon(e.c)}<div>${esc(e.n || e.c)}${e.n ? `<small>${esc(e.c)}</small>` : ''}</div></div><span class="num">${eur(e.a)}</span><button class="more" data-a="buy" data-id="${esc(e.id)}" aria-label="Modifier ${esc(e.n || e.c)}">•••</button></div>`).join('')}</article>`).join('') || '<div class="empty"><h3>Aucun achat noté ce mois-ci.</h3><p class="note">Ajoute tes courses, restos ou pleins au fil de l’eau. Coche-les quand tu les retrouves sur ton relevé.</p></div>'}</section></div>
     <div>${v.cats.length ? `<section class="panel"><h2>Où part l’argent</h2>${pie('pConso', v.cats, v.spent)}</section>` : ''}<p class="note foot">Ces achats ne changent pas ton solde principal : le virement vers ce compte y est déjà compté.</p></div></div>`;
 }
 
-/* ---------- Défis ---------- */
+/* ---------- Têtes d'écran ---------- */
+const gearBtn = `<button class="gear" data-a="settings" aria-label="Réglages">${GEAR}</button>`;
+const ADD = '<button data-a="add" class="add"><b aria-hidden="true">+</b><span>Ajouter</span></button>';
+const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg>', FORTH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6l6 6-6 6"/></svg>';
+const pageHead = (t, back) => `<div class="phead">${back ? `<button data-a="back" aria-label="Retour">${BACK}</button>` : ''}<h1>${t}</h1><button data-a="settings" aria-label="Réglages">${GEAR}</button></div>`;
+/** Compte lu à la banque pour ce rôle, avec son solde. null : on montre le solde calculé */
+const lead = want => { const a = V.account(bank, R.roles(bank, bankCfg.roles), want); return a?.bal == null ? null : a; };
+const bankOf = want => B.BANKS[V.account(bank, R.roles(bank, bankCfg.roles), want)?.bank ?? (want === 'conso' ? 'boursorama' : 'bp')];
+const readAt = t => { const d = new Date(t), day = C.isoDay(d), h = d.toLocaleTimeString('fr-FR', { hour: 'numeric', minute: '2-digit' }).replace(':', ' h ').replace(' h 00', ' h'); return day === C.isoDay() ? `lu à ${h}` : `lu le ${dayName(day, { day: 'numeric', month: 'long' })} à ${h}`; };
+const bigSum = (a, more = '') => `<p>Sur le compte${a.seen ? `, ${readAt(a.seen)}` : ''}</p><strong class="num ${a.bal < 0 ? 'neg' : ''}">${eur(a.bal)}</strong>${more ? `<p>${more}</p>` : ''}`;
+const acctBar = (t, want) => `<div class="abar"><div><h1>${t}</h1><p>${bankOf(want)}, ${esc(mName(cur))}</p></div><button data-a="go" data-n="-1" id="mPrev" aria-label="Mois précédent"${cur <= C.firstMonth(S, cur) ? ' disabled' : ''}>${BACK}</button><button data-a="go" data-n="1" id="mNext" aria-label="Mois suivant">${FORTH}</button><button data-a="settings" class="gr" aria-label="Réglages">${GEAR}</button>${cur !== startMonth() ? '<button class="link" data-a="today">Revenir au mois en cours</button>' : ''}</div>`;
+
+/** Un seul bouton Ajouter, le même partout */
+function addDlg() {
+  const b = (a, d, t) => `<button type="button" data-a="${a}">${ico(d)}<span>${t}</span></button>`;
+  openDlg(`<div class="shead"><h2 tabindex="-1">Ajouter</h2><button type="button" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></div>
+  <h3 class="sh">Compte Conso</h3><div class="quick">${b('buy', look('Courses')[1], 'Un achat')}${b('scan', SCAN, 'Scanner un ticket')}${b('newSub', look('Abonnements')[1], 'Un abonnement')}${b('wero', WERO, 'Préparer un Wero')}</div>
+  <h3 class="sh">Compte Courant</h3><div class="quick">${b('new', look('Logement')[1], 'Une dépense')}${b('income', look('Rentrées')[1], 'Une rentrée')}${b('put', look('Épargne')[1], 'Un versement d’épargne')}</div>`, () => false);
+}
+
+/* ---------- Mouvements des deux comptes ---------- */
+let mv = { acc: 'all', when: 'next', n: 40 };
+const pKey = p => `${p.kind}|${p.txs[0]?.id ?? ''}`;
+const ACC = { courant: '--c3', conso: '--c2' };
+const accTag = x => x.acc === 'both' ? `<i style="--k:var(--c3)"></i><i style="--k:var(--c2)"></i>Entre tes comptes` : `<i style="--k:var(${ACC[x.acc]})"></i>${bankOf(x.acc)}`;
+const nearDay = d => { const n = C.daysBetween(C.isoDay(), d); return { '-1': 'Hier', 0: 'Aujourd’hui', 1: 'Demain' }[n] ?? cap(dayName(d, { weekday: 'long', day: 'numeric', month: 'long' })); };
+function moveRow(x) {
+  const a = V.seenFrom(x, mv.acc), say = { bank: 'annoncé par la banque', app: 'prévu', about: 'prévu, à peu près', no: 'ignoré', hand: 'noté à la main', todo: 'à vérifier' }[x.st];
+  return `<div class="mv ${x.st}">${icon(x.cat)}<div>${esc(x.name)}<small class="tagl">${accTag(x)}</small>${say || x.n < 0 ? `<small>${[say, x.n < 0 && x.st !== 'bank' ? `attendu ${x.n === -1 ? 'hier' : `il y a ${-x.n} jours`}` : ''].filter(Boolean).join(', ')}</small>` : ''}</div><span class="num ${a > 0 ? 'in' : ''}">${a > 0 ? '+ ' : ''}${eur(a)}</span></div>`;
+}
+const moveDays = l => { let d = ''; return l.map(x => (x.d !== d ? (d = x.d, `<h3 class="mday">${esc(nearDay(x.d))}</h3>`) : '') + moveRow(x)).join(''); };
+function movePage() {
+  const o = { bank, chosen: bankCfg.roles, rules: bankCfg.rules }, { list, days } = finds(), role = R.roles(bank, bankCfg.roles), f = mv.acc, on = Object.values(bank).some(B.linked);
+  const mine = list.filter(p => f === 'all' || (p.txs[0] ? role[p.txs[0].c] === f : f === 'courant')).sort((x, y) => y.sure - x.sure), top = mine.slice(0, 4);
+  const seg = (a, now, l) => `<div class="tabs" role="group">${l.map(([k, t]) => `<button data-a="${a}" data-k="${k}" id="${a}-${k}" aria-pressed="${k === now}">${t}</button>`).join('')}</div>`;
+  let body;
+  if (mv.when === 'next') {
+    const l = V.next(S, bankTx, { ...o, props: list }).filter(x => V.inAcc(x, f)), late = l.filter(x => x.n < 0), soon = l.filter(x => x.n >= 0), un = V.undated(S, startMonth()).filter(x => f === 'all' || (f === 'conso') === C.isSub(x.item)).length;
+    body = `${late.length ? `<section class="card moves"><h2>En attente</h2>${late.map(x => moveRow(x)).join('')}</section>` : ''}
+    ${soon.length ? `<section class="card moves"><div class="mtop"><h2>D’ici un mois</h2><span class="note">Sorties <b class="num">${eur(-V.total(soon.filter(x => V.seenFrom(x, f) < 0), f))}</b></span></div>${moveDays(soon)}</section>` : late.length ? '' : '<div class="empty"><h3>Rien de prévu pour l’instant.</h3><p class="note">Donne un jour à tes dépenses, ou pointe-les : l’appli retient quand elles passent.</p></div>'}
+    ${un ? `<p class="note foot">${plural(un, 'dépense n’a pas encore de jour connu', 'dépenses n’ont pas encore de jour connu')}. L’appli le retient dès que tu la pointes.</p>`.replace('tu la', un > 1 ? 'tu les' : 'tu la') : ''}`;
+  } else {
+    const l = V.past(S, bankTx, o, list).filter(x => V.inAcc(x, f));
+    body = l.length ? `<section class="card moves">${moveDays(l.slice(0, mv.n))}${l.length > mv.n ? '<button class="link" data-a="mvMore">Voir plus</button>' : ''}</section>` : `<div class="empty"><h3>Aucun mouvement pour l’instant.</h3><p class="note">${on ? 'Ils apparaîtront à la prochaine lecture de tes banques.' : 'Relie tes banques, ou note tes achats.'}</p>${on ? '' : '<button data-a="banks">Mes banques</button>'}</div>`;
+  }
+  const seen = Object.values(bank).filter(B.linked).map(b => b.lastOk).filter(Boolean);
+  return `<div class="hero pad mvh"><div class="abar"><div><h1>Mouvements</h1><p>${seen.length ? `Banques ${readAt(Math.min(...seen)).replace('lu', 'lues')}` : 'Tes deux comptes réunis'}</p></div><button data-a="settings" class="gr" aria-label="Réglages">${GEAR}</button></div>${seg('mvAcc', f, [['all', 'Tous'], ['courant', 'Courant'], ['conso', 'Conso']])}</div>
+  <div class="pad home">${bankCard()}
+    ${top.length ? `<section class="card moves"><h2>À vérifier</h2>${top.map(p => `<div class="mv chk">${icon(rvCat(p))}<button class="who" data-a="mvOne" data-k="${esc(pKey(p))}">${esc(rvName(p))}<small>${esc(`${p.txs[0] ? `${dayName(lastDay(p), { day: 'numeric', month: 'short' })} · ` : ''}${rvWhat(p)}`)}</small></button><div><span class="num">${rvAmount(p) > 0 ? '+ ' : ''}${eur(rvAmount(p))}</span>${p.sure ? `<button class="pink" data-a="mvOk" data-k="${esc(pKey(p))}" aria-label="Valider ${esc(rvName(p))}">Valider</button>` : `<button data-a="mvOne" data-k="${esc(pKey(p))}" aria-label="Vérifier ${esc(rvName(p))}">Voir</button>`}</div></div>`).join('')}${mine.length > top.length || days.length ? `<button class="link" data-a="review">${mine.length > top.length ? `Tout voir (${list.length})` : 'Voir aussi les jours de passage trouvés'}</button>` : ''}</section>` : days.length ? foundCard() : ''}
+    <div class="top">${seg('mvWhen', mv.when, [['next', 'À venir'], ['past', 'Passés']])}${ADD}</div>${body}</div>`;
+}
+
+/* ---------- Épargne et défis ---------- */
 const STAR = 'M12 4l2.400 5.100 5.600.700-4.100 3.900 1.100 5.500L12 16.500l-5 2.700 1.100-5.500L4 9.800l5.600-.700z';
 const star = on => `<svg class="star ${on ? 'on' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR}"/></svg>`;
 const doneCount = m => { const ms = C.missions(S, m); return [ms.filter(x => x.state === 'done').length, ms.length]; };
-const starCard = () => { const [n, t] = doneCount(cur); return `<section><a class="pots cb" href="#defis"><span class="stars">${Array.from({ length: t }, (_, i) => star(i < n)).join('')}</span><span>Défis du mois<small>${n} étoile${n > 1 ? 's' : ''} sur ${t}</small></span></a></section>`; };
 
 /** Trajet vers l'objectif : la fusée avance avec l'épargne */
 const BADGES = [
@@ -467,10 +520,12 @@ function gamePage() {
   const lv = C.level(g.total), to = g.goal ? g.pct : Math.min(1, Math.max(0, g.total) / C.LEVELS.at(-1)[0]), was = K.store.get('lvl'), gain = was != null && lv.k > was, euro = n => Number.isInteger(n) ? eur0(n) : eur(n); K.store.set('lvl', lv.k);
   if (gain) { fresh = Date.now(); setTimeout(burst, 300); }
   const up = Date.now() - fresh < 1500;
-  return `<div class="hero pad game"><canvas id="space" aria-hidden="true"></canvas><div class="hud"><h1 class="num">Niveau ${lv.k + 1} · ${euro(g.total)}</h1><div class="pbar" style="--k:#f58abb"><i style="width:${lv.p * 100}%"></i></div><p>${lv.next ? `Prochain palier dans ${euro(C.r2(lv.next[0] - Math.max(0, g.total)))} : ${lv.next[1]}` : 'Fusée au complet, tous les paliers sont atteints'}</p></div>
+  const b = C.savingsBalances(S), pot = lead('tirelire');
+  return `<div class="hero pad game"><canvas id="space" aria-hidden="true"></canvas>${gearBtn}<div class="hud"><h1 class="num">Niveau ${lv.k + 1} · ${euro(g.total)}</h1><div class="pbar" style="--k:#f58abb"><i style="width:${lv.p * 100}%"></i></div><p>${lv.next ? `Prochain palier dans ${euro(C.r2(lv.next[0] - Math.max(0, g.total)))} : ${lv.next[1]}` : 'Fusée au complet, tous les paliers sont atteints'}</p></div>
     ${rocket(lv.k, to, `Fusée au niveau ${lv.k + 1} sur ${C.LEVELS.length}, dernier équipement : ${C.LEVELS[lv.k][1]}`, up)}
     <div class="dest"><h2>${g.goal ? esc(g.goal.name) : 'Ton voyage'}</h2><p>${g.goal ? (g.pct >= 1 ? `Objectif de ${eur0(g.goal.amount)} atteint, bravo !` : `${Math.floor(g.pct * 100)} % de ${eur0(g.goal.amount)}${g.eta ? `, arrivée en ${esc(mName(g.eta))}` : ''}`) : 'Choisis une destination pour ton épargne'}</p></div>
-    <div class="btns"><button data-a="goal" class="${g.goal ? '' : 'pink'}">${g.goal ? 'Changer d’objectif' : 'Choisir un objectif'}</button><button data-a="pots">Ajuster l’épargne</button></div></div>
+    <div class="btns"><button data-a="goal" class="${g.goal ? '' : 'pink'}">${g.goal ? 'Changer d’objectif' : 'Choisir un objectif'}</button><button data-a="pots">Ajuster l’épargne</button></div>
+    <div class="key two"><div><span>Livret</span><b class="num">${eur(b.livret)}</b><small>mis à jour à la main</small></div><div><span>Tirelire</span><b class="num">${eur(b.tirelire)}</b><small>${pot ? `${eur(pot.bal)} à la banque` : 'mise à jour à la main'}</small></div></div></div>
   <div class="pad cols"><div><section><div class="top"><h2>Défis du mois</h2><span class="note">${esc(cap(mName(cur)))} · ${n} sur ${ms.length}</span></div>
     <div class="mis">${ms.map(x => { const [t, d, c] = T[x.id](x); return `<article class="card ${x.state}">${icon(c)}<div><h3>${esc(t)}</h3><p class="note">${esc(d)}</p><div class="pbar" style="--k:${x.state === 'lost' ? 'var(--c0)' : color(c)}"><i style="width:${x.p * 100}%"></i></div></div><span role="img" aria-label="${{ done: 'Étoile gagnée', open: 'En cours', lost: 'Manqué' }[x.state]}">${star(x.state === 'done')}</span></article>`; }).join('')}</div>${future ? '<p class="note foot">Ce mois n’a pas encore commencé : les étoiles comptent à partir du 1er.</p>' : ''}</section></div>
     <div><div class="tools">${wheelFold()}${etsiFold()}${bilanFold()}</div><section class="panel rank"><h2>${esc(g.rank)}</h2><p class="note">${g.stars} étoile${g.stars > 1 ? 's' : ''} au total${g.streak > 1 ? `, ${g.streak} mois de suite sous le budget` : ''}</p>${g.next ? `<div class="pbar" style="--k:var(--c4)"><i style="width:${(g.stars - g.from) / (g.next[0] - g.from) * 100}%"></i></div><p class="note">Encore ${g.next[0] - g.stars} pour devenir ${esc(g.next[1])}</p>` : ''}</section>
@@ -574,7 +629,7 @@ async function notifyStart() {
 }
 const saveSet = patch => { const set = { ...S.config.set, ...patch }; S.config = { ...S.config, set }; guard(setDoc(doc(db, 'config', 'main'), { set }, { merge: true })); render(); };
 const NEXT = '<svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg>';
-const SETI = { btn: 'M12 9a3 3 0 100 6 3 3 0 000-6zM12 3.500a8.500 8.500 0 108.500 8.500', lim: 'M4 16a8 8 0 1116 0M12 16l3.500-5M4 19.500h16', app: 'M4 11v3l11 4V7zM15 9.500a3 3 0 010 5.500M7 15v4h3', tel: 'M12 4a5 5 0 00-5 5c0 5-2 6-2 7.500h14C19 15 17 14 17 9a5 5 0 00-5-5zM10 19.500h4', bank: 'M4 10l8-5 8 5zM6 10v7M10 10v7M14 10v7M18 10v7M4 19.500h16', sec: 'M6.500 11h11v8.500h-11zM9 11V8a3 3 0 016 0v3M12 14.500v2' };
+const SETI = { hist: 'M12 3.500a8.500 8.500 0 100 17 8.500 8.500 0 000-17zM12 7v5l3.500 2', save: 'M12 4v11M7.500 10.500L12 15l4.500-4.500M5 19.500h14', btn: 'M12 9a3 3 0 100 6 3 3 0 000-6zM12 3.500a8.500 8.500 0 108.500 8.500', lim: 'M4 16a8 8 0 1116 0M12 16l3.500-5M4 19.500h16', app: 'M4 11v3l11 4V7zM15 9.500a3 3 0 010 5.500M7 15v4h3', tel: 'M12 4a5 5 0 00-5 5c0 5-2 6-2 7.500h14C19 15 17 14 17 9a5 5 0 00-5-5zM10 19.500h4', bank: 'M4 10l8-5 8 5zM6 10v7M10 10v7M14 10v7M18 10v7M4 19.500h16', sec: 'M6.500 11h11v8.500h-11zM9 11V8a3 3 0 016 0v3M12 14.500v2' };
 const sico = (k, c) => `<span class="ic" style="--k:${c}">${ico(SETI[k])}</span>`;
 const sRow = (attr, ic, t, sub = '', end = NEXT, cls = '') => `<button type="button" class="srow ${cls}" ${attr}>${ic}<span>${t}${sub ? `<small>${sub}</small>` : ''}</span>${end}</button>`;
 const sSw = (id, on, t, sub = '') => `<label class="srow"><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><input type="checkbox" class="sw" role="switch" id="${id}" ${on ? 'checked' : ''}></label>`;
@@ -590,12 +645,15 @@ function setDlg(page = '') {
   };
   const P = {
     '': () => {
-      show('Réglages', `<h3 class="sh">Affichage</h3>${sBox(sRow('data-p="btn"', `<span class="mini">${pic(kind)}</span>`, 'Bouton du milieu', ORBS[kind]), sRow('data-p="lim"', sico('lim', 'var(--c4)'), 'Couleurs et découvert', `Rouge sous ${eur0(lim.red)}, vert dès ${eur0(lim.green)}`))}
+      show('Réglages', `<h3 class="sh">Mes données</h3>${sBox(sRow('data-a="hist"', sico('hist', 'var(--c1)'), 'Historique', 'Les mois passés, avec leurs totaux'), sRow('data-p="save"', sico('save', 'var(--c6)'), 'Sauvegarde', 'Enregistrer ou restaurer tes données'))}
+      <h3 class="sh">Affichage</h3>${sBox(sRow('data-p="btn"', `<span class="mini">${pic(kind)}</span>`, 'Bouton du milieu', ORBS[kind]), sRow('data-p="lim"', sico('lim', 'var(--c4)'), 'Couleurs et découvert', `Rouge sous ${eur0(lim.red)}, vert dès ${eur0(lim.green)}`))}
       <h3 class="sh">Alertes</h3>${sBox(sRow('data-p="app"', sico('app', 'var(--c1)'), 'Annonces dans l’appli', c.soon === false ? (c.recap === false ? 'Désactivées' : 'Bilan de la semaine') : `Paiements ${span7()} jours avant`), sRow('data-p="tel"', sico('tel', 'var(--c2)'), 'Rappels du téléphone', `${WHEN[r.days]}, à ${r.hour} h`))}
       <h3 class="sh">Banques</h3>${sBox(sRow('data-p="bank"', sico('bank', 'var(--c3)'), 'Mes banques', bankSum()))}
-      <h3 class="sh">Protection</h3>${sBox(sRow('data-p="sec"', sico('sec', 'var(--c6)'), 'Sécurité', lock ? `Code actif${bio ? ', Face ID ou empreinte' : ''}` : 'Aucun code'))}`);
+      <h3 class="sh">Protection</h3>${sBox(sRow('data-p="sec"', sico('sec', 'var(--c6)'), 'Sécurité', lock ? `Code actif${bio ? ', Face ID ou empreinte' : ''}` : 'Aucun code'))}
+      ${sBox(canInstall() && sRow('data-a="install"', '', 'Installer l’appli', 'Une icône sur ton écran d’accueil'), sRow('data-a="logout"', '', 'Déconnexion', '', '', 'danger'))}`);
       form.querySelectorAll('[data-p]').forEach(b => b.onclick = () => setDlg(b.dataset.p));
     },
+    save: () => show('Sauvegarde', `<p class="note">Un fichier avec toutes tes dépenses, tes achats et tes pointages. Garde-le en lieu sûr.</p>${sBox(sRow('data-a="json"', sico('save', 'var(--c6)'), 'Tout sauvegarder', 'Fichier JSON', ''))}<label>Restaurer une sauvegarde<input type="file" id="imp" accept=".json,application/json"></label>`),
     btn: () => {
       show('Bouton du milieu', `<p class="note">Choisis son dessin. Il change de couleur selon ta fin de mois.</p><div class="orbs">${Object.entries(ORBS).map(([k, t]) => `<label><input type="radio" name="sO" value="${k}" ${k === kind ? 'checked' : ''}><span>${pic(k)}</span>${t}</label>`).join('')}</div>`);
       form.onchange = e => { if (e.target.name === 'sO') saveSet({ btn: e.target.value }); };
@@ -719,7 +777,7 @@ function accept(ps) {
   const undo = () => { const u = writeBatch(db); for (const [path, d] of back.reverse()) u.set(doc(db, ...path), d, { merge: true }); guard(u.commit()); };
   const text = ps.length > 1 ? `${ps.length} opérations validées.` : ps[0].kind === 'no' ? 'Opération ignorée.' : `${ps[0].name} : validé.`;
   // S'il en reste, on revient à la liste, avec l'annulation à portée de main
-  if (more) { rvNote = { text, undo }; found = null; reviewDlg(); } else { dlg.close(); toast(text, undo); }
+  if (more && dlg.open) { rvNote = { text, undo }; found = null; reviewDlg(); } else { dlg.close(); toast(text, undo); }
 }
 const rvAmount = p => p.kind === 'pot' ? p.diff : C.r2(p.txs.reduce((s, t) => s + t.a, 0));
 const rvCat = p => p.kind === 'pot' || p.kind === 'save' ? 'Épargne' : p.kind === 'salary' || rvAmount(p) > 0 ? 'Rentrées' : p.c ?? p.e?.c ?? p.item?.cat ?? S.items.find(i => i.id === p.ids?.[0])?.cat ?? 'Autre';
@@ -814,13 +872,12 @@ function histRows() { return C.range(hist.a, hist.b).map(m => C.view(S, m)); }
 function histPage() {
   hist.a ??= C.firstMonth(S, cur); hist.b ??= cur > C.nowMonth() ? cur : C.nowMonth(); clampRange(hist);
   const vs = histRows(), t = k => eur(C.r2(vs.reduce((s, v) => s + v[k], 0))), n = v => `${v.passed.length} sur ${v.outs.length} pointées`;
-  return `<div class="pad page"><h1>Historique</h1><div class="filters">${period(hist, 'hist')}<div class="scroll">${presets('hist')}</div></div>
+  return `<div class="pad page">${pageHead('Historique', true)}<div class="filters">${period(hist, 'hist')}<div class="scroll">${presets('hist')}</div></div>
   ${vs.length > 1 ? `<div class="tot panel"><div>Rentrées<b class="num">${t('income')}</b></div><div>Dépenses et épargne<b class="num">${t('out')}</b></div><div>dont épargne<b class="num">${t('savings')}</b></div><div>Achats CB<b class="num">${eur(C.consoRange(S, vs.map(v => v.m)).spent)}</b></div></div>` : ''}
   <div class="months">${vs.slice().reverse().map(v => `<article class="card mcard"><button data-a="open" data-m="${v.m}" aria-label="Ouvrir ${esc(mName(v.m))}"><h2>${esc(cap(mName(v.m, { month: 'long' })))}<small>${v.m.slice(0, 4)}</small></h2><span aria-hidden="true">→</span></button>
     ${ring([{ v: v.passedSum, color: 'var(--c1)' }, { v: v.todoSum, color: 'var(--c2)' }, { v: Math.max(0, v.end), color: 'var(--c3)' }], `<span>Solde de fin</span><strong class="num ${v.end < 0 ? 'neg' : ''}">${eur(v.end)}</strong><span>${n(v)}</span>`, 7, 'mid-r')}
     <dl><dt>Rentrées</dt><dd class="num">${eur(v.income)}</dd><dt>Dépenses</dt><dd class="num">${eur(C.r2(v.out - v.savings))}</dd><dt>Épargne</dt><dd class="num">${eur(v.savings)}</dd><dt>Achats CB</dt><dd class="num">${eur(C.conso(S, v.m).spent)}</dd></dl></article>`).join('')}</div>
-  <section class="panel"><h2>Sauvegarde</h2><div class="btns"><button data-a="csv">Exporter la période (CSV)</button><button data-a="csvCb">Exporter les achats CB (CSV)</button><button data-a="json">Tout sauvegarder (JSON)</button></div>
-  <p style="margin-top:20px"><label>Restaurer une sauvegarde JSON<br><input type="file" id="imp" accept=".json,application/json"></label></p></section><section class="btns"><button data-a="settings">Réglages</button>${canInstall() ? '<button data-a="install">Installer l’app</button>' : ''}<button data-a="logout">Déconnexion</button></section></div>`;
+  <section class="btns"><button data-a="csv">Exporter la période (CSV)</button><button data-a="csvCb">Exporter les achats CB (CSV)</button></section></div>`;
 }
 
 /* ---------- Fenêtres de saisie ---------- */
@@ -1142,7 +1199,7 @@ function weroSend({ p, a, why, c, from }) {
 
 function linkDlg() {
   const l = C.monthLines(S, cur).filter(x => x.item.dir === 'out' && x.item.kind === 'line' && !x.item.count);
-  if (!l.length) return toast('Ajoute d’abord une dépense mensuelle pour ce compte, dans l’onglet Mois.');
+  if (!l.length) return toast('Ajoute d’abord une dépense mensuelle pour ce compte, dans l’onglet Courant.');
   openDlg(`<h2>Budget du compte conso</h2><label>Quelle dépense mensuelle l’alimente ?<select id="fI">${l.map(x => `<option value="${esc(x.item.id)}">${esc(x.item.name)}, ${eur(x.amount)}</option>`).join('')}</select></label>${foot('Choisir')}`, () => { guard(setDoc(doc(db, 'config', 'main'), { conso: val('fI') }, { merge: true })); });
 }
 
@@ -1168,6 +1225,11 @@ const A = {
   go: d => { const m = C.add(cur, +d.n); if (m >= C.firstMonth(S, cur)) { cur = m; render(); } },
   today: () => { cur = startMonth(); render(); },
   open: d => { cur = d.m; location.hash = '#mois'; },
+  // Le volet finit de se fermer avant de changer d'écran
+  hist: () => { dlg.close(); setTimeout(() => { location.hash = '#historique'; }); }, back: () => { location.hash = `#${before === 'historique' ? 'mois' : before}`; },
+  add: addDlg, put: () => { const l = C.monthLines(S, cur).find(x => x.item.kind === 'savings' && !x.skip && !x.done); return l ? savingsDlg(l) : potsDlg(); },
+  mvAcc: d => { mv.acc = d.k; render(); }, mvWhen: d => { mv.when = d.k; mv.n = 40; render(); }, mvMore: () => { mv.n += 40; render(); },
+  mvOk: d => { const p = finds().list.find(x => pKey(x) === d.k); if (p) accept([p]); }, mvOne: d => { const p = finds().list.find(x => pKey(x) === d.k); rvNote = null; if (p) reviewOne(p); },
   salary: () => salaryDlg(), pots: potsDlg, new: () => newDlg(), newSub: () => newDlg('out', null, null, true), income: d => newDlg('in', d.n ? +d.n : null),
   all: () => { const ds = [...document.querySelectorAll('details[data-k^="m:"]')], o = !ds.some(d => d.open); ds.forEach(d => { d.open = o; }); }, edit: d => editDlg(d.id),
   tick: d => {
@@ -1226,6 +1288,7 @@ document.addEventListener('change', e => {
 
 const isYm = s => /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
 async function importFile(f) {
+  if (dlg.open) dlg.close();
   let j;
   try {
     j = JSON.parse(await f.text());
