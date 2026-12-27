@@ -9,3 +9,7 @@ firebase.local.json
 firestore.local.rules
 .firebaserc
 .site
+# Liaison bancaire : clé et réglages du serveur
+*.pem
+functions/.env*
+functions/.secret.local

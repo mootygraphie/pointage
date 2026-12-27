@@ -29,3 +29,6 @@ Le code à 6 chiffres et l'empreinte (WebAuthn) verrouillent l'écran de l'appli
 `ticket.js` lit la photo sur l'appareil avec Tesseract.js (Apache 2.0, fichiers dans `public/ocr/`) : aucune image n'est envoyée. `agenda.js` fabrique le fichier `.ics` et les liens Google Agenda.
 
 `sw.js` affiche des notifications locales, sans serveur, sur les navigateurs qui savent réveiller une appli installée (Chrome sur Android). Ailleurs, l'agenda prend le relais.
+
+## Liaison bancaire (lecture seule)
+`functions/` lit les comptes par Enable Banking, sans aucune fonction de paiement. `banque.sh`, lancé dans Google Cloud Shell, contrôle l'offre Blaze et la clé, range la clé dans Secret Manager puis met le serveur en ligne. GitHub ne déploie que le site, pas ce serveur. Tests : `tests/banque.test.mjs`, sans réseau.
