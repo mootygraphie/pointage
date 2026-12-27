@@ -264,13 +264,13 @@ const more = (i) => `<button class="more" data-a="edit" data-id="${esc(i.id)}" a
 const OVER = '<span class="over">en excès</span>';
 function row(g, last) {
   const l = g.ls[0], many = g.ls.length > 1, done = g.ls.every(x => x.done), ids = g.ls.map(x => x.item.id).join(' ');
-  const bits = [], ex = g.ls.every(x => C.isExtra(x.item));
+  const bits = [], ex = g.ls.every(C.inExcess);
   if (!many && l.nth) bits.push(`mensualité ${l.nth} sur ${l.item.count}`);
   if (done) { bits.push(`pointé le ${new Date(l.done.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`); if (l.item.kind === 'savings') bits.push(`livret ${eur(l.done.livret)}, tirelire ${eur(l.done.tirelire)}`); }
   else if (g.when) bits.push(`${g.when.sure ? 'prévu le' : 'vers le'} ${dayName(g.when.date, g.when.date.startsWith(cur) ? { day: 'numeric' } : { day: 'numeric', month: 'long' })}`);
-  return `<div class="row ${last ? 'last' : ''}"><button class="tick ${done ? 'done' : ''}" id="t-${esc(l.item.id)}" data-a="${done ? 'untick' : 'tick'}" data-id="${esc(ids)}" aria-label="${done ? 'Dépointer' : 'Pointer'} ${esc(g.name)}">${CHECK}</button>
-  <div><strong>${esc(g.name)}</strong>${ex || bits.length ? `<small>${[ex && OVER, bits.length && esc(bits.join(' · '))].filter(Boolean).join(' · ')}</small>` : ''}</div><span class="num ${ex ? 'neg' : ''}">${l.item.dir === 'in' ? '+ ' : ''}${eur(g.amount)}</span>${many ? '<span></span>' : more(l.item)}
-  ${many ? g.ls.map(x => `<div class="sub"><span>${esc(x.item.name)}${x.nth ? ` · ${x.nth}/${x.item.count}` : ''}${!ex && C.isExtra(x.item) ? ` · ${OVER}` : ''}</span><span>${eur(x.amount)}</span>${more(x.item)}</div>`).join('') : ''}</div>`;
+  return `<div class="row ${last ? 'last' : ''}"><button class="tick ${done ? 'done' : ''} ${ex ? 'ex' : ''}" id="t-${esc(l.item.id)}" data-a="${done ? 'untick' : 'tick'}" data-id="${esc(ids)}" aria-label="${done ? 'Dépointer' : 'Pointer'} ${esc(g.name)}">${CHECK}</button>
+  <div><strong>${esc(g.name)}</strong>${ex || bits.length ? `<small>${[ex && OVER, bits.length && esc(bits.join(' · '))].filter(Boolean).join(' · ')}</small>` : ''}</div><span class="num ${ex ? 'over' : ''}">${l.item.dir === 'in' ? '+ ' : ''}${eur(g.amount)}</span>${many ? '<span></span>' : more(l.item)}
+  ${many ? g.ls.map(x => `<div class="sub"><span>${esc(x.item.name)}${x.nth ? ` · ${x.nth}/${x.item.count}` : ''}${!ex && C.inExcess(x) ? ` · ${OVER}` : ''}</span><span>${eur(x.amount)}</span>${more(x.item)}</div>`).join('') : ''}</div>`;
 }
 
 /** Annonces : ce qui arrive dans les 7 jours, ce qui tarde, et si le compte suffira */
@@ -290,10 +290,10 @@ const CHEV = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="
 const sky = k => `<svg class="sky" viewBox="0 0 400 48" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${[[150, 9], [205, 38], [238, 13], [96, 41], [262, 33], [338, 40], [28, 6], [372, 10]].map(([x, y], i) => `<circle cx="${(x + k * 61) % 396 + 2}" cy="${y}" r="${i % 3 ? .8 : 1.4}" opacity="${i % 2 ? .55 : .9}"/>`).join('')}</svg>`;
 /** Section repliable : nom, reste, barre et pourcentage. Finie, elle devient une fine ligne de nuit étoilée. */
 let ended = null;
-function fold(key, ic, title, p, text, body, k, over = 0) {
-  const ov = over ? `<small class="over">${over === p.tot ? '' : `dont ${eur(over)} `}en excès</small>` : '';
-  if (p.pct === 100) return `<article class="card fold full ${ended?.fresh.has(key) ? 'new' : ''}"><details data-k="m:${esc(key)}"><summary>${sky(title.length + title.charCodeAt(0))}${ic}<h3>${esc(title)}${ov}</h3><span class="num">${eur(p.tot)}</span><span role="img" aria-label="${text.split(',')[0]}">${star(true)}</span>${CHEV}</summary>${body}</details></article>`;
-  return `<article class="card fold"><details data-k="m:${esc(key)}"><summary>${ic}<h3>${esc(title)}<small>${text}</small>${ov}</h3><span class="pc num">${p.pct} %</span>${CHEV}<span class="pbar" role="img" aria-label="${esc(title)} : ${p.pct} % passé" style="--k:${k}"><i style="width:${p.pct}%"></i></span></summary>${body}</details></article>`;
+function fold(key, ic, title, p, text, body, k) {
+  const over = p.over ?? 0, ov = over ? `<small class="over">${over === p.tot ? '' : `${p.full ? '' : 'dont '}${eur(over)} `}en excès</small>` : '', pc = p.pct == null ? '' : `${p.pct} %`;
+  if (p.full) return `<article class="card fold full ${over ? 'red' : ''} ${ended?.fresh.has(key) ? 'new' : ''}"><details data-k="m:${esc(key)}"><summary>${sky(title.length + title.charCodeAt(0))}${ic}<h3>${esc(title)}${ov}</h3><span class="num">${eur(p.tot)}</span>${over ? `<span class="pc num">${pc}</span>` : `<span role="img" aria-label="${text.split(',')[0]}">${star(true)}</span>`}${CHEV}</summary>${body}</details></article>`;
+  return `<article class="card fold"><details data-k="m:${esc(key)}"><summary>${ic}<h3>${esc(title)}<small>${text}</small>${ov}</h3><span class="pc num ${over ? 'over' : ''}">${pc}</span>${CHEV}<span class="pbar" role="img" aria-label="${esc(title)} : ${pc ? `${pc} passé` : 'en excès'}" style="--k:${over ? 'var(--over)' : k}"><i style="width:${Math.min(100, p.pct ?? 100)}%"></i></span></summary>${body}</details></article>`;
 }
 const byDate = (x, y) => (x.when?.date ?? '9') < (y.when?.date ?? '9') ? -1 : (x.when?.date ?? '9') > (y.when?.date ?? '9') ? 1 : 0;
 /** Lignes d'une section : à passer d'abord, déjà passées ensuite */
@@ -317,7 +317,7 @@ function monthPage() {
   const inP = C.progress(v.ins), extra = v.ins.filter(l => l !== sal);
   const salRow = sal ? `<div class="row"><button class="tick ${sal.done ? 'done' : ''}" id="t-salaire" data-a="salary" aria-label="Salaire">${CHECK}</button><div><strong>${esc(sal.item.name)}</strong><small>${sal.done ? 'reçu' : 'attendu'}</small></div><span class="num">+ ${eur(sal.amount)}</span><button class="more" data-a="salary" aria-label="Modifier le salaire">•••</button></div>` : '';
   // Une section qui vient de se terminer se replie et file à la fin
-  const over = new Set([...[...cats].filter(([, ls]) => C.progress(ls).pct === 100).map(([c]) => c), ...(inP.pct === 100 ? ['in'] : [])]);
+  const over = new Set([...[...cats].filter(([, ls]) => C.progress(ls).full).map(([c]) => c), ...(inP.full ? ['in'] : [])]);
   const same = ended?.m === cur, fresh = new Set(same ? [...over].filter(k => !ended.over.has(k)) : []), shut = new Set(same ? ended.shut : []);
   if (fresh.size && opened.has('*')) opened = new Set([...cats.keys(), 'in', 'pots', 'skip'].map(k => 'm:' + k));
   fresh.forEach(k => { if (opened.delete('m:' + k)) shut.add(k); });
@@ -326,10 +326,10 @@ function monthPage() {
   if (same) K.store.set('open', [...opened]);
   ended = { m: cur, over, fresh, shut };
   // Ordre alphabétique, Rentrées comprises ; les sections finies passent en bas, dans le même ordre
-  const secs = [...cats].map(([c, ls]) => { const p = C.progress(ls); return { c, p, html: fold(c, icon(c), c, p, p.pct === 100 ? `tout est passé, ${eur(p.tot)}` : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`, rows(ls) + (c === potCat ? pots : ''), color(c), C.extraSum(ls)) }; });
-  secs.push({ c: 'Rentrées', p: inP, html: fold('in', icon('Rentrées'), 'Rentrées', inP, inP.pct === 100 ? `tout est reçu, ${eur(inP.tot)}` : inP.k ? `encore ${eur(inP.left)} attendus` : `${eur(inP.tot)} attendus`, salRow + rows(extra) + `<div class="btns">${typed ? openBtn : ''}<button data-a="income">Ajouter une rentrée</button></div>`, 'var(--c6)').replace('% passé"', '% reçu"') });
+  const secs = [...cats].map(([c, ls]) => { const p = C.progress(ls); return { c, p, html: fold(c, icon(c), c, p, p.full ? `tout est passé, ${eur(p.tot)}` : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`, rows(ls) + (c === potCat ? pots : ''), color(c)) }; });
+  secs.push({ c: 'Rentrées', p: inP, html: fold('in', icon('Rentrées'), 'Rentrées', inP, inP.full ? `tout est reçu, ${eur(inP.tot)}` : inP.k ? `encore ${eur(inP.left)} attendus` : `${eur(inP.tot)} attendus`, salRow + rows(extra) + `<div class="btns">${typed ? openBtn : ''}<button data-a="income">Ajouter une rentrée</button></div>`, 'var(--c6)').replace('% passé"', '% reçu"') });
   if (!hasPots) secs.push({ c: 'Épargne', html: `<article class="card fold"><details data-k="m:pots"><summary>${icon('Épargne')}<h3>Épargne<small>${eur(b.livret + b.tirelire)} de côté</small></h3>${CHEV}</summary>${pots}</details></article>` });
-  secs.sort((x, y) => (x.p?.pct === 100) - (y.p?.pct === 100) || x.c.localeCompare(y.c, 'fr'));
+  secs.sort((x, y) => !!x.p?.full - !!y.p?.full || x.c.localeCompare(y.c, 'fr'));
   const real = cur === startMonth() ? lead('courant') : null;
   return `<div class="hero pad">${acctBar('Compte Courant', 'courant')}<div class="acct">
     ${real ? bigSum(real, v.openingKind !== 'missing' && Math.abs(real.bal - v.balance) > .004 ? `D’après l’appli : <span class="num" id="bal">${eur(v.balance)}</span>` : '') : `<p>Sur le compte, d’après l’appli</p><strong class="num ${v.balance < 0 ? 'neg' : ''}" id="bal">${eur(v.balance)}</strong>`}</div>
@@ -345,8 +345,8 @@ function monthPage() {
     ${recapNew() ? '<button class="card news" data-a="recap"><span class="stars">' + star(true) + '</span><span>Ton bilan de la semaine est prêt<small>Moins d’une minute à parcourir</small></span></button>' : ''}
     ${soonCard()}
     <div class="top"><h2>${v.passed.length} sur ${v.outs.length} pointées</h2><button class="link" id="allBtn" data-a="all">Tout ouvrir</button>${ADD}</div>
-    <div class="cards">${secs.filter(x => x.p?.pct !== 100).map(x => x.html).join('')}</div>
-    <div class="cards fin">${secs.filter(x => x.p?.pct === 100).map(x => x.html).join('')}
+    <div class="cards">${secs.filter(x => !x.p?.full).map(x => x.html).join('')}</div>
+    <div class="cards fin">${secs.filter(x => x.p?.full).map(x => x.html).join('')}
       ${v.skipped.length ? `<article class="card fold"><details data-k="m:skip"><summary>${icon('Autre')}<h3>Ignorées ce mois-ci<small>${v.skipped.length} dépense${v.skipped.length > 1 ? 's' : ''}</small></h3>${CHEV}</summary>${v.skipped.map(l => `<div class="cat"><span>${esc(l.item.name)}, ${eur(l.amount)}</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('')}</details></article>` : ''}</div></div>`;
 }
 
@@ -379,11 +379,11 @@ function analysisCard() {
     <div><h3>Tout le non-essentiel</h3>${a.list.length ? `<div class="nons">${a.list.map(x => `<div>${icon(x.cat)}<div><span>${esc(x.name)}${x.n > 1 ? `<small>${x.n} fois</small>` : ''}</span><div class="pbar" style="--k:${color(x.cat)}"><i style="width:${x.total / top * 100}%"></i></div></div><b class="num">${eur(x.total)}</b></div>`).join('')}</div>` : '<p class="note">Rien de non essentiel sur cette période.</p>'}
     <p class="note">Tu peux changer le classement d’une dépense avec « ••• », puis « Dépense essentielle ».</p></div></div></section>`;
 }
-/** Où sont les excédents : les dépenses ponctuelles de la période, par catégorie */
+/** Où sont les excédents : les dépenses ponctuelles pointées de la période, par catégorie */
 function extrasCard() {
-  const x = C.extras(S, C.range(stat.a, stat.b), stat.done), many = stat.a !== stat.b;
-  if (!x.n) return '<section class="panel ana"><h2>En excès</h2><p class="note">Aucune dépense ponctuelle sur cette période.</p></section>';
-  return `<section class="panel ana exc"><div class="mtop"><h2>En excès</h2><b class="num neg" id="exTot">${eur(x.total)}</b></div><p class="note">${plural(x.n, 'dépense ponctuelle, non prévue', 'dépenses ponctuelles, non prévues')} au départ. Déjà comptées dans tes dépenses.</p>
+  const x = C.extras(S, C.range(stat.a, stat.b)), many = stat.a !== stat.b;
+  if (!x.n) return '<section class="panel ana"><h2>En excès</h2><p class="note">Aucune dépense ponctuelle pointée sur cette période.</p></section>';
+  return `<section class="panel ana exc"><div class="mtop"><h2>En excès</h2><b class="num over" id="exTot">${eur(x.total)}</b></div><p class="note">${plural(x.n, 'dépense ponctuelle, non prévue', 'dépenses ponctuelles, non prévues')} au départ. Déjà comptées dans tes dépenses.</p>
   <div class="list">${x.cats.map(c => `<details data-k="ex:${esc(c.name)}"><summary>${icon(c.name)}<span>${esc(c.name)}</span><b class="num">${eur(c.total)}</b><small>${pct(c.total, x.total)}</small></summary><ul>${c.items.map(e => `<li><span>${esc(e.name)}${many ? `, ${esc(mName(e.m, { month: 'long' }))}` : ''}</span><span>${eur(e.amount)}</span></li>`).join('')}</ul></details>`).join('')}</div></section>`;
 }
 function statsPage() {
@@ -431,7 +431,7 @@ function subsCard(v) {
   const add = '<div class="btns"><button data-a="newSub">Ajouter un abonnement</button></div>', ls = v.subs.filter(l => !l.skip), off = v.subs.filter(l => l.skip), p = C.progress(ls);
   if (!v.subs.length) return `<section class="card subs">${icon('Abonnements')}<div><h3>Abonnements</h3><p class="note">Ceux qui passent sur ce compte. Pour en déplacer un depuis ton compte courant, ouvre-le avec « ••• » dans l’onglet Courant.</p>${add}</div></section>`;
   const when = ls.map(l => ({ ...l, when: C.habit(S, l.item, cur) })), body = [...when.filter(l => !l.done).sort(byDate), ...when.filter(l => l.done).sort((x, y) => x.done.d < y.done.d ? 1 : -1)].map(subRow).join('');
-  return `<section class="subs">${fold('subs', icon('Abonnements'), 'Abonnements', p, p.pct === 100 ? `tout est passé, ${eur(p.tot)}` : !ls.length ? 'aucun ce mois-ci' : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`,
+  return `<section class="subs">${fold('subs', icon('Abonnements'), 'Abonnements', p, p.full ? `tout est passé, ${eur(p.tot)}` : !ls.length ? 'aucun ce mois-ci' : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`,
     body + off.map(l => `<div class="cat"><span>${esc(l.item.name)}, ignoré ce mois-ci</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('') + add, color('Abonnements'))}</section>`;
 }
 const SCAN = 'M4 8V5.500A1.500 1.500 0 015.500 4H8M16 4h2.500A1.500 1.500 0 0120 5.500V8M20 16v2.500a1.500 1.500 0 01-1.500 1.500H16M8 20H5.500A1.500 1.500 0 014 18.500V16M8 9h8M8 12h8M8 15h5', WERO = 'M4 12l16-7-5 15-3.500-6zM11.500 14L20 5';

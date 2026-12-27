@@ -23,7 +23,7 @@ function links(S) {
 
 /**
  * Mouvements passés, le plus récent d'abord : [{ id, d, a, acc, name, cat, st }].
- * extra : dépense ponctuelle, en excès. acc : courant | conso | both (virement de l'un à l'autre, compté une fois) ; st : ok | todo (à vérifier) | no (ignoré) | old (avant l'appli) | hand (noté à la main, pas encore vu à la banque).
+ * extra : dépense ponctuelle pointée, en excès. acc : courant | conso | both (virement de l'un à l'autre, compté une fois) ; st : ok | todo (à vérifier) | no (ignoré) | old (avant l'appli) | hand (noté à la main, pas encore vu à la banque).
  */
 export function past(S, txs, { bank, chosen }, props = [], today = C.isoDay()) {
   const role = R.roles(bank, chosen), all = R.followed(txs, role), pair = R.pairs(all, role), link = links(S), todo = new Map(), out = [], first = C.firstMonth(S, today.slice(0, 7));
@@ -53,7 +53,7 @@ export function next(S, txs, { bank, chosen, rules = {}, props = [] }, today = C
   const role = R.roles(bank, chosen), u = C.upcoming(S, today, span), cb = C.consoItem(S)?.id, seen = new Set(txs.filter(t => t.d <= today).map(t => t.id)), out = [];
   // Déjà arrivée à la banque et proposée au pointage : elle n'est plus à venir
   const here = new Set(props.filter(p => ['line', 'sub', 'save', 'salary'].includes(p.kind)).flatMap(p => (p.ids ?? [p.item.id]).map(i => `${p.m}|${i}`)));
-  const plan = [...u.late, ...u.soon].map(e => ({ id: `${e.m}|${e.item.id}`, item: e.item.id, d: e.date, a: e.item.dir === 'in' ? e.amount : -e.amount, acc: C.isSub(e.item) ? 'conso' : e.item.id === cb ? 'both' : 'courant', name: e.item.name, cat: e.item.dir === 'in' ? 'Rentrées' : e.item.id === cb ? 'Virement' : e.item.cat, st: e.sure ? 'app' : 'about', extra: C.isExtra(e.item) })).filter(e => e.a && !here.has(e.id));
+  const plan = [...u.late, ...u.soon].map(e => ({ id: `${e.m}|${e.item.id}`, item: e.item.id, d: e.date, a: e.item.dir === 'in' ? e.amount : -e.amount, acc: C.isSub(e.item) ? 'conso' : e.item.id === cb ? 'both' : 'courant', name: e.item.name, cat: e.item.dir === 'in' ? 'Rentrées' : e.item.id === cb ? 'Virement' : e.item.cat, st: e.sure ? 'app' : 'about' })).filter(e => e.a && !here.has(e.id));
   const told = R.followed(Object.values(bank).filter(b => b.state !== 'off').flatMap(b => b.next ?? []).filter(t => !seen.has(t.id)), role).filter(t => SHOWN.includes(role[t.c]) && C.daysBetween(today, t.d) <= span), pair = R.pairs(told, role);
   for (const t of told) {
     const o = pair.get(t.id), inner = o && SHOWN.includes(role[o.c]); if (inner && role[t.c] === 'conso') continue;
@@ -63,7 +63,7 @@ export function next(S, txs, { bank, chosen, rules = {}, props = [] }, today = C
       return far <= 12 && (known ? close : exact && far <= 6) ? (known ? 4 : 0) + (exact ? 2 : 0) + 1 - far / 20 : 0;
     };
     const hit = plan.map((p, i) => ({ p, i, s: rate(p) })).sort((x, y) => y.s - x.s)[0], p = hit?.s > 0 ? plan.splice(hit.i, 1)[0] : null;
-    out.push({ id: t.id, d: t.d, a: t.a, acc, name: p?.name ?? (inner ? 'Virement vers Conso' : R.niceName(t)), cat: p?.cat ?? (inner ? 'Virement' : t.a > 0 ? 'Rentrées' : R.guessCat(t, S, rules).c), st: 'bank', extra: !!p?.extra });
+    out.push({ id: t.id, d: t.d, a: t.a, acc, name: p?.name ?? (inner ? 'Virement vers Conso' : R.niceName(t)), cat: p?.cat ?? (inner ? 'Virement' : t.a > 0 ? 'Rentrées' : R.guessCat(t, S, rules).c), st: 'bank' });
   }
   return [...out, ...plan.map(({ item, ...p }) => p)].map(e => ({ ...e, n: C.daysBetween(today, e.d) })).sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : 0);
 }

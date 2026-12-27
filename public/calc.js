@@ -141,14 +141,14 @@ export function stats(S, months, doneOnly = false) {
 }
 
 /* ---------- Dépenses en excès ---------- */
-/** Dépense ponctuelle du compte courant : rien ne la prévoyait, tout son montant est en excès. C'est une étiquette, elle ne change aucun total.
+/** Dépense ponctuelle du compte courant : rien ne la prévoyait. Une fois pointée, tout son montant est en excès. C'est une étiquette, elle ne change aucun total.
     plan : paiement prévu devenu unique (reporté d'un mois, dernière mensualité changée de compte). */
 export const isExtra = i => i.kind === 'line' && i.dir !== 'in' && i.count === 1 && !isSub(i) && !i.plan;
-export const extraSum = lines => sum(lines.filter(l => isExtra(l.item)));
-export function extras(S, months, doneOnly = false) {
+export const inExcess = l => !!l.done && !!l.item && isExtra(l.item);
+export function extras(S, months) {
   const cats = new Map(); let n = 0;
   for (const m of months) for (const l of monthLines(S, m)) {
-    if (l.skip || !l.amount || !isExtra(l.item) || (doneOnly && !l.done)) continue;
+    if (l.skip || !l.amount || !inExcess(l)) continue;
     (cats.get(l.item.cat) ?? cats.set(l.item.cat, []).get(l.item.cat)).push({ name: l.item.name, amount: l.amount, m }); n++;
   }
   const out = [...cats].map(([name, items]) => ({ name, total: sum(items), items: items.sort((a, b) => b.amount - a.amount) })).sort((a, b) => b.total - a.total);
@@ -344,10 +344,11 @@ export function health(S, m, today = isoDay()) {
   return { state: 'good', end, over, why: null, lim };
 }
 
-/** Avancement d'une section, en montant. 100 seulement quand tout est passé. */
+/** Avancement d'une section, en montant. full : tout est passé. over : dépenses en excès déjà passées ; comparé au seul prévu, pct peut alors dépasser 100. null si rien n'était prévu. */
 export function progress(lines) {
   const n = lines.length, k = lines.filter(l => l.done).length, tot = r2(lines.reduce((s, l) => s + l.amount, 0)), ok = r2(lines.filter(l => l.done).reduce((s, l) => s + l.amount, 0));
-  return { n, k, tot, ok, left: r2(tot - ok), pct: n && k === n ? 100 : Math.min(99, Math.floor(tot > 0 ? ok / tot * 100 : n ? k / n * 100 : 0)) };
+  const over = sum(lines.filter(inExcess)), base = r2(tot - over), full = n > 0 && k === n, p = base > 0 ? Math.floor(r2(ok / base * 100)) : null;
+  return { n, k, tot, ok, over, full, left: r2(tot - ok), pct: over ? p && full ? Math.max(101, p) : p : full ? 100 : Math.min(99, Math.floor(tot > 0 ? ok / tot * 100 : n ? k / n * 100 : 0)) };
 }
 
 /** Mois d'arrivée à l'objectif si on verse extra de plus chaque mois. null sans objectif, sans versement ou au-delà de 50 ans. */

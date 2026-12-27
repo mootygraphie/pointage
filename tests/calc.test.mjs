@@ -100,8 +100,13 @@ test('abonnement du compte conso : dans le budget CB, jamais dans le compte cour
 test('dépenses ponctuelles : en excès, rangées par catégorie, sans changer les totaux', () => {
   const S = state(), once = (id, a, x = {}) => L(id, a, { from: '2027-01', count: 1, amounts: [{ from: '2027-01', amount: a }], ...x }), before = C.view(S, '2027-01');
   S.items.push(once('pneu', 180, { cat: 'Voiture' }), once('cadeau', 45, { cat: 'Dons' }), once('fleurs', 20.5, { cat: 'Dons' }), once('prime', 90, { dir: 'in' }), once('report', 33, { plan: true }), once('extra', 50, { kind: 'savings' }), once('cb', 9, { acc: 'conso' }), once('zappé', 12));
-  S.months['2027-01'] = { done: { pneu: { at: 1 } }, skip: { 'zappé': true } };
+  assert.equal(C.extras(S, ['2027-01']).n, 0); S.months['2027-01'] = { done: { pneu: { at: 1 }, cadeau: { at: 1 }, fleurs: { at: 1 }, prime: { at: 1 }, report: { at: 1 } }, skip: { 'zappé': true } };
   const x = C.extras(S, ['2027-01']); assert.deepEqual([x.n, x.total, x.cats.map(c => [c.name, c.total])], [3, 245.5, [['Voiture', 180], ['Dons', 65.5]]]); assert.deepEqual(x.cats[1].items.map(i => i.name), ['cadeau', 'fleurs']);
-  assert.equal(C.extras(S, ['2027-01'], true).total, 180); assert.equal(C.extras(S, ['2027-02']).n, 0); assert.equal(C.isExtra(S.items.find(i => i.id === 'x3')), false);
-  const v = C.view(S, '2027-01'); assert.equal(C.extraSum(v.lines), 245.5); assert.equal(v.out, C.r2(before.out + 180 + 45 + 20.5 + 33 + 50));
+  assert.equal(C.extras(S, ['2027-02']).n, 0); assert.equal(C.isExtra(S.items.find(i => i.id === 'x3')), false);
+  const v = C.view(S, '2027-01'); assert.equal(C.progress(v.outs).over, 245.5); assert.equal(v.out, C.r2(before.out + 180 + 45 + 20.5 + 33 + 50));
+});
+test('avancement : dépasse 100 % une fois l’excès pointé', () => {
+  const l = (amount, done, count = null) => ({ amount, done, item: { kind: 'line', dir: 'out', count } }), p = (...x) => { const r = C.progress(x); return [r.pct, r.full, r.over]; };
+  assert.deepEqual(p(l(400, {}), l(35, null, 1)), [91, false, 0]); assert.deepEqual(p(l(400, {}), l(35, {}, 1)), [108, true, 35]);
+  assert.deepEqual(p(l(45, null), l(60, {}, 1)), [133, false, 60]); assert.deepEqual(p(l(180, {}, 1)), [null, true, 180]); assert.deepEqual(p(l(900, {}), l(1, {}, 1)), [101, true, 1]);
 });

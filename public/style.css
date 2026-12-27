@@ -307,4 +307,6 @@ form.picking>*:not(.pk){display:none!important}.pk{display:grid;gap:16px;padding
 @media(max-width:720px){.core[aria-current] span{box-shadow:0 0 0 2px var(--main)}}
 
 /* ---------- Dépenses en excès ---------- */
-.over{color:var(--bad)}.fold h3 small.over{color:var(--bad)}.exc .note{margin:4px 0 12px}
+:root{--over:light-dark(#cf2a41,#ff7384)}.over,.fold h3 small.over{color:var(--over)}.tick.done.ex i{background:var(--over);border-color:var(--over)}
+.full.red{--over:#ffc9cf;--line:#ffffff26;--soft:#e8b9c0;background:#4a0b18 radial-gradient(circle at 90% 0,#b02a40 0,transparent 60%)}.full.red summary{grid-template-columns:32px minmax(0,1fr) auto auto 18px}.full.red summary>.num{color:#ffe3e6}.full.red summary>.pc{font-size:13px}.full.red .tick.done.ex i{background:#ff7384;border-color:#ff7384}
+.exc .note{margin:4px 0 12px}
