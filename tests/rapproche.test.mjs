@@ -48,3 +48,25 @@ test('jours de passage appris dans les anciennes opérations', () => {
   const l = ['2026-10-05', '2026-11-05', '2026-12-07'].flatMap(d => [t('cc', d, -600, 'PRLV AGENCE IMMO'), t('cc', d, -9.99, 'PRLV VIDEO PLUS')]); const r = R.learnDays(state(), l, { bank: bank() }, '2026-12-27');
   assert.deepEqual(r.map(x => [x.item.id, x.day]).sort(), [['loyer', 5], ['video', 5]]); assert.equal(R.learnDays(state(), l.slice(0, 2), { bank: bank() }, '2026-12-27').length, 0);
 });
+test('abonnement du compte conso : reconnu avant de créer un achat', () => {
+  const S = state(); S.items.push(L('mus', 'Musique Plus', 11, { acc: 'conso', cat: 'Abonnements', day: 6 })); const x = t('bo', '2027-01-07', -11, 'PRLV MUSIQUE'), go = (l, o) => run(S, l, o).map(p => [p.kind, p.item?.id, p.sure]);
+  assert.deepEqual(go([x]), [['sub', 'mus', true]]);
+  // Nouveau prix : à confirmer, puis reconnu par la règle apprise ; trop différent : un achat
+  const y = t('bo', '2027-01-07', -12.5, 'PRLV MUSIQUE'); assert.deepEqual(go([y]), [['sub', 'mus', false]]); assert.deepEqual(go([y], { rules: { [R.labelKey(y.n)]: { i: 'mus' } } }), [['sub', 'mus', true]]);
+  assert.equal(go([t('bo', '2027-01-07', -60, 'CB MUSIQUE')])[0][0], 'new');
+  // Montant seul : proposé près de la date, jamais loin
+  assert.deepEqual(go([t('bo', '2027-01-07', -11, 'CB ZZZ')]), [['sub', 'mus', false]]); assert.equal(go([t('bo', '2027-01-18', -11, 'CB ZZZ')])[0][0], 'new');
+  // Deux noms qui se ressemblent : le plus complet gagne
+  S.items.push(L('vid', 'Cinéma Plus', 12, { acc: 'conso', day: 7 })); assert.equal(go([t('bo', '2027-01-07', -11.5, 'PRLV MUSIQUE PLUS')])[0][1], 'mus'); S.items.pop();
+  // Même prélèvement sur le compte courant : ce n'est pas cet abonnement
+  assert.equal(go([t('cc', '2027-01-07', -11, 'PRLV MUSIQUE')])[0][0], 'other');
+  // Pointé à la main, même à un autre montant : relié, puis plus rien, et un second achat reste un achat
+  S.conso['2027-01'] = { e: { mus: { d: '2027-01-06', a: 11, c: 'Abonnements', n: 'Musique Plus', at: 1, ok: true, sub: true } } }; let p = run(S, [y]); assert.deepEqual([p.length, p[0].kind, p[0].real, p[0].done.a], [1, 'sub', 12.5, 11]);
+  S.conso['2027-01'].e.mus.tx = [x.id]; assert.equal(run(S, [x]).length, 0); assert.equal(go([x, t('bo', '2027-01-09', -11, 'CB MUSIQUE')])[0][0], 'new');
+});
+test('abonnement du compte conso : prélevé en avance pour le mois suivant, achat saisi prioritaire, jour appris', () => {
+  const S = state(); S.items.push(L('mus', 'Musique Plus', 11, { acc: 'conso', day: 1 })); S.conso['2027-01'] = { e: { mus: { d: '2027-01-02', a: 11, c: 'A', n: 'Musique Plus', at: 1, sub: true, tx: ['z'] } } };
+  const p = run(S, [t('bo', '2027-01-30', -11, 'PRLV MUSIQUE')], {}, '2027-01-31'); assert.deepEqual([p[0].kind, p[0].m], ['sub', '2027-02']);
+  S.conso['2027-01'] = { e: { a: { d: '2027-01-02', a: 11, c: 'Restos', n: 'Zola', at: 1 } } }; assert.equal(run(S, [t('bo', '2027-01-02', -11, 'CB ZOLA')])[0].kind, 'buy');
+  S.items.at(-1).day = null; const l = c => ['2026-11-05', '2026-12-05'].map(d => t(c, d, -11, 'PRLV MUSIQUE')); assert.deepEqual(R.learnDays(S, l('bo'), { bank: bank() }, '2026-12-27').map(x => [x.item.id, x.day]), [['mus', 5]]); assert.equal(R.learnDays(S, l('cc'), { bank: bank() }, '2026-12-27').length, 0);
+});

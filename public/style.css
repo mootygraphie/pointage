@@ -285,3 +285,4 @@ form.picking>*:not(.pk){display:none!important}.pk{display:grid;gap:16px;padding
 .bkst{margin:0 4px -8px}.srow.bk{cursor:default}.srow.bk>b{flex:none;font-weight:400}
 .srow .rva{flex:none;font-weight:400;font-size:15px}.srow.bk small{overflow-wrap:anywhere}.news .ic{flex:none}#rvPage{display:grid;gap:16px}#rvPage>button{width:100%}
 .rvn{display:flex;align-items:center;gap:12px;margin:0}
+.cols>div:first-child>section.subs{margin:0 0 16px}.card.subs{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 12px;padding:16px}.card.subs .note{margin:4px 0 12px}.subs .fold{margin:0}.subs .fold .cat{margin-inline:16px}.subs .fold details>.btns{margin-block:8px 14px}

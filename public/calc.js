@@ -37,9 +37,13 @@ export function firstMonth(S, fallback) {
   return f < a ? a : f;
 }
 
+/** Abonnement payé avec le compte conso : il compte dans le budget CB, jamais dans le compte courant */
+export const isSub = i => i.acc === 'conso';
+
+/** Lignes du compte courant */
 export function monthLines(S, m) {
   const mo = S.months[m] ?? {};
-  return S.items.filter(i => active(i, m)).map(i => {
+  return S.items.filter(i => active(i, m) && !isSub(i)).map(i => {
     const done = mo.done?.[i.id] ?? null;
     const amount = i.kind === 'savings' && done ? r2(done.livret + done.tirelire) : amountAt(i, m, mo);
     return { item: i, amount, done, skip: !!mo.skip?.[i.id], nth: i.count > 1 ? idx(m) - idx(i.from) + 1 : 0 };
@@ -114,7 +118,18 @@ export const daysIn = m => new Date(+m.slice(0, 4), +m.slice(5), 0).getDate();
 export const isoDay = (d = new Date()) => `${nowMonth(d)}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** Ligne mensuelle qui alimente le compte (« Compte dépenses ») */
-export const consoItem = S => S.items.find(i => i.id === S.config.conso) ?? S.items.find(i => i.dir === 'out' && /^compte (d[ée]penses|conso)/i.test(i.name));
+export const consoItem = S => S.items.find(i => i.id === S.config.conso) ?? S.items.find(i => i.dir === 'out' && !isSub(i) && /^compte (d[ée]penses|conso)/i.test(i.name));
+
+/** Abonnements du compte conso. Pointer en crée l'achat, rangé sous l'identifiant de l'abonnement : done est cet achat. */
+export function consoSubs(S, m) {
+  const mo = S.months[m] ?? {}, e = S.conso?.[m]?.e ?? {};
+  return S.items.filter(i => isSub(i) && active(i, m)).map(i => {
+    const done = e[i.id] ?? null;
+    return { item: i, amount: done ? done.a : amountAt(i, m, mo), done, skip: !done && !!mo.skip?.[i.id], nth: i.count > 1 ? idx(m) - idx(i.from) + 1 : 0 };
+  });
+}
+/** Jour où une dépense est passée au mois m, ou null */
+const paidOn = (S, it, m) => { if (isSub(it)) return S.conso?.[m]?.e?.[it.id]?.d ?? null; const d = S.months[m]?.done?.[it.id]; return d ? isoDay(new Date(d.at)) : null; };
 
 /** Achats du mois comparés au budget. Ils ne touchent pas au compte principal : le virement y est déjà compté. */
 export function conso(S, m, today = isoDay()) {
@@ -124,7 +139,9 @@ export function conso(S, m, today = isoDay()) {
   for (const e of list) cats[e.c] = r2((cats[e.c] ?? 0) + e.a);
   const now = today.slice(0, 7), days = m > now ? daysIn(m) : m === now ? daysIn(m) - +today.slice(8) + 1 : 0;
   const left = budget == null ? null : r2(budget - spent);
-  return { list, budget, spent, left, days, perDay: left > 0 && days ? Math.floor(left / days * 100) / 100 : null,
+  // Les abonnements encore à passer sont mis de côté avant de dire ce qu'on peut dépenser par jour
+  const subs = consoSubs(S, m), due = sum(subs.filter(x => !x.done && !x.skip)), free = left == null ? null : r2(left - due);
+  return { list, budget, spent, left, days, subs, due, free, perDay: free > 0 && days ? Math.floor(free / days * 100) / 100 : null,
     checked: sum(list.filter(e => e.ok).map(e => ({ amount: e.a }))),
     cats: Object.entries(cats).map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total) };
 }
@@ -139,11 +156,11 @@ export const CALM = 10; // jours sans achat visés par mois
 export const RANKS = [[0, 'Cadet'], [5, 'Pilote'], [12, 'Capitaine'], [24, 'Commandant'], [40, 'Amiral']];
 
 /** Premier achat jamais noté : avant, l'absence d'achat ne prouve rien */
-const firstBuy = S => Object.values(S.conso ?? {}).flatMap(x => Object.values(x.e ?? {}).map(e => e.d)).filter(d => d >= startOf(S)).sort()[0] ?? null;
+const firstBuy = S => Object.values(S.conso ?? {}).flatMap(x => Object.values(x.e ?? {}).filter(e => !e.sub).map(e => e.d)).filter(d => d >= startOf(S)).sort()[0] ?? null;
 
 /** Jours écoulés du mois sans achat noté : { count, best } */
 export function calmDays(S, m, today = isoDay()) {
-  const f = firstBuy(S), days = new Set(conso(S, m, today).list.map(e => e.d)); let count = 0, run = 0, best = 0;
+  const f = firstBuy(S), days = new Set(conso(S, m, today).list.filter(e => !e.sub).map(e => e.d)); let count = 0, run = 0, best = 0;
   if (f) for (let i = 1; i <= daysIn(m); i++) {
     const d = `${m}-${String(i).padStart(2, '0')}`;
     if (d < f || d >= today) continue;
@@ -184,10 +201,11 @@ export function game(S, today = isoDay()) {
     badges: { liftoff: saved > 0, calm: calmRun >= 7, thrifty, streak: bestStreak >= 3, perfect, half: pct >= .5, thousand: saved >= 1000, arrived: pct >= 1 } };
 }
 
-/** Avance (+) ou retard (-) sur une dépense régulière du budget ; seulement pour le mois en cours */
+/** Avance (+) ou retard (-) sur une dépense régulière du budget, abonnements à part ; seulement pour le mois en cours */
 export function pace(S, m, today = isoDay()) {
   const c = conso(S, m, today); if (m !== today.slice(0, 7) || !(c.budget > 0)) return null;
-  return r2(c.budget * +today.slice(8) / daysIn(m) - c.spent);
+  const subs = sum(c.subs.filter(x => !x.skip)), paid = sum(c.list.filter(e => e.sub).map(e => ({ amount: e.a })));
+  return r2(Math.max(0, c.budget - subs) * +today.slice(8) / daysIn(m) - (c.spent - paid));
 }
 
 /* ---------- Habitudes : l'appli apprend les jours où les paiements passent ---------- */
@@ -199,18 +217,18 @@ export const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5)
     sure = au moins 3 mois observés, à 3 jours près. null tant que rien n'est connu. */
 export function habit(S, it, m) {
   if (it.day) return { date: dateAt(m, Math.min(it.day, daysIn(m)) - 1), manual: true, sure: true, n: 0 };
-  const offs = Object.keys(S.months).filter(k => k >= startOf(S) && k < m && S.months[k].done?.[it.id]).sort().slice(-6)
+  const offs = Object.keys(isSub(it) ? S.conso ?? {} : S.months).filter(k => k >= startOf(S) && k < m && paidOn(S, it, k)).sort().slice(-6)
     // Un pointage fait des semaines après coup n'apprend rien sur la vraie date
-    .map(k => daysBetween(`${k}-01`, isoDay(new Date(S.months[k].done[it.id].at)))).filter(o => o >= -15 && o <= 40).sort((a, b) => a - b);
+    .map(k => daysBetween(`${k}-01`, paidOn(S, it, k))).filter(o => o >= -15 && o <= 40).sort((a, b) => a - b);
   if (!offs.length) return null;
   const mid = offs[Math.floor((offs.length - 1) / 2)], off = mid >= 0 && mid < 31 ? Math.min(mid, daysIn(m) - 1) : mid;
   return { date: dateAt(m, off), manual: false, sure: offs.length >= 3 && offs.at(-1) - offs[0] <= 3, n: offs.length };
 }
 
-/** Paiements attendus dans les prochains jours, et ceux qui auraient déjà dû passer */
+/** Paiements attendus dans les prochains jours, et ceux qui auraient déjà dû passer. need : la part du compte courant. */
 export function upcoming(S, today = isoDay(), span = S.config.set?.span ?? 7) {
   const now = today.slice(0, 7), first = firstMonth(S, now), late = [], soon = [];
-  for (const m of [now, add(now, 1)].filter(x => x >= first)) for (const l of monthLines(S, m)) {
+  for (const m of [now, add(now, 1)].filter(x => x >= first)) for (const l of [...monthLines(S, m), ...consoSubs(S, m)]) {
     if (l.done || l.skip) continue;
     const h = habit(S, l.item, m); if (!h) continue;
     const n = daysBetween(today, h.date), e = { m, item: l.item, amount: l.amount, date: h.date, n, sure: h.sure };
@@ -218,14 +236,14 @@ export function upcoming(S, today = isoDay(), span = S.config.set?.span ?? 7) {
   }
   const by = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.item.order - b.item.order;
   const out = l => l.filter(e => e.item.dir !== 'in'), v = now >= first ? view(S, now) : null;
-  const need = sum([...out(late), ...out(soon)]), payday = [...late, ...soon].some(e => e.item.dir === 'in');
-  return { late: late.sort(by), soon: soon.sort(by), need, short: v && v.openingKind !== 'missing' && !payday && v.balance + (S.config.set?.od ?? 0) < need ? r2(need - v.balance - (S.config.set?.od ?? 0)) : 0 };
+  const all = [...out(late), ...out(soon)], need = sum(all.filter(e => !isSub(e.item))), payday = [...late, ...soon].some(e => e.item.dir === 'in');
+  return { late: late.sort(by), soon: soon.sort(by), total: sum(all), need, short: v && v.openingKind !== 'missing' && !payday && v.balance + (S.config.set?.od ?? 0) < need ? r2(need - v.balance - (S.config.set?.od ?? 0)) : 0 };
 }
 
 /** Lieux déjà notés -> dernière catégorie utilisée */
 export function places(S) {
   const p = new Map();
-  for (const e of Object.values(S.conso ?? {}).flatMap(x => Object.values(x.e ?? {})).sort((a, b) => a.at - b.at)) if (e.n) p.set(e.n.toLowerCase(), { name: e.n, cat: e.c });
+  for (const e of Object.values(S.conso ?? {}).flatMap(x => Object.values(x.e ?? {})).sort((a, b) => a.at - b.at)) if (e.n && !e.sub) p.set(e.n.toLowerCase(), { name: e.n, cat: e.c });
   return p;
 }
 
@@ -248,12 +266,13 @@ export function analysis(S, months, doneOnly = false, today = isoDay()) {
       put(l.item.id, l.item.name, l.item.cat, l.amount, isEssential(l.item.name, l.item.cat, l.item.ess), true);
     }
     for (const e of conso(S, m, today).list) {
-      const name = e.n || e.c; put(`cb:${name.toLowerCase()}|${e.c}`, name, e.c, e.a, isEssential(name, e.c, e.s), false);
+      const name = e.n || e.c; put(`cb:${name.toLowerCase()}|${e.c}`, name, e.c, e.a, isEssential(name, e.c, e.s), !!e.sub);
+      if (e.sub) continue;
       buys++; week[toDate(e.d).getDay()] += e.a;
       if (e.n) { const p = places.get(e.n.toLowerCase()) ?? places.set(e.n.toLowerCase(), { name: e.n, n: 0, total: 0 }).get(e.n.toLowerCase()); p.n++; p.total = r2(p.total + e.a); }
     }
   }
-  const last = months.at(-1), subs = last ? monthLines(S, last).filter(l => !l.skip && l.item.dir !== 'in' && l.item.kind !== 'savings' && !l.item.count && l.item.id !== cb && !isEssential(l.item.name, l.item.cat, l.item.ess)) : [];
+  const last = months.at(-1), subs = last ? [...monthLines(S, last), ...consoSubs(S, last)].filter(l => !l.skip && l.item.dir !== 'in' && l.item.kind !== 'savings' && !l.item.count && l.item.id !== cb && !isEssential(l.item.name, l.item.cat, l.item.ess)) : [];
   const list = [...g.values()].sort((a, b) => b.total - a.total), cats = {}; for (const x of list) cats[x.cat] = r2((cats[x.cat] ?? 0) + x.total);
   return { ess: r2(ess), non: r2(non), open: r2(open), total: r2(ess + non), list, monthly: sum(subs), subs: subs.length,
     top: Object.entries(cats).sort((a, b) => b[1] - a[1])[0] ?? null, place: [...places.values()].filter(p => p.n >= 3).sort((a, b) => b.total - a.total)[0] ?? null,
@@ -304,7 +323,7 @@ export function arrival(S, extra = 0, today = isoDay()) {
 /** Dépenses non essentielles ramenées au mois : fixes en cours, et achats CB des 90 derniers jours par catégorie */
 export function levers(S, today = isoDay()) {
   const now = today.slice(0, 7), first = firstMonth(S, now), ref = now < first ? first : now, cb = consoItem(S)?.id, out = [], cats = {};
-  for (const l of monthLines(S, ref)) if (!l.skip && l.item.kind === 'line' && l.item.dir !== 'in' && !l.item.count && l.item.id !== cb && !isEssential(l.item.name, l.item.cat, l.item.ess)) out.push({ key: l.item.id, name: l.item.name, cat: l.item.cat, amount: l.amount, fixed: true });
+  for (const l of [...monthLines(S, ref), ...consoSubs(S, ref)]) if (!l.skip && l.item.kind === 'line' && l.item.dir !== 'in' && !l.item.count && l.item.id !== cb && !isEssential(l.item.name, l.item.cat, l.item.ess)) out.push({ key: l.item.id, name: l.item.name, cat: l.item.cat, amount: l.amount, fixed: true });
   const f = firstBuy(S);
   if (f && f <= today) {
     const from = addDays(today, -89) > f ? addDays(today, -89) : f, span = Math.max(30, daysBetween(from, today) + 1);
@@ -317,7 +336,8 @@ export function levers(S, today = isoDay()) {
 /* ---------- Semaines : roue des défis et bilan ---------- */
 export const addDays = (d, n) => isoDay(new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8) + n));
 export const monday = (d = isoDay()) => addDays(d, -((toDate(d).getDay() + 6) % 7));
-const buysBetween = (S, a, b) => range(a.slice(0, 7), b.slice(0, 7)).flatMap(m => Object.values(S.conso?.[m]?.e ?? {})).filter(e => e.d >= a && e.d <= b);
+/** Achats choisis : un abonnement qui passe tout seul ne casse ni un défi ni un jour sans achat */
+const buysBetween = (S, a, b) => range(a.slice(0, 7), b.slice(0, 7)).flatMap(m => Object.values(S.conso?.[m]?.e ?? {})).filter(e => !e.sub && e.d >= a && e.d <= b);
 /** Jours finis de la semaine sans achat noté */
 const quiet = (S, mon, today) => { const f = firstBuy(S), days = new Set(buysBetween(S, mon, addDays(mon, 6)).map(e => e.d)); let n = 0; if (f) for (let i = 0; i < 7; i++) { const d = addDays(mon, i); if (d >= f && d < today && !days.has(d)) n++; } return n; };
 
@@ -359,7 +379,7 @@ export function reminders(S, today = isoDay()) {
   const now = today.slice(0, 7), first = firstMonth(S, now), from = now < first ? first : now, g = new Map(), undated = new Set();
   for (const i of S.items) {
     if (i.dir === 'in' || (i.to && i.to < from)) continue;
-    const m = [from, add(from, 1), i.from].filter(x => x >= from && active(i, x)).sort().find(x => { const h = habit(S, i, x); return !h || (h.date >= today && !S.months[x]?.done?.[i.id] && !S.months[x]?.skip?.[i.id]); });
+    const m = [from, add(from, 1), i.from].filter(x => x >= from && active(i, x)).sort().find(x => { const h = habit(S, i, x); return !h || (h.date >= today && !paidOn(S, i, x) && !S.months[x]?.skip?.[i.id]); });
     if (!m) continue;
     const h = habit(S, i, m), name = i.group || i.name; if (!h) { undated.add(name); continue; }
     const last = i.count ? add(i.from, i.count - 1) : i.to, count = last ? idx(last) - idx(m) + 1 : null, k = `${name}|${h.date}|${count}`;

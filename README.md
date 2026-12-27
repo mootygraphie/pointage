@@ -30,6 +30,10 @@ Le code à 6 chiffres et l'empreinte (WebAuthn) verrouillent l'écran de l'appli
 
 `sw.js` affiche des notifications locales, sans serveur, sur les navigateurs qui savent réveiller une appli installée (Chrome sur Android). Ailleurs, l'agenda prend le relais.
 
+## Abonnements du compte conso
+
+Un abonnement payé avec le compte conso est une ligne de `items` avec `acc: 'conso'`. Il ne compte pas dans le compte courant. Le pointer crée l'achat `conso/{mois}.e[id de la ligne]`, marqué `sub: true` ; le dépointer le supprime.
+
 ## Liaison bancaire (lecture seule)
 `functions/` lit les comptes par Enable Banking, sans aucune fonction de paiement. `banque.sh`, lancé dans Google Cloud Shell, contrôle l'offre Blaze et la clé, range la clé dans Secret Manager puis met le serveur en ligne. GitHub ne déploie que le site, pas ce serveur. Tests : `tests/banque.test.mjs`, sans réseau.
 

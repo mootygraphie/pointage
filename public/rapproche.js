@@ -37,6 +37,9 @@ export function guessCat(t, S, rules = {}) {
 
 const nameHit = (name, label) => { const l = new Set(words(label)); return words(name).some(w => w.length > 2 && l.has(w)); };
 
+/** Part du nom retrouvée dans le libellé, de 0 à 1 : « Musique Plus » passe devant « Vidéo Plus » */
+const nameFit = (name, label) => { const l = new Set(words(label)), w = words(name).filter(x => x.length > 2); return w.length ? w.filter(x => l.has(x)).length / w.length : 0; };
+
 /** Un virement interne apparaît sur deux comptes : on associe les deux côtés */
 function pairs(list, role) {
   const p = new Map(), ins = list.filter(t => t.a > 0);
@@ -50,7 +53,7 @@ function pairs(list, role) {
 /**
  * txs : [{id, c, d, b, a, n, l?}]. Rend une liste de propositions { kind, txs, sure, m, ... } :
  *  salary {item, amount, opening} ; save {item, livret, tirelire} ; line {ids, name, amount, real, add?} ; link : déjà pointé à la main ;
- *  buy {e} achat déjà saisi ; new {c, n} achat à créer ; other : rien trouvé ; pot {diff, bal}
+ *  sub {item, amount, real, done} abonnement du compte conso, à venir ou déjà pointé ; buy {e} achat déjà saisi ; new {c, n} achat à créer ; other : rien trouvé ; pot {diff, bal}
  */
 export function propose(S, txs, { bank, chosen, rules = {} }, today = C.isoDay()) {
   const role = roles(bank, chosen), done = used(S), first = C.firstMonth(S, today.slice(0, 7)), last = C.add(today.slice(0, 7), 1), out = [];
@@ -144,10 +147,31 @@ export function propose(S, txs, { bank, chosen, rules = {} }, today = C.isoDay()
   }
   for (const t of cour) if (!taken.has(t.id) && !['tirelire', 'livret'].includes(other(t))) take({ kind: 'other', txs: [t], m: cyc(t.d), sure: false });
 
-  /* Compte conso : achats déjà saisis d'abord, puis achats à créer */
+  /* Compte conso : abonnements, puis achats déjà saisis, puis achats à créer */
   const buys = [], cons = all.filter(t => of(t, 'conso') && free(t) && ym(t.d) >= first && !other(t));
+  const subs = [], sTaken = new Set();
+  for (const t of cons.filter(t => t.a < 0)) for (const m of [ym(t.d), C.add(ym(t.d), -1), C.add(ym(t.d), 1)]) {
+    if (m < first) continue;
+    for (const l of C.consoSubs(S, m)) {
+      if (l.skip || l.done?.tx) continue;
+      const a = -t.a, rule = rules[labelKey(t.n)]?.i === l.item.id, name = nameFit(l.item.name, t.n), exact = same(a, l.amount), near = Math.abs(a - l.amount) <= Math.max(2, l.amount * .35);
+      const h = C.habit(S, l.item, m), far = l.done ? gap(l.done.d, t.d) : h ? gap(h.date, t.d) : null, known = rule || name > 0;
+      // Déjà pointé, ou d'un autre mois : seulement si les dates sont proches
+      if (l.done ? far > 10 : m !== ym(t.d) && !(far != null && far <= 6)) continue;
+      // Sans nom reconnu, il faut le montant exact, et une date qui ne dit pas le contraire
+      if (!(known ? near : exact && (far == null || far <= 4))) continue;
+      subs.push({ t, m, l, known, k: `${m}|${l.item.id}`, s: (rule ? 6 : 0) + name * 3 + (exact ? 3 : 0) + (l.done ? 2 : 0) + (far == null ? 0 : far <= 4 ? 2 : -far / 10) + (m === ym(t.d) ? 1 : 0), sure: rule || (exact && (name > 0 || !!l.done)) });
+    }
+  }
+  subs.sort((x, y) => y.s - x.s);
+  const takeSubs = known => { for (const c of subs) {
+    if (c.known !== known || taken.has(c.t.id) || sTaken.has(c.k)) continue;
+    const rival = subs.some(x => x !== c && !taken.has(x.t.id) && !sTaken.has(x.k) && x.s > c.s - 1 && (x.t === c.t) !== (x.k === c.k));
+    sTaken.add(c.k); take({ kind: 'sub', txs: [c.t], m: c.m, item: c.l.item, name: c.l.item.name, amount: c.l.amount, real: -c.t.a, done: c.l.done, sure: c.sure && !rival });
+  } };
+  takeSubs(true);
   for (const t of cons.filter(t => t.a < 0)) for (const m of new Set([ym(C.addDays(t.d, -7)), ym(t.d), ym(C.addDays(t.d, 3))])) for (const [id, e] of Object.entries(S.conso?.[m]?.e ?? {})) {
-    const n = C.daysBetween(e.d, t.d); if (e.tx || !same(e.a, -t.a) || n < -3 || n > 7) continue;
+    const n = C.daysBetween(e.d, t.d); if (e.tx || e.sub || taken.has(t.id) || !same(e.a, -t.a) || n < -3 || n > 7) continue;
     buys.push({ t, m, id, e, s: (e.n && nameHit(e.n, t.n) ? 5 : 0) - Math.abs(n) / 2 });
   }
   buys.sort((x, y) => y.s - x.s); const eTaken = new Set();
@@ -156,6 +180,7 @@ export function propose(S, txs, { bank, chosen, rules = {} }, today = C.isoDay()
     const rival = b.s < 3 && buys.some(x => x !== b && !taken.has(x.t.id) && !eTaken.has(x.id) && ((x.t === b.t && x.id !== b.id) || (x.id === b.id && x.t !== b.t)));
     eTaken.add(b.id); take({ kind: 'buy', txs: [b.t], m: b.m, id: b.id, e: b.e, name: b.e.n || b.e.c, amount: b.e.a, sure: !rival });
   }
+  takeSubs(false);
   for (const t of cons) if (!taken.has(t.id)) { if (t.a > 0) take({ kind: 'other', txs: [t], m: ym(t.d), refund: true, sure: false }); else { const g = guessCat(t, S, rules); take({ kind: 'new', txs: [t], m: ym(t.d), c: g.c, name: g.n || niceName(t), amount: -t.a, sure: g.known }); } }
 
   /* Tirelire : la banque connaît le vrai solde. On attend qu'aucun virement d'épargne ne soit en attente. */
@@ -170,11 +195,11 @@ export function propose(S, txs, { bank, chosen, rules = {} }, today = C.isoDay()
 /** Jours de passage lus dans les anciennes opérations : même libellé et même montant sur deux mois ou plus */
 export function learnDays(S, txs, { bank, chosen }, today = C.isoDay()) {
   const role = roles(bank, chosen), now = C.firstMonth(S, today.slice(0, 7)) > today.slice(0, 7) ? C.firstMonth(S, today.slice(0, 7)) : today.slice(0, 7), g = new Map();
-  for (const t of txs) if (role[t.c] === 'courant' && t.a < 0) { const k = `${labelKey(t.n)}|${t.a}`; (g.get(k) ?? g.set(k, []).get(k)).push(t); }
-  const series = [...g].map(([k, l]) => ({ key: k.split('|')[0], a: -l[0].a, n: l[0].n, days: l.map(t => +t.d.slice(8)).sort((x, y) => x - y), months: new Set(l.map(t => ym(t.d))).size, count: l.length })).filter(s => s.key && s.months >= 2 && s.count === s.months && s.days.at(-1) - s.days[0] <= 6 && s.days.at(-1) <= 25);
-  const lines = C.monthLines(S, now).filter(l => l.item.kind === 'line' && l.item.dir !== 'in' && !l.skip), free = lines.filter(l => !C.habit(S, l.item, now)), out = [];
+  for (const t of txs) if (['courant', 'conso'].includes(role[t.c]) && t.a < 0) { const k = `${labelKey(t.n)}|${t.a}|${role[t.c]}`; (g.get(k) ?? g.set(k, []).get(k)).push(t); }
+  const series = [...g].map(([k, l]) => ({ key: k.split('|')[0], cb: role[l[0].c] === 'conso', a: -l[0].a, n: l[0].n, days: l.map(t => +t.d.slice(8)).sort((x, y) => x - y), months: new Set(l.map(t => ym(t.d))).size, count: l.length })).filter(s => s.key && s.months >= 2 && s.count === s.months && s.days.at(-1) - s.days[0] <= 6 && s.days.at(-1) <= 25);
+  const lines = [...C.monthLines(S, now), ...C.consoSubs(S, now)].filter(l => l.item.kind === 'line' && l.item.dir !== 'in' && !l.skip), free = lines.filter(l => !C.habit(S, l.item, now)), out = [];
   for (const l of free) {
-    const hit = series.filter(s => same(s.a, l.amount)), named = hit.filter(s => nameHit(l.item.name, s.n)), s = named.length === 1 ? named[0] : hit.length === 1 && lines.filter(x => same(x.amount, l.amount)).length === 1 ? hit[0] : null;
+    const hit = series.filter(s => same(s.a, l.amount) && s.cb === C.isSub(l.item)), named = hit.filter(s => nameHit(l.item.name, s.n)), s = named.length === 1 ? named[0] : hit.length === 1 && lines.filter(x => same(x.amount, l.amount) && C.isSub(x.item) === C.isSub(l.item)).length === 1 ? hit[0] : null;
     if (s && !out.some(o => o.key === s.key && o.a === s.a)) out.push({ item: l.item, key: s.key, label: s.n, a: s.a, day: s.days[Math.floor((s.days.length - 1) / 2)], months: s.months });
   }
   return out;

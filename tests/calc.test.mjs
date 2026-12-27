@@ -87,3 +87,13 @@ test('découvert autorisé et marge du bouton', () => {
   assert.deepEqual([at(800), at(200), at(-100), at(-400), at(-600)], [['good', 100], ['good', 33], ['warn', 17], ['warn', 0], ['bad', 50]]);
   assert.equal(C.limits({ config: { set: { od: 400, red: -100 } } }, 3000).red, -100);
 });
+test('abonnement du compte conso : dans le budget CB, jamais dans le compte courant', () => {
+  const S = state(); S.items.push(L('cb', 310, { name: 'Compte dépenses' })); const end = C.view(S, '2027-01').end; S.items.push(L('tv', 20, { name: 'Conso TV', cat: 'Abonnements', acc: 'conso', day: 8 }));
+  assert.equal(C.view(S, '2027-01').end, end); assert.equal(C.stats(S, ['2027-01']).cats.some(c => c.name === 'Abonnements'), false);
+  let v = C.conso(S, '2027-01', '2027-01-05'); assert.deepEqual([v.spent, v.due, v.left, v.free], [0, 20, 310, 290]);
+  let u = C.upcoming(S, '2027-01-05'); assert.deepEqual([u.soon.map(e => e.item.id), u.total, u.need], [['tv'], 20, 0]); assert.equal(C.reminders(S, '2027-01-05').list[0].id, 'tv');
+  S.months['2027-01'] = { skip: { tv: true } }; assert.equal(C.conso(S, '2027-01', '2027-01-05').due, 0); delete S.months['2027-01'];
+  S.conso = { '2027-01': { e: { b: { d: '2027-01-02', a: 10, c: 'Courses', at: 1 }, tv: { d: '2027-01-08', a: 21, c: 'Abonnements', n: 'Conso TV', at: 2, ok: true, sub: true } } } };
+  v = C.conso(S, '2027-01', '2027-01-10'); assert.deepEqual([v.spent, v.due, v.subs[0].amount], [31, 0, 21]); assert.equal(C.view(S, '2027-01').end, end);
+  assert.equal(C.calmDays(S, '2027-01', '2027-01-10').count, 7); assert.equal(C.pace(S, '2027-01', '2027-01-31'), 279); assert.equal(C.habit(S, { ...S.items.at(-1), day: null }, '2027-02').date, '2027-02-08');
+  const a = C.analysis(S, ['2027-01']); assert.equal(a.monthly, 621.1); assert.equal(a.place, null); assert.equal(C.levers(S, '2027-01-10').filter(x => x.cat === 'Abonnements').length, 1); });
