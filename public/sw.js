@@ -1,4 +1,4 @@
-// Notifications locales. L'appli dépose la liste des rappels, le téléphone réveille ce fichier de temps en temps. Aucun serveur.
+// Notifications locales. L'appli dépose la liste des rappels, le téléphone réveille ce fichier de temps en temps. Seules les alertes de déconnexion bancaire viennent du serveur (événement push).
 const BOX = 'mooty-rappels', KEY = '/rappels.json';
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const read = async (c, k) => (await c.match(k))?.json().catch(() => null);
@@ -13,4 +13,8 @@ async function check() {
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('periodicsync', e => { if (e.tag === 'rappels') e.waitUntil(check()); });
+self.addEventListener('push', e => {
+  const d = e.data?.json()?.data ?? {};
+  e.waitUntil(self.registration.showNotification(d.title || 'Mooty Money', { body: d.body || 'Ouvre l’appli pour voir l’état de tes banques.', tag: d.key || 'banque', icon: '/icon-192.png', lang: 'fr', data: '/#mois' }));
+});
 self.addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil(self.clients.matchAll({ type: 'window' }).then(l => l[0] ? l[0].focus() : self.clients.openWindow(e.notification.data || '/'))); });

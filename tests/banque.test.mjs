@@ -67,3 +67,11 @@ test('fin de l’accord : 14, 7, 3 et 1 jours avant, et nouvel essai si l’envo
 test('déconnexion volontaire : accès oublié, aucune alerte', async () => {
   const x = setup(); await x.link(); assert.ok((await x.s.disconnect('bp')).closed); assert.equal(x.docs.has('bankKeys/bp'), false); await x.s.all(); assert.equal(x.pushed.length, 0);
 });
+
+import * as U from '../public/banque.js';
+test('appli : état, annonce et retour de la banque', () => {
+  const ok = { state: 'ok', until: T0 + 60 * B.DAY, lastOk: T0 }; assert.equal(U.notice(ok, 'X', T0), null); assert.equal(U.notice(undefined, 'X', T0), null); assert.equal(U.notice({ state: 'off' }, 'X', T0), null);
+  assert.match(U.notice({ ...ok, until: T0 + 5 * B.DAY }, 'X', T0).text, /dans 5 jours/); assert.equal(U.notice({ ...ok, state: 'cut' }, 'X', T0).act, 'Reconnecter'); assert.equal(U.notice({ ...ok, state: 'error', failSince: T0 - B.HOUR }, 'X', T0), null);
+  assert.ok(U.needsLink({ ...ok, until: T0 - 1 }, T0)); assert.ok(!U.needsLink(ok, T0)); assert.match(U.status(ok, T0), /Accord jusqu’au/);
+  assert.deepEqual(U.comeback('?state=s&code=c'), { code: 'c', state: 's' }); assert.deepEqual(U.comeback('?state=s&error=access_denied'), { error: 'access_denied' }); assert.equal(U.comeback('?code=c'), null); assert.equal(U.comeback(''), null);
+});

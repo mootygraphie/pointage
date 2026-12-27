@@ -281,3 +281,4 @@ input.sw,.sw{appearance:none;-webkit-appearance:none;flex:none;position:relative
 dialog.kb{position:fixed;inset:var(--kb) 0 auto;margin:0 auto;translate:0 -100%;max-height:calc(var(--vh) - 8px);min-height:0!important;animation:none!important}dialog.kb form>.act:last-of-type{padding-bottom:10px}dialog.kb form{gap:12px}
 .combo{display:grid;gap:6px}.combo>div{position:relative}.combo button{position:absolute;right:1px;top:1px;bottom:1px;width:46px;min-height:0;padding:0;border:0;border-radius:13px;background:none;color:var(--main);display:grid;place-items:center}.combo button svg{width:22px}form .combo input:not([type=range]):has(+button){padding-right:46px}
 form.picking>*:not(.pk){display:none!important}.pk{display:grid;gap:16px;padding-bottom:calc(18px + env(safe-area-inset-bottom))}.pk .srow.on{color:var(--main);background:color-mix(in srgb,var(--main) 8%,transparent)}
+.bkst{margin:0 4px -8px}.srow.bk{cursor:default}.srow.bk b{flex:none;font-weight:400}

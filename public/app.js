@@ -6,6 +6,7 @@ import * as K from './lock.js';
 import * as G from './agenda.js';
 import { orb, ORBS } from './orb.js';
 import { rocket, fly } from './rocket.js';
+import * as B from './banque.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -49,7 +50,7 @@ function ring(parts, center = '', w = 9, cls = '') {
   }).join('')}</svg><div class="mid">${center}</div></div>`;
 }
 
-let db, auth, S = { items: [], months: {}, conso: {}, config: {} }, loaded = {}, unsubs = [];
+let db, auth, fbApp, bank = {}, S = { items: [], months: {}, conso: {}, config: {} }, loaded = {}, unsubs = [];
 let cur = null, stat = { a: null, b: null, done: false, cat: '' }, sel = {}, hist = { a: null, b: null };
 
 /* ---------- Connexion ---------- */
@@ -57,12 +58,12 @@ const gate = (msg, login) => { $('#gate').hidden = false; $('#lock').hidden = tr
 let refused = false;
 try {
   const cfg = await fetch('/__/firebase/init.json').then(r => { if (!r.ok) throw 0; return r.json(); });
-  const app = initializeApp(cfg);
+  const app = fbApp = initializeApp(cfg);
   auth = getAuth(app); auth.languageCode = 'fr';
   db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
   if (location.hostname === 'localhost') { connectAuthEmulator(auth, 'http://localhost:9099', { disableWarnings: true }); connectFirestoreEmulator(db, 'localhost', 8080); }
   onAuthStateChanged(auth, u => {
-    unsubs.forEach(f => f()); unsubs = []; loaded = {}; open = false;
+    unsubs.forEach(f => f()); unsubs = []; loaded = {}; bank = {}; open = false;
     if (!u) { gate(refused ? 'Ce compte Google n’a pas accès à cette application. Choisis un autre compte.' : 'Application privée. Connecte-toi avec le compte Google autorisé.', true); return; }
     refused = false; gate('Ouverture de tes comptes…', false); listen();
   });
@@ -76,7 +77,7 @@ $('#login').onclick = async () => {
 const logout = async () => {
   // Efface aussi la copie locale, pour ne rien laisser sur un appareil partagé
   unsubs.forEach(f => f()); unsubs = [];
-  await notifyOff(); await signOut(auth);
+  await pushOff(); await notifyOff(); await signOut(auth);
   try { await terminate(db); await clearIndexedDbPersistence(db); } catch { /* un autre onglet est ouvert */ }
   location.reload();
 };
@@ -146,7 +147,10 @@ function listenData() {
     onSnapshot(collection(db, 'items'), { includeMetadataChanges: true }, s => { if (!fresh(s) && !loaded.i) return; S.items = s.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => a.order - b.order); got('i'); }, fail),
     onSnapshot(collection(db, 'months'), s => { S.months = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); got('m'); }, fail),
     onSnapshot(collection(db, 'conso'), s => { S.conso = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); got('x'); }, fail),
+    // La liaison bancaire est facultative : une erreur ici ne ferme pas l'appli
+    onSnapshot(collection(db, 'bank'), s => { bank = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); if (open && loaded.i) { render(); if (dlg.open && $('#bkPage')) setDlg('bank'); } }, e => console.warn(e)),
   );
+  bankBack();
 }
 
 /* ---------- Écritures ---------- */
@@ -322,7 +326,7 @@ function monthPage() {
       <div><span>Sur le compte</span><b class="num ${v.balance < 0 ? 'neg' : ''}" id="bal">${eur(v.balance)}</b></div>
     </div>${moodCard(v)}${typed ? '' : openBtn}</div></div></div>
   <div class="pad home">
-    ${installCard()}
+    ${installCard()}${bankCard()}
     ${late.length ? `<div class="warn"><span>${late.length} ${late.length > 1 ? 'paiements ne sont pas passés' : 'paiement n’est pas passé'} en ${esc(mName(prev, { month: 'long' }))}.</span><span><button data-a="go" data-n="-1">Voir</button> <button data-a="carry">Reporter ici</button></span></div>` : ''}
     ${S.config.set?.od == null ? `<form class="card ask" id="odF"><label>Quel est ton découvert autorisé ?<input id="odI" inputmode="decimal" autocomplete="off" placeholder="0,00"></label><button class="pink">Enregistrer</button><p class="note">Le bouton ne passera au rouge qu’au-delà. Mets 0 si tu n’en as pas.</p></form>` : ''}
     ${recapNew() ? '<button class="card news" data-a="recap"><span class="stars">' + star(true) + '</span><span>Ton bilan de la semaine est prêt<small>Moins d’une minute à parcourir</small></span></button>' : ''}
@@ -549,7 +553,7 @@ async function notifyStart() {
 }
 const saveSet = patch => { const set = { ...S.config.set, ...patch }; S.config = { ...S.config, set }; guard(setDoc(doc(db, 'config', 'main'), { set }, { merge: true })); render(); };
 const NEXT = '<svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg>';
-const SETI = { btn: 'M12 9a3 3 0 100 6 3 3 0 000-6zM12 3.500a8.500 8.500 0 108.500 8.500', lim: 'M4 16a8 8 0 1116 0M12 16l3.500-5M4 19.500h16', app: 'M4 11v3l11 4V7zM15 9.500a3 3 0 010 5.500M7 15v4h3', tel: 'M12 4a5 5 0 00-5 5c0 5-2 6-2 7.500h14C19 15 17 14 17 9a5 5 0 00-5-5zM10 19.500h4', sec: 'M6.500 11h11v8.500h-11zM9 11V8a3 3 0 016 0v3M12 14.500v2' };
+const SETI = { btn: 'M12 9a3 3 0 100 6 3 3 0 000-6zM12 3.500a8.500 8.500 0 108.500 8.500', lim: 'M4 16a8 8 0 1116 0M12 16l3.500-5M4 19.500h16', app: 'M4 11v3l11 4V7zM15 9.500a3 3 0 010 5.500M7 15v4h3', tel: 'M12 4a5 5 0 00-5 5c0 5-2 6-2 7.500h14C19 15 17 14 17 9a5 5 0 00-5-5zM10 19.500h4', bank: 'M4 10l8-5 8 5zM6 10v7M10 10v7M14 10v7M18 10v7M4 19.500h16', sec: 'M6.500 11h11v8.500h-11zM9 11V8a3 3 0 016 0v3M12 14.500v2' };
 const sico = (k, c) => `<span class="ic" style="--k:${c}">${ico(SETI[k])}</span>`;
 const sRow = (attr, ic, t, sub = '', end = NEXT, cls = '') => `<button type="button" class="srow ${cls}" ${attr}>${ic}<span>${t}${sub ? `<small>${sub}</small>` : ''}</span>${end}</button>`;
 const sSw = (id, on, t, sub = '') => `<label class="srow"><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><input type="checkbox" class="sw" role="switch" id="${id}" ${on ? 'checked' : ''}></label>`;
@@ -567,6 +571,7 @@ function setDlg(page = '') {
     '': () => {
       show('Réglages', `<h3 class="sh">Affichage</h3>${sBox(sRow('data-p="btn"', `<span class="mini">${pic(kind)}</span>`, 'Bouton du milieu', ORBS[kind]), sRow('data-p="lim"', sico('lim', 'var(--c4)'), 'Couleurs et découvert', `Rouge sous ${eur0(lim.red)}, vert dès ${eur0(lim.green)}`))}
       <h3 class="sh">Alertes</h3>${sBox(sRow('data-p="app"', sico('app', 'var(--c1)'), 'Annonces dans l’appli', c.soon === false ? (c.recap === false ? 'Désactivées' : 'Bilan de la semaine') : `Paiements ${span7()} jours avant`), sRow('data-p="tel"', sico('tel', 'var(--c2)'), 'Rappels du téléphone', `${WHEN[r.days]}, à ${r.hour} h`))}
+      <h3 class="sh">Banques</h3>${sBox(sRow('data-p="bank"', sico('bank', 'var(--c3)'), 'Mes banques', bankSum()))}
       <h3 class="sh">Protection</h3>${sBox(sRow('data-p="sec"', sico('sec', 'var(--c6)'), 'Sécurité', lock ? `Code actif${bio ? ', Face ID ou empreinte' : ''}` : 'Aucun code'))}`);
       form.querySelectorAll('[data-p]').forEach(b => b.onclick = () => setDlg(b.dataset.p));
     },
@@ -599,10 +604,76 @@ function setDlg(page = '') {
       };
       $('#sA').onclick = remindDlg;
     },
+    bank: () => {
+      const on = Object.values(bank).some(B.linked), old = $('#bkPage') && $('#setMsg').textContent;
+      show('Mes banques', `<p class="note" id="bkPage">Lecture seule. Aucun virement n’est possible depuis l’appli.</p>${Object.entries(B.BANKS).map(([k, t]) => { const st = bank[k], need = B.needsLink(st);
+        return `<h3 class="sh">${t}</h3><p class="note bkst">${esc(B.status(st))}</p>${sBox(...(B.linked(st) ? st.accounts ?? [] : []).map(a => `<div class="srow bk"><span>${esc(B.accountName(a))}</span><b class="num">${a.bal == null ? '…' : eur(a.bal)}</b></div>`), sRow(`data-bk="${k}"`, '', !B.linked(st) ? 'Relier' : need ? 'Reconnecter' : 'Renouveler l’accord'), B.linked(st) && sRow(`data-bkoff="${k}"`, '', 'Déconnecter', '', '', 'danger'))}`; }).join('')}
+      ${on ? `${sBox(sRow('id="bkNow"', sico('bank', 'var(--c3)'), 'Actualiser', 'La banque limite à 4 lectures par jour', ''), canPush && sSw('bkP', pushOn(), 'Me prévenir d’une déconnexion', 'Sur cet appareil, même appli fermée'))}` : ''}`);
+      if (old) $('#setMsg').textContent = old;
+      form.querySelectorAll('[data-bk]').forEach(b => b.onclick = () => bankLink(b.dataset.bk));
+      form.querySelectorAll('[data-bkoff]').forEach(b => b.onclick = () => { if (b.dataset.sure) return bankOff(b.dataset.bkoff); b.dataset.sure = 1; b.querySelector('span').textContent = 'Toucher encore pour déconnecter'; });
+      if (on) $('#bkNow').onclick = bankRead;
+      form.onchange = async e => { if (e.target.id === 'bkP') { if (e.target.checked) await pushStart(); else await pushOff(); if ($('#bkP')) $('#bkP').checked = pushOn(); } };
+    },
     sec: () => show('Sécurité', lock ? `<p class="note">Ton code est demandé à chaque ouverture, et après 2 minutes en arrière-plan.</p>${sBox(sRow('data-a="lockNow"', sico('sec', 'var(--c6)'), 'Verrouiller maintenant', '', ''))}${sBox(sRow('data-a="pinNew"', '', 'Changer le code', K.size(lock) < K.LEN ? 'Passe à 6 chiffres, plus sûr' : ''), bioOk && sRow('data-a="bio"', '', 'Face ID ou empreinte', 'Sur cet appareil', `<span class="sw ${bio ? 'on' : ''}" aria-hidden="true"></span>`).replace('<button', `<button role="switch" aria-checked="${!!bio}"`))}${sBox(sRow('data-a="pinOff"', '', 'Supprimer le code', '', '', 'danger'))}`
       : `<p class="note">Un code à 6 chiffres protège l’appli, même si quelqu’un a ton téléphone en main.</p>${sBox(sRow('data-a="pinNew"', sico('sec', 'var(--c6)'), 'Créer un code'))}`),
   };
   P[page]();
+}
+
+/* ---------- Banques ---------- */
+const FB = 'https://www.gstatic.com/firebasejs/13.5.1/';
+async function bankCall(name, data = {}) {
+  const F = await import(`${FB}firebase-functions.js`), f = F.getFunctions(fbApp, 'europe-west1');
+  if (location.hostname === 'localhost') F.connectFunctionsEmulator(f, 'localhost', 5001);
+  return (await F.httpsCallable(f, name, { timeout: 3e5 })(data)).data;
+}
+const bankErr = e => ({ 'functions/not-found': 'Le serveur bancaire n’est pas encore installé.', 'functions/internal': 'Le serveur bancaire ne répond pas. Vérifie ta connexion.', 'functions/deadline-exceeded': 'La banque met trop de temps à répondre. Réessaie plus tard.' })[e.code] ?? (e.code?.startsWith('functions/') ? e.message : 'Impossible de joindre le serveur bancaire.');
+const bankSay = t => { if (dlg.open && $('#bkPage')) $('#setMsg').textContent = t; else toast(t); };
+const bankSum = () => { const l = Object.entries(B.BANKS).filter(([k]) => B.linked(bank[k])), bad = l.filter(([k]) => B.needsLink(bank[k])); return bad.length ? `${bad.map(x => x[1]).join(' et ')} à reconnecter` : l.length ? l.map(x => x[1]).join(' et ') : 'Aucune reliée'; };
+const bankCard = () => Object.entries(B.BANKS).map(([k, t]) => B.notice(bank[k], t)).filter(Boolean).map(n => `<div class="warn"><span>${esc(n.text)}</span><span><button data-a="banks">${n.act}</button></span></div>`).join('');
+let bankBusy = false;
+const bankDo = async (wait, fn) => { if (bankBusy) return; bankBusy = true; bankSay(wait); try { await fn(); } catch (e) { console.warn(e.code); bankSay(bankErr(e)); } finally { bankBusy = false; } };
+const bankGo = (k, name) => bankDo('Ouverture de ta banque…', async () => { const { url } = await bankCall('banqueConnecter', { bank: k, name }); if (!url?.startsWith('https://')) throw new Error('adresse'); location.href = url; });
+const bankLink = k => bankDo('Recherche de ta banque…', async () => {
+  const l = await bankCall('banqueListe', { bank: k });
+  if (!l.length) return bankSay('Cette banque n’est pas disponible pour le moment.');
+  const same = l.find(x => x.name === bank[k]?.name) ?? (l.length === 1 ? l[0] : null);
+  if (same) return void setTimeout(() => bankGo(k, same.name));
+  setDlg('bank'); bankSay('');
+  $('#bkPage').outerHTML = `<div id="bkPage"><h3 class="sh">Choisis ta région</h3><br>${sBox(...l.map((x, i) => sRow(`data-i="${i}"`, '', esc(x.name))))}</div>`; form.scrollTop = dlg.scrollTop = 0;
+  form.querySelectorAll('#bkPage ~ :not(#setMsg, .err)').forEach(x => { x.hidden = true; });
+  form.querySelectorAll('#bkPage [data-i]').forEach(b => b.onclick = () => bankGo(k, l[b.dataset.i].name));
+});
+const bankOff = k => bankDo('Déconnexion…', async () => { const { closed } = await bankCall('banqueDeconnecter', { bank: k }); bankSay(closed ? `${B.BANKS[k]} est déconnectée.` : `${B.BANKS[k]} est retirée de l’appli. Retire aussi l’accès dans l’espace client de ta banque.`); });
+const bankRead = () => bankDo('Lecture en cours…', async () => {
+  const r = Object.values(await bankCall('banqueLire')).filter(x => x.state !== 'off'), n = r.reduce((s, x) => s + x.added, 0);
+  bankSay(r.some(x => x.state === 'cut') ? 'Une banque est déconnectée.' : r.some(x => x.state === 'error') ? 'Une banque ne répond pas. L’appli réessaiera toute seule.' : r.length && r.every(x => x.quota) ? 'Limite du jour atteinte. Prochaine lecture automatique à 7 h ou 18 h.' : n ? `${n} ${n > 1 ? 'nouvelles opérations' : 'nouvelle opération'}.` : 'Tout est à jour.');
+});
+// Le code de retour ne sert qu'une fois : on le retire de l'adresse, puis on attend que l'appli soit déverrouillée
+let back = B.comeback(location.search);
+if (back) history.replaceState(null, '', location.pathname + location.hash);
+function bankBack() {
+  const b = back; back = null; if (!b) return;
+  if (b.error) return toast('Connexion à la banque annulée.');
+  bankDo('Connexion à ta banque…', async () => { const { bank: k, accounts } = await bankCall('banqueTerminer', b); toast(`${B.BANKS[k]} est reliée, ${accounts} ${accounts > 1 ? 'comptes' : 'compte'}. Lecture en cours…`); await bankCall('banqueLire'); setDlg('bank'); });
+}
+
+/* Alerte de déconnexion, envoyée par le serveur même quand l'appli est fermée */
+const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushOn = () => canPush && !!K.store.get('push') && Notification.permission === 'granted';
+const pushTools = async () => { const M = await import(`${FB}firebase-messaging.js`); return { M, m: M.getMessaging(fbApp) }; };
+async function pushStart() {
+  if (await Notification.requestPermission() !== 'granted') return bankSay('Notifications refusées. Autorise-les dans les réglages du navigateur, puis réessaie.');
+  try {
+    await navigator.serviceWorker.register('sw.js'); const serviceWorkerRegistration = await navigator.serviceWorker.ready, { M, m } = await pushTools();
+    const token = await M.getToken(m, { serviceWorkerRegistration }), id = K.store.get('push') || newId();
+    await setDoc(doc(db, 'config', 'push'), { t: { [id]: { token, at: Date.now() } } }, { merge: true }); K.store.set('push', id); bankSay('Alerte activée sur cet appareil.');
+  } catch (e) { console.warn(e); bankSay('L’alerte n’a pas pu être activée ici. L’appli te préviendra quand même à l’ouverture.'); }
+}
+async function pushOff() {
+  const id = K.store.get('push'); if (!id) return; K.store.set('push', null);
+  try { await setDoc(doc(db, 'config', 'push'), { t: { [id]: deleteField() } }, { merge: true }); const { M, m } = await pushTools(); await M.deleteToken(m); } catch (e) { console.warn(e); }
 }
 
 function goalDlg() {
@@ -933,7 +1004,7 @@ const A = {
   bio: () => { if (K.bioOn(S.config.lock)) { K.bioOff(); render(); if (dlg.open) setDlg('sec'); toast('Désactivé sur cet appareil.'); } else confirmPin(async () => { try { await K.bioAdd(S.config.lock); unlock(); toast('Activé sur cet appareil.'); } catch { unlock(); toast('L’activation n’a pas abouti.'); } }); },
   logout, install,
   slice: (d, b) => { const p = b.closest('.pie'); sel[p.id] = sel[p.id] === d.key ? '' : d.key; center(p, sel[p.id]); },
-  goal: goalDlg, buy: d => buyDlg(d.id), scan: () => { picker.setAttribute('capture', 'environment'); picker.click(); }, scanFile: () => { picker.removeAttribute('capture'); picker.click(); }, wero: weroDlg, spin: turn, recap: recapDlg, remind: remindDlg, settings: () => setDlg(),
+  goal: goalDlg, buy: d => buyDlg(d.id), scan: () => { picker.setAttribute('capture', 'environment'); picker.click(); }, scanFile: () => { picker.removeAttribute('capture'); picker.click(); }, wero: weroDlg, spin: turn, recap: recapDlg, remind: remindDlg, settings: () => setDlg(), banks: () => setDlg('bank'),
   wheelOk: () => { const m = C.monday(); guard(setDoc(doc(db, 'config', 'main'), { wheel: { [m]: { ok: true } } }, { merge: true })); burst(); toast('Défi réussi, une étoile de plus.', () => guard(setDoc(doc(db, 'config', 'main'), { wheel: { [m]: { ok: deleteField() } } }, { merge: true }))); },
   cut: d => { cuts[d.id] = +d.n; render(); }, link: linkDlg,
   seen: d => { const e = S.conso[cur].e[d.id]; saveConso(cur, { [d.id]: { ok: !e.ok } }); },

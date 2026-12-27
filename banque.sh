@@ -50,7 +50,7 @@ elif [ "${#KEYS[@]}" = 0 ]; then stop "Importe ton fichier .pem : menu ⋮ de Cl
 else stop "Plusieurs fichiers .pem trouvés. Garde seulement celui de Mooty Money : ${KEYS[*]}"; fi
 
 say "4/5 Services Google"
-gcloud services enable cloudfunctions.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com run.googleapis.com eventarc.googleapis.com pubsub.googleapis.com cloudscheduler.googleapis.com fcm.googleapis.com --project "$PROJECT" --quiet
+gcloud services enable cloudfunctions.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com run.googleapis.com eventarc.googleapis.com pubsub.googleapis.com cloudscheduler.googleapis.com fcm.googleapis.com fcmregistrations.googleapis.com firebaseinstallations.googleapis.com --project "$PROJECT" --quiet
 
 say "5/5 Mise en ligne du serveur (quelques minutes)"
 (cd functions && npm ci --no-audit --no-fund --loglevel=error)
