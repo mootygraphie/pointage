@@ -231,7 +231,7 @@ document.querySelector('nav').addEventListener('click', e => { const a = e.targe
 
 let lastStars = null, lastView = '';
 function render() {
-  if (turning) return; found = null; S.live = null; S.live = Object.keys(bank).length ? R.live(S, bankTx, bankOpts(), finds().list) : null;
+  if (turning) return; found = null; S.live = null; S.live = false ? R.live(S, bankTx, bankOpts(), finds().list) : null;
   if (!S.items.length) { $('#main').innerHTML = welcome(); return; }
   cur ??= startMonth(); core(); fillBox();
   const [n] = doneCount(cur); if (lastStars?.m === cur && n > lastStars.n && lastStars.k === S.items.length) burst(); lastStars = { m: cur, n, k: S.items.length };
@@ -807,7 +807,7 @@ function accept(ps, auto = false) {
 
 /* Pointage automatique : seulement ce qui est sûr, une fois les données relues sur le serveur */
 let autoT, autoFresh = false, autoBusy = false;
-const autoOn = () => !bankCfg.hand;
+const autoOn = () => false;
 function autoSoon() { clearTimeout(autoT); autoT = setTimeout(autoRun, 1200); }
 async function autoRun() {
   const ready = () => open && !document.hidden && !dlg.open && S.items.length && ['i', 'm', 'c', 'x', 't', 'g'].every(k => loaded[k]) && autoOn();
