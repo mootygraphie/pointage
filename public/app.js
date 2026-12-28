@@ -95,7 +95,7 @@ function unlock() { open = true; stage = ''; $('#lock').hidden = true; $('#lock'
 /** Appelé à chaque lecture de la configuration, tant que l'appli est fermée */
 function lockGate() {
   if (open || stage === 'new') return;
-  if (S.config.lock) { if (stage !== 'ask') askPin(); } else if (Date.now() > (K.store.get('pinLater') ?? 0)) { if (stage !== 'new') newPin(unlock, true); } else unlock();
+  if (S.config.lock) { if (stage === 'ask') return; const pass = K.passOk(kept, S.config.lock); kept = null; if (pass) unlock(); else askPin(); } else if (Date.now() > (K.store.get('pinLater') ?? 0)) { if (stage !== 'new') newPin(unlock, true); } else unlock();
 }
 function askPin() {
   stage = 'ask'; const bio = K.bioOn(S.config.lock);
@@ -131,11 +131,15 @@ function confirmPin(then) {
   showLock({ title: 'Ton code actuel', len: K.size(S.config.lock), text: 'Pour confirmer que c’est bien toi', extra: '<button data-p="no" class="link">Annuler</button>', onPin: async v => { if (K.wait()) return ''; if (await K.check(v, S.config.lock)) { then(); return null; } return 'Ce n’est pas le bon code.'; }, actions: { timed: true, no: unlock } });
 }
 document.addEventListener('keydown', e => { if (!$('#lock').hidden && !e.ctrlKey && !e.metaKey) $('#lock').onkey?.(e); });
-let away = 0;
-document.addEventListener('visibilitychange', () => {
-  const l = S.config.lock; document.body.classList.toggle('veil', document.hidden && !!l && open);
-  if (document.hidden) away = Date.now(); else if (l && open && Date.now() - away > 12e4) { open = false; askPin(); }
-});
+/** Sans activité, l'appli se verrouille, qu'elle soit à l'écran ou en arrière-plan */
+let seen = Date.now();
+const idle = () => { if (S.config.lock && open && Date.now() - seen >= K.IDLE) { open = false; askPin(); } };
+for (const t of ['pointerdown', 'pointermove', 'touchmove', 'wheel', 'keydown', 'input']) addEventListener(t, () => { idle(); seen = Date.now(); }, { capture: true, passive: true });
+setInterval(idle, 5000);
+document.addEventListener('visibilitychange', () => { document.body.classList.toggle('veil', document.hidden && !!S.config.lock && open); if (!document.hidden) idle(); });
+// Actualiser la page ne redemande pas le code. Une appli fermée puis rouverte n'est pas une actualisation : le code revient.
+let kept = K.takePass();
+addEventListener('pagehide', () => { if (open && S.config.lock) K.keepPass(S.config.lock, seen); });
 
 function listen() {
   unsubs = [onSnapshot(doc(db, 'config', 'main'), { includeMetadataChanges: true }, s => { if (!s.exists() && s.metadata.fromCache) return; S.config = s.data() ?? {}; loaded.c = true; if (open) got(); else lockGate(); }, fail)];
@@ -713,7 +717,7 @@ function setDlg(page = '') {
         // Un seul compte courant : l'ancien prend le rôle laissé par le nouveau
         const id = e.target.dataset.role, all = R.roles(bank, bankCfg.roles), old = e.target.value === 'courant' && Object.keys(all).find(k => k !== id && all[k] === 'courant'); saveRoles({ [id]: e.target.value, ...(old && { [old]: all[id] === 'courant' ? 'tirelire' : all[id] }) }); } if (e.target.id === 'bkA') guard(setDoc(doc(db, 'config', 'bank'), { hand: !e.target.checked }, { merge: true })); if (e.target.dataset.pot) { guard(setDoc(doc(db, 'config', 'bank'), { names: { [e.target.dataset.pot]: e.target.value.trim() } }, { merge: true })); $('#setMsg').textContent = 'Libellé enregistré.'; } if (e.target.id === 'bkP') { if (e.target.checked) await pushStart(); else await pushOff(); if ($('#bkP')) $('#bkP').checked = pushOn(); } };
     },
-    sec: () => show('Sécurité', lock ? `<p class="note">Ton code est demandé à chaque ouverture, et après 2 minutes en arrière-plan.</p>${sBox(sRow('data-a="lockNow"', sico('sec', 'var(--c6)'), 'Verrouiller maintenant', '', ''))}${sBox(sRow('data-a="pinNew"', '', 'Changer le code', K.size(lock) < K.LEN ? 'Passe à 6 chiffres, plus sûr' : ''), bioOk && sRow('data-a="bio"', '', 'Face ID ou empreinte', 'Sur cet appareil', `<span class="sw ${bio ? 'on' : ''}" aria-hidden="true"></span>`).replace('<button', `<button role="switch" aria-checked="${!!bio}"`))}${sBox(sRow('data-a="pinOff"', '', 'Supprimer le code', '', '', 'danger'))}`
+    sec: () => show('Sécurité', lock ? `<p class="note">Ton code est demandé à chaque ouverture, et après 4 minutes sans activité. Actualiser la page ne le redemande pas.</p>${sBox(sRow('data-a="lockNow"', sico('sec', 'var(--c6)'), 'Verrouiller maintenant', '', ''))}${sBox(sRow('data-a="pinNew"', '', 'Changer le code', K.size(lock) < K.LEN ? 'Passe à 6 chiffres, plus sûr' : ''), bioOk && sRow('data-a="bio"', '', 'Face ID ou empreinte', 'Sur cet appareil', `<span class="sw ${bio ? 'on' : ''}" aria-hidden="true"></span>`).replace('<button', `<button role="switch" aria-checked="${!!bio}"`))}${sBox(sRow('data-a="pinOff"', '', 'Supprimer le code', '', '', 'danger'))}`
       : `<p class="note">Un code à 6 chiffres protège l’appli, même si quelqu’un a ton téléphone en main.</p>${sBox(sRow('data-a="pinNew"', sico('sec', 'var(--c6)'), 'Créer un code'))}`),
   };
   P[page]();

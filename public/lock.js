@@ -23,6 +23,15 @@ export async function check(pin, lock) {
   return false;
 }
 
+/** Durée sans activité avant de redemander le code */
+export const IDLE = 4 * 6e4;
+/** Laissez-passer d'une actualisation : propre à l'onglet, lu une seule fois, valable tant que les 4 minutes ne sont pas écoulées */
+export const keepPass = (lock, at) => { try { sessionStorage.pass = JSON.stringify({ at, salt: lock.salt }); } catch { /* stockage bloqué */ } };
+export function takePass() {
+  try { const p = JSON.parse(sessionStorage.pass ?? 'null'); sessionStorage.removeItem('pass'); return performance.getEntriesByType('navigation')[0]?.type === 'reload' ? p : null; } catch { return null; }
+}
+export const passOk = (p, lock) => !!p && p.salt === lock.salt && Date.now() - p.at < IDLE;
+
 export const bioReady = async () => { try { return !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch { return false; } };
 export const bioOn = lock => { const b = box.get('bio'); return !!b && b.salt === lock?.salt; };
 export const bioOff = () => box.set('bio', null);
