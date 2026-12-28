@@ -40,6 +40,12 @@ export function firstMonth(S, fallback) {
 /** Abonnement payé avec le compte conso : il compte dans le budget CB, jamais dans le compte courant */
 export const isSub = i => i.acc === 'conso';
 
+/** Libellé personnalisé (lib) d'une ligne pointée ou d'un achat, sinon son nom. Il ne vaut que pour cette fois. */
+export const lineName = l => l.done?.lib || l.item.name;
+export const buyName = e => e.lib || e.n || e.c;
+/** Dans les totaux, une dépense qui revient garde un seul nom */
+const totalName = l => l.item.count === 1 ? lineName(l) : l.item.name;
+
 /** Lignes du compte courant */
 export function monthLines(S, m) {
   const mo = S.months[m] ?? {};
@@ -128,7 +134,7 @@ export function stats(S, months, doneOnly = false) {
       if (l.skip || (doneOnly && !l.done)) continue;
       if (l.item.dir === 'in') { income += l.amount; continue; }
       const c = cats[l.item.cat] ??= { total: 0, items: {} };
-      c.total += l.amount; c.items[l.item.name] = (c.items[l.item.name] ?? 0) + l.amount;
+      c.total += l.amount; c.items[totalName(l)] = (c.items[totalName(l)] ?? 0) + l.amount;
       byCat[l.item.cat] = (byCat[l.item.cat] ?? 0) + l.amount;
       out += l.amount; tot += l.amount;
       if (l.item.kind === 'savings') savings += l.amount;
@@ -154,7 +160,7 @@ export function extras(S, months, dir = 'out') {
   const cats = new Map(); let n = 0;
   for (const m of months) for (const l of monthLines(S, m)) {
     const amount = excess(l), c = dir === 'in' ? 'Rentrées' : l.item.cat; if (l.skip || !amount || (l.item.dir === 'in') !== (dir === 'in')) continue;
-    (cats.get(c) ?? cats.set(c, []).get(c)).push({ name: l.item.name, amount, m }); n++;
+    (cats.get(c) ?? cats.set(c, []).get(c)).push({ name: lineName(l), amount, m }); n++;
   }
   const out = [...cats].map(([name, items]) => ({ name, total: sum(items), items: items.sort((a, b) => b.amount - a.amount) })).sort((a, b) => b.total - a.total);
   return { n, total: r2(out.reduce((s, c) => s + c.total, 0)), cats: out };
@@ -310,10 +316,10 @@ export function analysis(S, months, doneOnly = false, today = isoDay()) {
     for (const l of monthLines(S, m)) {
       if (l.skip || l.item.dir === 'in' || l.item.kind === 'savings' || (doneOnly && !l.done)) continue;
       if (l.item.id === cb) { open += Math.max(0, l.amount - conso(S, m, today).spent); continue; }
-      put(l.item.id, l.item.name, l.item.cat, l.amount, isEssential(l.item.name, l.item.cat, l.item.ess), true);
+      put(l.item.id, totalName(l), l.item.cat, l.amount, isEssential(l.item.name, l.item.cat, l.item.ess), true);
     }
     for (const e of conso(S, m, today).list) {
-      const name = e.n || e.c; put(`cb:${name.toLowerCase()}|${e.c}`, name, e.c, e.a, isEssential(name, e.c, e.s), !!e.sub);
+      const name = buyName(e); put(`cb:${name.toLowerCase()}|${e.c}`, name, e.c, e.a, isEssential(e.n || e.c, e.c, e.s), !!e.sub);
       if (e.sub) continue;
       buys++; week[toDate(e.d).getDay()] += e.a;
       if (e.n) { const p = places.get(e.n.toLowerCase()) ?? places.set(e.n.toLowerCase(), { name: e.n, n: 0, total: 0 }).get(e.n.toLowerCase()); p.n++; p.total = r2(p.total + e.a); }
@@ -418,7 +424,7 @@ export function recap(S, today = isoDay()) {
   const budget = Object.entries(days).reduce((s, [m, n]) => { const b = conso(S, m, today).budget; return b == null || s == null ? null : s + b / daysIn(m) * n; }, 0);
   const spent = r2(bs.reduce((s, e) => s + e.a, 0)), top = [...bs].sort((a, b) => b.a - a.a)[0] ?? null;
   return { mon, end, any: bs.length + ticked.length > 0, calm: quiet(S, mon, eve), calmPrev: prev >= start ? quiet(S, prev, mon) : null, buys: bs.length, spent, budget: budget == null ? null : r2(budget),
-    non: r2(bs.filter(e => !isEssential(e.n || e.c, e.c, e.s)).reduce((s, e) => s + e.a, 0)), top: top && { name: top.n || top.c, a: top.a, ess: isEssential(top.n || top.c, top.c, top.s) },
+    non: r2(bs.filter(e => !isEssential(e.n || e.c, e.c, e.s)).reduce((s, e) => s + e.a, 0)), top: top && { name: buyName(top), a: top.a, ess: isEssential(top.n || top.c, top.c, top.s) },
     ticked: new Set(ticked.map(x => x[0])).size, saved: r2(ticked.reduce((s, [, d]) => s + (d.livret ?? 0) + (d.tirelire ?? 0), 0)), next: upcoming(S, today, 7).soon };
 }
 

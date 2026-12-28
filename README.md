@@ -40,3 +40,5 @@ Un abonnement payé avec le compte conso est une ligne de `items` avec `acc: 'co
 `public/rapproche.js` propose de relier les opérations aux dépenses, au salaire, aux épargnes et aux achats. Rien n'est écrit sans validation. Une opération reliée est notée dans le pointage (`tx`), donc dépointer la libère. Tests : `tests/rapproche.test.mjs`.
 
 `public/mouvements.js` réunit les mouvements des deux comptes, passés (`bankTx`, plus ce qui est noté à la main) et à venir (`bank/{banque}.next`, complété par les dépenses prévues). Un virement entre les deux comptes ne compte qu'une fois. Tests : `tests/mouvements.test.mjs`.
+
+Un libellé personnalisé (`lib`) remplace le nom d'une opération, pour cette fois seulement. Il est gardé avec l'opération (`bankTx`) et avec la ligne pointée (`months.done`) ou l'achat (`conso.e`) qu'elle est seule à pointer. Le nom d'origine n'est jamais modifié.

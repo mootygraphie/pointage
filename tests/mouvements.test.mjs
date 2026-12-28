@@ -37,3 +37,12 @@ test('annoncé par la banque : la dépense prévue n’est pas doublée', () => 
 test('annonce déjà passée dans les opérations : elle disparaît', () => { const x = t('n1', 'cc', '2027-01-14', -77, 'PRLV MUTUELLE'); assert.ok(!next(state(), bank({ bp: [x] }), [x]).some(e => e.st === 'bank')); });
 test('nom proche mais autre compte ou autre sens : pas confondu', () => { const l = next(state(), bank({ bo: [t('n1', 'bo', '2027-01-16', -30, 'CB BOX INTERNET')], bp: [t('n2', 'cc', '2027-01-16', 25, 'REMB BOX INTERNET')] })); assert.equal(l.filter(x => x.st === 'bank').length, 2); assert.ok(l.some(x => x.st === 'app' && x.name === 'Box internet')); });
 test('déjà proposée au pointage : elle quitte les mouvements à venir', () => { const S = state(), b = bank(), txs = [t('1', 'cc', '2027-01-05', -600, 'PRLV LOYER')], props = R.propose(S, txs, { bank: b }, T); assert.ok(next(S).some(x => x.name === 'Loyer' && x.n < 0)); assert.ok(!V.next(S, txs, { bank: b, props }, T).some(x => x.name === 'Loyer' && x.n < 0)); });
+test('libellé personnalisé : il remplace le nom, sinon le nom d’origine reste', () => {
+  const S = state(); S.months['2027-01'] = { done: { box: { at: at('2027-01-10'), tx: ['2'], lib: 'Box du chalet' }, div: { at: at('2027-01-09'), lib: 'Piles' } } }; S.conso['2027-01'] = { e: { a: { d: '2027-01-08', a: 12, c: 'Restos', n: 'Pizza', at: 1, lib: 'Anniversaire' } } };
+  const l = past(S, [t('1', 'cc', '2027-01-05', -600, 'PRLV LOYER', { lib: 'Loyer studio' }), t('2', 'cc', '2027-01-10', -30, 'PRLV XZ'), t('3', 'bo', '2027-01-11', -5, 'CB BAR')]);
+  assert.deepEqual(l.map(x => [x.name, x.base, x.ref?.k ?? null, x.tx?.id ?? null]), [['Bar', 'Bar', null, '3'], ['Box du chalet', 'Box internet', 'done', '2'], ['Piles', 'Divers', 'done', null], ['Anniversaire', 'Pizza', 'buy', null], ['Loyer studio', 'Loyer', null, '1']]);
+});
+test('libellé : une opération qui pointe tout un groupe ne renomme aucune de ses lignes', () => {
+  const S = state(); S.months['2027-01'] = { done: { box: { at: at('2027-01-10'), tx: ['1'] }, div: { at: at('2027-01-10'), tx: ['1'] } } };
+  const [x] = past(S, [t('1', 'cc', '2027-01-10', -50, 'PRLV GROUPE', { lib: 'Maison' })]); assert.deepEqual([x.name, x.ref], ['Maison', null]);
+});
