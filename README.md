@@ -22,7 +22,7 @@ Si tu modifies `firestore.rules`, relance `bash installer.sh` : GitHub ne publie
 
 ## Code d'accès
 
-Le code à 6 chiffres et l'empreinte (WebAuthn) verrouillent l'écran de l'appli. Le code n'est jamais enregistré en clair : seule une empreinte PBKDF2 salée va dans `config/main`. La protection des données elles-mêmes repose sur la connexion Google et `firestore.rules`.
+Le code à 6 chiffres et l'empreinte (WebAuthn) verrouillent l'écran de l'appli. Il est redemandé à chaque ouverture et après 4 minutes sans activité, mais pas quand on actualise la page. Le code n'est jamais enregistré en clair : seule une empreinte PBKDF2 salée va dans `config/main`. La protection des données elles-mêmes repose sur la connexion Google et `firestore.rules`.
 
 ## Scan de ticket et rappels
 
