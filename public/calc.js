@@ -46,7 +46,7 @@ export function monthLines(S, m) {
   return S.items.filter(i => active(i, m) && !isSub(i)).map(i => {
     const done = mo.done?.[i.id] ?? null;
     const amount = i.kind === 'savings' && done ? r2(done.livret + done.tirelire) : amountAt(i, m, mo);
-    return { item: i, amount, done, skip: !!mo.skip?.[i.id], nth: i.count > 1 ? idx(m) - idx(i.from) + 1 : 0 };
+    return { item: i, amount, done, skip: !!mo.skip?.[i.id], nth: i.count > 1 ? idx(m) - idx(i.from) + 1 : 0, ...(i.kind === 'salary' && { usual: amountAt(i, m, null) }) };
   });
 }
 
@@ -144,12 +144,17 @@ export function stats(S, months, doneOnly = false) {
 /** Dépense ponctuelle du compte courant : rien ne la prévoyait. Une fois pointée, tout son montant est en excès. C'est une étiquette, elle ne change aucun total.
     plan : paiement prévu devenu unique (reporté d'un mois, dernière mensualité changée de compte). */
 export const isExtra = i => i.kind === 'line' && i.dir !== 'in' && i.count === 1 && !isSub(i) && !i.plan;
-export const inExcess = l => !!l.done && !!l.item && isExtra(l.item);
-export function extras(S, months) {
+export const inExcess = l => !!l.done && !!l.item && (isExtra(l.item) || isGain(l));
+/** Rentrée autre que le salaire : excès positif. L'argent repris sur l'épargne n'en est pas un. */
+const isGain = l => l.item.kind === 'line' && l.item.dir === 'in' && !l.done.pot;
+/** Part en excès d'une ligne : tout son montant, ou ce que le salaire dépasse de son montant habituel */
+export const excess = l => inExcess(l) ? l.amount : l.done && l.usual != null ? r2(Math.max(0, l.amount - l.usual)) : 0;
+/** dir : 'out' pour les dépenses par catégorie, 'in' pour les rentrées, toutes ensemble */
+export function extras(S, months, dir = 'out') {
   const cats = new Map(); let n = 0;
   for (const m of months) for (const l of monthLines(S, m)) {
-    if (l.skip || !l.amount || !inExcess(l)) continue;
-    (cats.get(l.item.cat) ?? cats.set(l.item.cat, []).get(l.item.cat)).push({ name: l.item.name, amount: l.amount, m }); n++;
+    const amount = excess(l), c = dir === 'in' ? 'Rentrées' : l.item.cat; if (l.skip || !amount || (l.item.dir === 'in') !== (dir === 'in')) continue;
+    (cats.get(c) ?? cats.set(c, []).get(c)).push({ name: l.item.name, amount, m }); n++;
   }
   const out = [...cats].map(([name, items]) => ({ name, total: sum(items), items: items.sort((a, b) => b.amount - a.amount) })).sort((a, b) => b.total - a.total);
   return { n, total: r2(out.reduce((s, c) => s + c.total, 0)), cats: out };
@@ -347,7 +352,7 @@ export function health(S, m, today = isoDay()) {
 /** Avancement d'une section, en montant. full : tout est passé. over : dépenses en excès déjà passées ; comparé au seul prévu, pct peut alors dépasser 100. null si rien n'était prévu. */
 export function progress(lines) {
   const n = lines.length, k = lines.filter(l => l.done).length, tot = r2(lines.reduce((s, l) => s + l.amount, 0)), ok = r2(lines.filter(l => l.done).reduce((s, l) => s + l.amount, 0));
-  const over = sum(lines.filter(inExcess)), base = r2(tot - over), full = n > 0 && k === n, p = base > 0 ? Math.floor(r2(ok / base * 100)) : null;
+  const over = r2(lines.reduce((s, l) => s + excess(l), 0)), base = r2(tot - over), full = n > 0 && k === n, p = base > 0 ? Math.floor(r2(ok / base * 100)) : null;
   return { n, k, tot, ok, over, full, left: r2(tot - ok), pct: over ? p && full ? Math.max(101, p) : p : full ? 100 : Math.min(99, Math.floor(tot > 0 ? ok / tot * 100 : n ? k / n * 100 : 0)) };
 }
 

@@ -48,6 +48,8 @@ export function guessCat(t, S, rules = {}) {
   return { c: MCC[t.mcc] ?? WORDS.find(([, re]) => re.test(n))?.[0] ?? 'Autre', n: niceName(t), known: false };
 }
 
+/** Tous les mots du nom de l'employeur sont dans le libellé */
+const paidBy = (sal, label) => { const w = plain(sal.payer).match(/[A-Z0-9]+/g) ?? [], l = new Set(plain(label).match(/[A-Z0-9]+/g)); return w.length > 0 && w.every(x => l.has(x)); };
 export const nameHit = (name, label) => { const l = new Set(words(label)); return words(name).some(w => w.length > 2 && l.has(w)); };
 
 /** Part du nom retrouvée dans le libellé, de 0 à 1 : « Musique Plus » passe devant « Vidéo Plus » */
@@ -116,11 +118,13 @@ export function propose(S, txs, { bank, chosen, rules = {}, names }, today = C.i
       const m = +t.d.slice(8) >= 20 ? C.add(ym(t.d), 1) : ym(t.d);
       if (m < first || m > last || !C.active(sal, m) || taken.has(t.id)) continue;
       const mo = S.months[m] ?? {}, want = C.amountAt(sal, m, mo), rule = rules[labelKey(t.n)]?.i === sal.id, word = /SALAIRE|\bPAIE\b|\bPAYE\b|REMUNERATION|TRAITEMENT/.test(plain(t.n)), near = want > 0 && Math.abs(t.a - want) <= want * .3;
-      if (!(rule || same(t.a, want) || (word && (near || !want)))) continue;
+      // Employeur indiqué par l'utilisateur : le salaire peut être bien plus haut que d'habitude, pas un petit remboursement
+      const boss = paidBy(sal, t.n) && t.a >= want * .7;
+      if (!(boss || rule || same(t.a, want) || (word && (near || !want)))) continue;
       if (mo.done?.[sal.id]) { if (!mo.done[sal.id].tx && gap(start[m], t.d) <= 10) { start[m] = t.d; take({ kind: 'link', txs: [t], m, ids: [sal.id], name: sal.name, sure: true }); } continue; }
       if (start[m]) continue;
       start[m] = t.d;
-      take({ kind: 'salary', txs: [t], m, item: sal, name: sal.name, amount: t.a, opening: mo.opening == null ? before(t) : null, sure: near && (word || rule) });
+      take({ kind: 'salary', txs: [t], m, item: sal, name: sal.name, amount: t.a, opening: mo.opening == null ? before(t) : null, sure: boss || (near && (word || rule)) });
     }
   }
   /** Solde de la banque moins tout ce qui est passé depuis le salaire, salaire compris */

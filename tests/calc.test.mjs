@@ -110,3 +110,11 @@ test('avancement : dépasse 100 % une fois l’excès pointé', () => {
   assert.deepEqual(p(l(400, {}), l(35, null, 1)), [91, false, 0]); assert.deepEqual(p(l(400, {}), l(35, {}, 1)), [108, true, 35]);
   assert.deepEqual(p(l(45, null), l(60, {}, 1)), [133, false, 60]); assert.deepEqual(p(l(180, {}, 1)), [null, true, 180]); assert.deepEqual(p(l(900, {}), l(1, {}, 1)), [101, true, 1]);
 });
+test('rentrées : hors salaire en excès positif, salaire seulement au-delà de l’habituel', () => {
+  const S = state(), M = ['2027-01'], inn = (id, a) => L(id, a, { dir: 'in', from: '2027-01', count: 1, amounts: [{ from: '2027-01', amount: a }] }); S.items.push(inn('prime', 90), inn('vente', 40), inn('repris', 50));
+  const p = () => { const r = C.progress(C.view(S, M[0]).ins); return [r.pct, r.full, r.over]; };
+  S.months[M[0]] = { done: { sal: { at: 1 } } }; assert.equal(C.extras(S, M, 'in').n, 0); assert.deepEqual(p(), [91, false, 0]);
+  S.months[M[0]].done = { sal: { at: 1 }, prime: { at: 1 }, vente: { at: 1 }, repris: { at: 1, pot: 'tirelire' } }; assert.deepEqual(p(), [106, true, 130]);
+  S.months[M[0]].amt = { sal: 2100 }; const x = C.extras(S, M, 'in'); assert.deepEqual([x.n, x.total, x.cats.length, x.cats[0].items[0]], [3, 230, 1, { name: 'sal', amount: 100, m: M[0] }]);
+  assert.equal(C.extras(S, M).n, 0); S.months[M[0]].amt = { sal: 1900 }; assert.equal(C.extras(S, M, 'in').total, 130);
+});

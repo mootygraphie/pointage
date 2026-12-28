@@ -15,7 +15,7 @@ export function account(bank, role, want) {
 /** Ce que chaque opération reliée a pointé : id d'opération -> { name, cat } */
 function links(S) {
   const by = new Map(S.items.map(i => [i.id, i])), out = new Map();
-  for (const mo of Object.values(S.months)) for (const [id, d] of Object.entries(mo.done ?? {})) for (const t of d?.tx ?? []) if (by.has(id)) out.set(t, { name: by.get(id).name, cat: by.get(id).dir === 'in' ? 'Rentrées' : by.get(id).cat, extra: C.isExtra(by.get(id)) });
+  for (const mo of Object.values(S.months)) for (const [id, d] of Object.entries(mo.done ?? {})) for (const t of d?.tx ?? []) if (by.has(id)) out.set(t, { name: by.get(id).name, cat: by.get(id).dir === 'in' ? 'Rentrées' : by.get(id).cat, extra: C.inExcess({ item: by.get(id), done: d }) });
   for (const mo of Object.values(S.months)) for (const [t, x] of Object.entries(mo.moves ?? {})) out.set(t, { name: R.moveName(x), cat: 'Épargne' });
   for (const x of Object.values(S.conso ?? {})) for (const e of Object.values(x.e ?? {})) for (const t of e.tx ?? []) out.set(t, { name: e.n || e.c, cat: e.c });
   return out;
@@ -23,7 +23,7 @@ function links(S) {
 
 /**
  * Mouvements passés, le plus récent d'abord : [{ id, d, a, acc, name, cat, st }].
- * extra : dépense ponctuelle pointée, en excès. acc : courant | conso | both (virement de l'un à l'autre, compté une fois) ; st : ok | todo (à vérifier) | no (ignoré) | old (avant l'appli) | hand (noté à la main, pas encore vu à la banque).
+ * extra : en excès, dépense ponctuelle ou rentrée hors salaire. acc : courant | conso | both (virement de l'un à l'autre, compté une fois) ; st : ok | todo (à vérifier) | no (ignoré) | old (avant l'appli) | hand (noté à la main, pas encore vu à la banque).
  */
 export function past(S, txs, { bank, chosen }, props = [], today = C.isoDay()) {
   const role = R.roles(bank, chosen), all = R.followed(txs, role), pair = R.pairs(all, role), link = links(S), todo = new Map(), out = [], first = C.firstMonth(S, today.slice(0, 7));
@@ -39,7 +39,7 @@ export function past(S, txs, { bank, chosen }, props = [], today = C.isoDay()) {
   const wait = new Set(props.filter(p => ['link', 'buy', 'sub', 'save'].includes(p.kind)).flatMap(p => (p.ids ?? [p.id ?? p.item?.id]).map(i => `${p.m}|${i}`)));
   for (const m of Object.keys(S.months)) for (const l of C.monthLines(S, m)) if (l.done && !l.done.tx?.length && l.amount && at(l.done) <= today && !wait.has(`${m}|${l.item.id}`)) {
     const both = l.item.id === C.consoItem(S)?.id;
-    out.push({ id: `${m}|${l.item.id}`, d: at(l.done), a: l.item.dir === 'in' ? l.amount : -l.amount, acc: both ? 'both' : 'courant', name: l.item.name, cat: l.item.dir === 'in' ? 'Rentrées' : both ? 'Virement' : l.item.cat, st: 'hand', extra: C.isExtra(l.item) });
+    out.push({ id: `${m}|${l.item.id}`, d: at(l.done), a: l.item.dir === 'in' ? l.amount : -l.amount, acc: both ? 'both' : 'courant', name: l.item.name, cat: l.item.dir === 'in' ? 'Rentrées' : both ? 'Virement' : l.item.cat, st: 'hand', extra: C.inExcess(l) });
   }
   for (const [m, x] of Object.entries(S.conso ?? {})) for (const [id, e] of Object.entries(x.e ?? {})) if (!e.tx?.length && e.d <= today && !wait.has(`${m}|${id}`)) out.push({ id: `${m}|${id}`, d: e.d, a: -e.a, acc: 'conso', name: e.n || e.c, cat: e.c, st: 'hand' });
   return out.sort((x, y) => x.d < y.d ? 1 : x.d > y.d ? -1 : 0);

@@ -268,7 +268,7 @@ function row(g, last) {
   if (!many && l.nth) bits.push(`mensualité ${l.nth} sur ${l.item.count}`);
   if (done) { bits.push(`pointé le ${new Date(l.done.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`); if (l.item.kind === 'savings') bits.push(`livret ${eur(l.done.livret)}, tirelire ${eur(l.done.tirelire)}`); }
   else if (g.when) bits.push(`${g.when.sure ? 'prévu le' : 'vers le'} ${dayName(g.when.date, g.when.date.startsWith(cur) ? { day: 'numeric' } : { day: 'numeric', month: 'long' })}`);
-  return `<div class="row ${last ? 'last' : ''}"><button class="tick ${done ? 'done' : ''} ${ex ? 'ex' : ''}" id="t-${esc(l.item.id)}" data-a="${done ? 'untick' : 'tick'}" data-id="${esc(ids)}" aria-label="${done ? 'Dépointer' : 'Pointer'} ${esc(g.name)}">${CHECK}</button>
+  return `<div class="row ${last ? 'last' : ''} ${l.item.dir === 'in' ? 'plus' : ''}"><button class="tick ${done ? 'done' : ''} ${ex ? 'ex' : ''}" id="t-${esc(l.item.id)}" data-a="${done ? 'untick' : 'tick'}" data-id="${esc(ids)}" aria-label="${done ? 'Dépointer' : 'Pointer'} ${esc(g.name)}">${CHECK}</button>
   <div><strong>${esc(g.name)}</strong>${ex || bits.length ? `<small>${[ex && OVER, bits.length && esc(bits.join(' · '))].filter(Boolean).join(' · ')}</small>` : ''}</div><span class="num ${ex ? 'over' : ''}">${l.item.dir === 'in' ? '+ ' : ''}${eur(g.amount)}</span>${many ? '<span></span>' : more(l.item)}
   ${many ? g.ls.map(x => `<div class="sub"><span>${esc(x.item.name)}${x.nth ? ` · ${x.nth}/${x.item.count}` : ''}${!ex && C.inExcess(x) ? ` · ${OVER}` : ''}</span><span>${eur(x.amount)}</span>${more(x.item)}</div>`).join('') : ''}</div>`;
 }
@@ -292,8 +292,8 @@ const sky = k => `<svg class="sky" viewBox="0 0 400 48" preserveAspectRatio="xMi
 let ended = null;
 function fold(key, ic, title, p, text, body, k) {
   const over = p.over ?? 0, ov = over ? `<small class="over">${over === p.tot ? '' : `${p.full ? '' : 'dont '}${eur(over)} `}en excès</small>` : '', pc = p.pct == null ? '' : `${p.pct} %`;
-  if (p.full) return `<article class="card fold full ${over ? 'red' : ''} ${ended?.fresh.has(key) ? 'new' : ''}"><details data-k="m:${esc(key)}"><summary>${sky(title.length + title.charCodeAt(0))}${ic}<h3>${esc(title)}${ov}</h3><span class="num">${eur(p.tot)}</span>${over ? `<span class="pc num">${pc}</span>` : `<span role="img" aria-label="${text.split(',')[0]}">${star(true)}</span>`}${CHEV}</summary>${body}</details></article>`;
-  return `<article class="card fold"><details data-k="m:${esc(key)}"><summary>${ic}<h3>${esc(title)}<small>${text}</small>${ov}</h3><span class="pc num ${over ? 'over' : ''}">${pc}</span>${CHEV}<span class="pbar" role="img" aria-label="${esc(title)} : ${pc ? `${pc} passé` : 'en excès'}" style="--k:${over ? 'var(--over)' : k}"><i style="width:${Math.min(100, p.pct ?? 100)}%"></i></span></summary>${body}</details></article>`;
+  if (p.full) return `<article class="card fold full ${over ? 'red' : ''} ${key === 'in' ? 'plus' : ''} ${ended?.fresh.has(key) ? 'new' : ''}"><details data-k="m:${esc(key)}"><summary>${sky(title.length + title.charCodeAt(0))}${ic}<h3>${esc(title)}${ov}</h3><span class="num">${eur(p.tot)}</span>${over ? `<span class="pc num">${pc}</span>` : `<span role="img" aria-label="${text.split(',')[0]}">${star(true)}</span>`}${CHEV}</summary>${body}</details></article>`;
+  return `<article class="card fold ${key === 'in' ? 'plus' : ''}"><details data-k="m:${esc(key)}"><summary>${ic}<h3>${esc(title)}<small>${text}</small>${ov}</h3><span class="pc num ${over ? 'over' : ''}">${pc}</span>${CHEV}<span class="pbar" role="img" aria-label="${esc(title)} : ${pc ? `${pc} passé` : 'en excès'}" style="--k:${over ? 'var(--over)' : k}"><i style="width:${Math.min(100, p.pct ?? 100)}%"></i></span></summary>${body}</details></article>`;
 }
 const byDate = (x, y) => (x.when?.date ?? '9') < (y.when?.date ?? '9') ? -1 : (x.when?.date ?? '9') > (y.when?.date ?? '9') ? 1 : 0;
 /** Lignes d'une section : à passer d'abord, déjà passées ensuite */
@@ -315,7 +315,7 @@ function monthPage() {
   const pots = `<div class="pots">${ring([{ v: b.livret, color: 'var(--c8)' }, { v: b.tirelire, color: 'var(--c2)' }], `<strong class="num">${eur(b.livret + b.tirelire)}</strong>`, 7)}<div><p><span><i style="background:var(--c8)"></i>Livret</span><b class="num" id="livret">${eur(b.livret)}</b></p><p><span><i style="background:var(--c2)"></i>Tirelire</span><b class="num" id="tirelire">${eur(b.tirelire)}</b></p><button class="link" data-a="pots">Ajuster</button></div></div>`;
   const hasPots = v.outs.some(l => l.item.kind === 'savings'), potCat = v.outs.find(l => l.item.kind === 'savings')?.item.cat;
   const inP = C.progress(v.ins), extra = v.ins.filter(l => l !== sal);
-  const salRow = sal ? `<div class="row"><button class="tick ${sal.done ? 'done' : ''}" id="t-salaire" data-a="salary" aria-label="Salaire">${CHECK}</button><div><strong>${esc(sal.item.name)}</strong><small>${sal.done ? 'reçu' : 'attendu'}</small></div><span class="num">+ ${eur(sal.amount)}</span><button class="more" data-a="salary" aria-label="Modifier le salaire">•••</button></div>` : '';
+  const salRow = sal ? `<div class="row"><button class="tick ${sal.done ? 'done' : ''}" id="t-salaire" data-a="salary" aria-label="Salaire">${CHECK}</button><div><strong>${esc(sal.item.name)}</strong><small>${sal.done ? 'reçu' : 'attendu'}${C.excess(sal) ? `, <span class="over">dont ${eur(C.excess(sal))} en excès</span>` : ''}</small></div><span class="num">+ ${eur(sal.amount)}</span><button class="more" data-a="salary" aria-label="Modifier le salaire">•••</button></div>` : '';
   // Une section qui vient de se terminer se replie et file à la fin
   const over = new Set([...[...cats].filter(([, ls]) => C.progress(ls).full).map(([c]) => c), ...(inP.full ? ['in'] : [])]);
   const same = ended?.m === cur, fresh = new Set(same ? [...over].filter(k => !ended.over.has(k)) : []), shut = new Set(same ? ended.shut : []);
@@ -379,12 +379,13 @@ function analysisCard() {
     <div><h3>Tout le non-essentiel</h3>${a.list.length ? `<div class="nons">${a.list.map(x => `<div>${icon(x.cat)}<div><span>${esc(x.name)}${x.n > 1 ? `<small>${x.n} fois</small>` : ''}</span><div class="pbar" style="--k:${color(x.cat)}"><i style="width:${x.total / top * 100}%"></i></div></div><b class="num">${eur(x.total)}</b></div>`).join('')}</div>` : '<p class="note">Rien de non essentiel sur cette période.</p>'}
     <p class="note">Tu peux changer le classement d’une dépense avec « ••• », puis « Dépense essentielle ».</p></div></div></section>`;
 }
-/** Où sont les excédents : les dépenses ponctuelles pointées de la période, par catégorie */
+/** Où sont les excédents de la période : dépenses ponctuelles pointées, par catégorie, et rentrées en plus du salaire */
 function extrasCard() {
-  const x = C.extras(S, C.range(stat.a, stat.b)), many = stat.a !== stat.b;
-  if (!x.n) return '<section class="panel ana"><h2>En excès</h2><p class="note">Aucune dépense ponctuelle pointée sur cette période.</p></section>';
-  return `<section class="panel ana exc"><div class="mtop"><h2>En excès</h2><b class="num over" id="exTot">${eur(x.total)}</b></div><p class="note">${plural(x.n, 'dépense ponctuelle, non prévue', 'dépenses ponctuelles, non prévues')} au départ. Déjà comptées dans tes dépenses.</p>
-  <div class="list">${x.cats.map(c => `<details data-k="ex:${esc(c.name)}"><summary>${icon(c.name)}<span>${esc(c.name)}</span><b class="num">${eur(c.total)}</b><small>${pct(c.total, x.total)}</small></summary><ul>${c.items.map(e => `<li><span>${esc(e.name)}${many ? `, ${esc(mName(e.m, { month: 'long' }))}` : ''}</span><span>${eur(e.amount)}</span></li>`).join('')}</ul></details>`).join('')}</div></section>`;
+  const ms = C.range(stat.a, stat.b), many = stat.a !== stat.b, out = C.extras(S, ms), gain = C.extras(S, ms, 'in');
+  const part = (x, title, note, cls) => `<div class="${cls}"><div class="mtop"><h2>${title}</h2><b class="num over">${eur(x.total)}</b></div><p class="note">${note}</p>
+  <div class="list">${x.cats.map(c => `<details data-k="ex:${esc(c.name)}"><summary>${icon(c.name)}<span>${esc(c.name)}</span><b class="num">${eur(c.total)}</b><small>${pct(c.total, x.total)}</small></summary><ul>${c.items.map(e => `<li><span>${esc(e.name)}${many ? `, ${esc(mName(e.m, { month: 'long' }))}` : ''}</span><span>${eur(e.amount)}</span></li>`).join('')}</ul></details>`).join('')}</div></div>`;
+  if (!out.n && !gain.n) return '<section class="panel ana"><h2>En excès</h2><p class="note">Rien en excès sur cette période.</p></section>';
+  return `<section class="panel ana exc">${out.n ? part(out, 'Dépenses en excès', `${plural(out.n, 'dépense ponctuelle, non prévue', 'dépenses ponctuelles, non prévues')} au départ. Déjà comptées dans tes dépenses.`, '') : ''}${gain.n ? part(gain, 'Rentrées en excès', 'Ce que tu as reçu en plus de ton salaire habituel. Déjà compté dans tes rentrées.', 'plus') : ''}</section>`;
 }
 function statsPage() {
   stat.a ??= cur; stat.b ??= cur; clampRange(stat);
@@ -481,7 +482,7 @@ const accTag = x => x.acc === 'both' ? `<i style="--k:var(--c3)"></i><i style="-
 const nearDay = d => { const n = C.daysBetween(C.isoDay(), d); return { '-1': 'Hier', 0: 'Aujourd’hui', 1: 'Demain' }[n] ?? cap(dayName(d, { weekday: 'long', day: 'numeric', month: 'long' })); };
 function moveRow(x) {
   const a = V.seenFrom(x, mv.acc), say = { bank: 'annoncé par la banque', app: 'prévu', about: 'prévu, à peu près', no: 'ignoré', hand: 'noté à la main', todo: 'à vérifier' }[x.st];
-  return `<div class="mv ${x.st}">${icon(x.cat)}<div>${esc(x.name)}<small class="tagl">${accTag(x)}${x.extra ? ` · ${OVER}` : ''}</small>${say || x.n < 0 ? `<small>${[say, x.n < 0 && x.st !== 'bank' ? `attendu ${x.n === -1 ? 'hier' : `il y a ${-x.n} jours`}` : ''].filter(Boolean).join(', ')}</small>` : ''}</div><span class="num ${a > 0 ? 'in' : ''}">${a > 0 ? '+ ' : ''}${eur(a)}</span></div>`;
+  return `<div class="mv ${x.st} ${a > 0 ? 'plus' : ''}">${icon(x.cat)}<div>${esc(x.name)}<small class="tagl">${accTag(x)}${x.extra ? ` · ${OVER}` : ''}</small>${say || x.n < 0 ? `<small>${[say, x.n < 0 && x.st !== 'bank' ? `attendu ${x.n === -1 ? 'hier' : `il y a ${-x.n} jours`}` : ''].filter(Boolean).join(', ')}</small>` : ''}</div><span class="num ${a > 0 ? 'in' : ''}">${a > 0 ? '+ ' : ''}${eur(a)}</span></div>`;
 }
 const moveDays = l => { let d = ''; return l.map(x => (x.d !== d ? (d = x.d, `<h3 class="mday">${esc(nearDay(x.d))}</h3>`) : '') + moveRow(x)).join(''); };
 function movePage() {
@@ -1030,26 +1031,30 @@ function salaryDlg(pre) {
   if (!l) return toast('Aucun salaire pour ce mois.');
   const od = S.config.set?.od ?? 0, net = C.r2(C.progress(v.ins).ok - v.passedSum - C.moved(S, m)), others = C.r2(net - (l.done ? l.amount : 0)), here = () => $('#fR').checked, sign = () => form.elements.sg.value === 'neg' ? -1 : 1;
   const put = () => here() ? amt('fS') ?? 0 : 0, fixed = v.bank ? pre?.o ?? (typed ? v.opening : C.r2(v.balance - net - (pre && !l.done ? pre.a : 0))) : null, read = () => { if (fixed != null) return fixed; const a = amt('fO'); return a == null ? null : C.r2(sign() * Math.abs(a) - others - put()); };
-  let mine = v.openingKind === 'missing' || pre?.o != null;
+  let mine = v.openingKind === 'missing' || pre?.o != null, own = !!pre || !!l.done || l.amount !== l.usual;
   openDlg(`<h2>Salaire, ${esc(mName(m, { month: 'long' }))}</h2>${pre?.o != null ? '<p class="note">Rempli d’après ta banque. Vérifie surtout « Avant le salaire ».</p>' : ''}
   ${sBox(sSw('fR', l.done || pre || !typed, 'Le salaire est arrivé'))}
   ${money('fS', 'Montant du salaire', pre?.a ?? l.amount)}
-  <label class="opt"><input type="checkbox" id="fK">Garder ce salaire pour les mois suivants</label>
+  ${money('fU', 'Salaire habituel', l.usual)}<p class="note">Sert de prévision chaque mois. Ce que tu reçois en plus compte en excès, en vert.</p>
+  <label>Versé par (facultatif)<input id="fP" maxlength="40" autocomplete="off" value="${esc(l.item.payer ?? '')}" placeholder="Employeur, comme sur le relevé"></label>
   <fieldset class="solde" ${fixed != null ? 'hidden' : ''}><legend>Solde du compte affiché par ta banque</legend><div class="seg sign" role="radiogroup" aria-label="Signe du solde">${[['pos', 'En positif'], ['neg', 'En négatif']].map(([k, t]) => `<label><input type="radio" name="sg" value="${k}" ${k === 'pos' ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
   <input id="fO" aria-label="Solde du compte" inputmode="decimal" autocomplete="off" placeholder="0,00"><p class="note" id="fOn"></p></fieldset>
   <div class="warnl" id="big" role="status" hidden><p></p><button type="button"></button></div>
   <div class="prev"><div><span id="p0l"></span><strong id="p0"></strong></div><div><span>Fin de mois prévue</span><strong id="p2"></strong></div></div>${foot('Enregistrer')}`,
   () => {
-    const o = read(), s = amt('fS');
+    const o = read(), s = amt('fS'), u = amt('fU');
+    if (u == null || u < 0) return 'Indique ton salaire habituel.';
     if (s == null || s < 0) return 'Indique un salaire valide.';
     if (o == null) return 'Indique le solde de ton compte, par exemple 1 250,40.';
-    const id = l.item.id, keep = $('#fK').checked;
-    saveMonth(m, { opening: o, done: { [id]: here() ? (l.done ?? (pre ? { at: pre.at, tx: pre.tx } : stamp())) : deleteField() }, amt: { [id]: !keep && s !== l.amount ? s : keep ? deleteField() : S.months[m]?.amt?.[id] ?? deleteField() } });
-    if (keep) patchItem(id, { amounts: setFrom(l.item, m, s) });
+    const id = l.item.id, payer = val('fP') || null;
+    saveMonth(m, { opening: o, done: { [id]: here() ? (l.done ?? (pre ? { at: pre.at, tx: pre.tx } : stamp())) : deleteField() }, amt: { [id]: s !== u ? s : deleteField() } });
+    if (u !== l.usual || payer !== (l.item.payer ?? null)) patchItem(id, { payer, ...(u !== l.usual && { amounts: setFrom(l.item, m, u) }) });
     if (pre && here()) learn(pre.key, { i: id });
     toast('Salaire et solde enregistrés.');
   }, e => {
     if (e?.target && (e.target.id === 'fO' || e.target.name === 'sg')) mine = true;
+    // Pas encore reçu ni retouché : le montant attendu suit le salaire habituel
+    if (e?.target?.id === 'fS') own = true; if (e?.target?.id === 'fU' && !own) $('#fS').value = $('#fU').value;
     // Tant que le solde n'a pas été retouché, il suit le salaire coché ou modifié
     if (!mine) { const b = C.r2(v.opening + others + put()); $('#fO').value = field(Math.abs(b)); form.elements.sg.value = b < 0 ? 'neg' : 'pos'; }
     if (/^\s*[-−]/.test($('#fO').value)) { $('#fO').value = $('#fO').value.replace(/[-−\s]/g, ''); form.elements.sg.value = 'neg'; }

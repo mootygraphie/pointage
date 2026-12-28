@@ -128,3 +128,9 @@ test('pointé depuis le mauvais compte : retiré, ou seulement délié s’il é
   S.months['2027-01'] = { amt: { sal: 100 }, done: { sal: { at: at('2027-01-05'), tx: [a.id] }, loyer: { at: at('2027-01-06') + 5e3, tx: [b.id] }, elec: { at: at('2027-01-07'), tx: [c.id] } }, moves: { [a.id]: { at: 1, livret: 0, tirelire: 1 }, [c.id]: { at: 1, livret: 0, tirelire: 1 } } };
   assert.deepEqual(R.misplaced(S, [a, b, c], o).map(x => [x.id ?? x.move, !!x.drop, !!x.amt]), [['sal', true, true], ['loyer', false, false], [a.id, false, false]]);
 });
+test('salaire : reconnu à l’employeur, même bien plus haut que d’habitude, pas un petit remboursement', () => {
+  const S = state(); S.items[0].payer = 'Société Martin'; const go = (...x) => run(S, x);
+  let p = go(t('cc', '2027-01-04', 3000, 'VIR SEPA SOCIETE MARTIN REF 88')); assert.deepEqual([p[0].kind, p[0].sure, p[0].amount], ['salary', true, 3000]);
+  p = go(t('cc', '2027-01-04', 45, 'VIR SEPA SOCIETE MARTIN FRAIS')); assert.ok(!p.some(x => x.kind === 'salary'));
+  assert.ok(!go(t('cc', '2027-01-04', 3000, 'VIR SEPA MARTIN PAUL')).some(x => x.kind === 'salary'));
+});

@@ -310,3 +310,6 @@ form.picking>*:not(.pk){display:none!important}.pk{display:grid;gap:16px;padding
 :root{--over:light-dark(#cf2a41,#ff7384)}.over,.fold h3 small.over{color:var(--over)}.tick.done.ex i{background:var(--over);border-color:var(--over)}
 .full.red{--over:#ffc9cf;--line:#ffffff26;--soft:#e8b9c0;background:#4a0b18 radial-gradient(circle at 90% 0,#b02a40 0,transparent 60%)}.full.red summary{grid-template-columns:32px minmax(0,1fr) auto auto 18px}.full.red summary>.num{color:#ffe3e6}.full.red summary>.pc{font-size:13px}.full.red .tick.done.ex i{background:#ff7384;border-color:#ff7384}
 .exc .note{margin:4px 0 12px}
+/* Rentrées en excès : la même chose, en vert */
+.plus{--over:light-dark(#137a55,#5fdcae)}.exc>div+div{margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
+.full.red.plus{--over:#bff3dd;--soft:#b5dccd;background:#06352a radial-gradient(circle at 90% 0,#14805f 0,transparent 60%)}.full.red.plus .plus{--over:#bff3dd}.full.red.plus summary>.num{color:#dcfaee}.full.red.plus .tick.done.ex i{background:#5fdcae;border-color:#5fdcae}
