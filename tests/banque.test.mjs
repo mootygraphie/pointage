@@ -75,6 +75,8 @@ test('quota : deux lectures à la main, celles de 9 h et 18 h toujours gardées'
   // Le lendemain, quelques secondes plus tôt : la lecture automatique passe quand même
   assert.deepEqual([await go(13.999, true), await go(1), await go(0), await go(0)], [true, true, true, false]);
   assert.equal(await go(8, true), true); assert.equal(await go(0, true), false);
+  // Serveur mis à jour : une lecture de plus, une seule fois, qui garde tous les soldes
+  const e = x.docs.get('bank/bp'); delete e.v; assert.deepEqual([await go(0), await go(0)], [true, false]); assert.deepEqual(x.docs.get('bank/bp').accounts[0].all.map(b => [b.k, b.v]), [['XPCD', 1], ['CLBD', 120.5]]);
   // Anciennes lectures, d'avant ce partage : comptées à la main
   const d = x.docs.get('bank/bp'); delete d.man; delete d.aut; d.reads = [x.w.now, x.w.now]; assert.equal(await go(0), false); assert.equal(await go(0, true), true);
 });

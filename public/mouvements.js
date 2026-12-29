@@ -6,19 +6,36 @@ const SHOWN = ['courant', 'conso'];
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
 const at = x => C.isoDay(new Date(x.at));
 
-/** Paiements en attente que le solde instantané de Banque Populaire ne contient pas encore, en positif. Pas les prélèvements annoncés pour plus tard.
-    Boursorama : rien, son solde instantané peut déjà les compter. Lecture ratée : rien non plus, la liste daterait d'une lecture plus ancienne que le solde. */
-export function pending(k, st, a) {
-  if (k !== 'bp' || a.now == null || st.state !== 'ok') return 0;
+/** Paiements déjà faits que la banque n'a pas encore enregistrés, en positif. Pas les prélèvements annoncés pour plus tard. Lecture ratée : 0, la liste daterait d'une lecture plus ancienne que le solde. */
+export function pending(st, a) {
+  if (st.state !== 'ok') return 0;
   const day = C.isoDay(new Date(a.balAt ?? st.lastOk));
   return C.r2(-(st.next ?? []).filter(t => t.c === a.id && t.a < 0 && (t.p || t.d <= day)).reduce((s, t) => s + t.a, 0));
 }
-/** Solde à montrer : { bal, wait }. wait : paiements en attente déjà déduits */
-export function shown(k, st, a) { const wait = pending(k, st, a), b = a.now ?? a.bal ?? null; return { bal: b == null ? null : C.r2(b - wait), wait }; }
+const KIND = { CLBD: 'Solde comptable', OTHR: 'Solde instantané', XPCD: 'Solde instantané', ITBD: 'Solde du jour', VALU: 'Solde en valeur', CLAV: 'Solde disponible', ITAV: 'Solde disponible' }, SKIP = ['PRCD', 'OPBD', 'OPAV', 'FWAV'];
+/** Montants possibles pour un compte, d'après tout ce que sa banque envoie : [{ key, bal, wait, text }], sans doublon. key vaut d'une lecture à l'autre.
+    Chaque solde est proposé tel quel, moins les paiements en attente (w), et avec les opérations enregistrées depuis sa date (s). */
+export function options(st, a, txs = []) {
+  const w = pending(st, a), out = [];
+  for (const b of (a.all ?? []).filter(b => !SKIP.includes(b.k))) {
+    const s = b.d ? C.r2(txs.filter(t => t.c === a.id && t.b > b.d).reduce((x, t) => x + t.a, 0)) : 0;
+    for (const [on, plus] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if ((!on || w) && (!plus || s)) out.push({ key: `${b.k}|${b.n}|${on}${plus}`, bal: C.r2(b.v - on * w + plus * s), wait: on * w,
+      text: `${KIND[b.k] ?? (b.n || 'Autre solde')}${plus ? ', opérations récentes comprises' : ''}${on ? ', paiements en attente déduits' : ''}` });
+  }
+  return out;
+}
+/** Solde à montrer : { bal, wait, text }. pick : le montant désigné par l'utilisateur, tant que la banque fournit encore ce solde. Un paiement en attente enregistré depuis ne change pas ce choix.
+    Sinon le solde instantané, moins les paiements en attente chez Banque Populaire ; celui de Boursorama peut déjà les compter. */
+export function shown(k, st, a, pick, txs) {
+  if (pick) { const [t, n, f] = pick.split('|'), l = options(st, a, txs).filter(o => o.key.startsWith(`${t}|${n}|`)), ok = o => [0, 1].every(i => +o.key.at(i - 2) <= +f[i]), hit = l.filter(ok).at(-1); if (hit) return { bal: hit.bal, wait: hit.wait, text: hit.text, picked: true }; }
+  const wait = k === 'bp' && a.now != null ? pending(st, a) : 0, b = a.now ?? a.bal ?? null;
+  return { bal: b == null ? null : C.r2(b - wait), wait, text: `${a.now != null ? 'Solde instantané' : 'Solde comptable'}${wait ? ', paiements en attente déduits' : ''}` };
+}
 
 /** Compte de la banque qui tient ce rôle : { bank, id, bal, seen } ou null. bal : solde instantané s'il est connu ; book est alors le solde comptable, celui des calculs. seen : heure de lecture de ce solde */
-export function account(bank, role, want) {
-  const l = Object.entries(bank).filter(([, st]) => st.state !== 'off').flatMap(([k, st]) => (st.accounts ?? []).filter(a => role[a.id] === want).map(a => ({ bank: k, id: a.id, bal: shown(k, st, a).bal, ...(a.now != null && { book: a.bal ?? null, wait: shown(k, st, a).wait }), seen: a.balAt ?? st.lastOk ?? null })));
+export function account(bank, role, want, { picks = {}, txs = [] } = {}) {
+  const look = (k, st, a) => { const x = shown(k, st, a, picks[a.id], txs); return { bal: x.bal, ...((x.picked || a.now != null) && { book: a.bal ?? null, wait: x.wait }) }; };
+  const l = Object.entries(bank).filter(([, st]) => st.state !== 'off').flatMap(([k, st]) => (st.accounts ?? []).filter(a => role[a.id] === want).map(a => ({ bank: k, id: a.id, ...look(k, st, a), seen: a.balAt ?? st.lastOk ?? null })));
   return l.find(a => a.bal != null) ?? l[0] ?? null;
 }
 

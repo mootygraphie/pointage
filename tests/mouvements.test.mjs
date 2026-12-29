@@ -51,8 +51,19 @@ test('libellé : une opération qui pointe tout un groupe ne renomme aucune de s
 
 test('paiements en attente : déduits du solde instantané de Banque Populaire seulement', () => {
   const at = new Date('2027-01-14T09:00').getTime(), a = { id: 'cc', bal: 120, now: 100, balAt: at }, t = (d, a, x = {}) => ({ id: d + a, c: 'cc', d, a, ...x });
-  const st = { state: 'ok', next: [t('2027-01-14', -10.5), t('2027-01-16', -5, { p: 1 }), t('2027-01-20', -40), t('2027-01-14', 30), t('2027-01-14', -7, { c: 'ti' })] };
-  assert.deepEqual(V.shown('bp', st, a), { bal: 84.5, wait: 15.5 });
-  assert.equal(V.shown('boursorama', st, a).bal, 100); assert.equal(V.shown('bp', { ...st, state: 'error' }, a).bal, 100);
-  assert.deepEqual(V.shown('bp', st, { ...a, now: null }), { bal: 120, wait: 0 }); assert.equal(V.shown('bp', { state: 'ok' }, { id: 'cc' }).bal, null);
+  const st = { state: 'ok', next: [t('2027-01-14', -10.5), t('2027-01-16', -5, { p: 1 }), t('2027-01-20', -40), t('2027-01-14', 30), t('2027-01-14', -7, { c: 'ti' })] }, bal = (...x) => V.shown(...x).bal;
+  assert.equal(bal('bp', st, a), 84.5); assert.equal(V.shown('bp', st, a).wait, 15.5);
+  assert.equal(bal('boursorama', st, a), 100); assert.equal(bal('bp', { ...st, state: 'error' }, a), 100);
+  assert.equal(bal('bp', st, { ...a, now: null }), 120); assert.equal(bal('bp', { state: 'ok' }, { id: 'cc' }), null);
+});
+test('solde désigné par l’utilisateur : suivi d’une lecture à l’autre, abandonné si la banque ne le donne plus', () => {
+  const a = { id: 'bo', bal: 120, now: null, balAt: new Date('2027-01-14T09:00').getTime(), all: [{ k: 'CLBD', n: 'Solde', v: 120, d: '2027-01-12' }, { k: 'PRCD', n: '', v: 5, d: null }] };
+  const st = { state: 'ok', next: [{ c: 'bo', d: '2027-01-14', a: -10 }] }, txs = [{ c: 'bo', b: '2027-01-13', a: -20 }, { c: 'bo', b: '2027-01-12', a: -3 }, { c: 'cc', b: '2027-01-13', a: -9 }];
+  const l = V.options(st, a, txs); assert.deepEqual(l.map(o => o.bal), [120, 110, 100, 90]);
+  const pick = l[3].key, see = (s2, a2, t2) => V.shown('boursorama', s2, a2, pick, t2).bal;
+  assert.equal(see(st, a, txs), 90); assert.equal(V.shown('boursorama', st, a, l[1].key, txs).bal, 110);
+  // Plus rien en attente, puis plus rien de récent : le même choix tient
+  assert.equal(see({ ...st, next: [] }, a, txs), 100); assert.equal(see(st, a, []), 110); assert.equal(see({ ...st, next: [] }, a, []), 120);
+  assert.equal(see(st, { ...a, all: [{ k: 'XPCD', n: '', v: 7, d: null }] }, txs), 120);
+  assert.equal(V.account({ boursorama: { ...st, accounts: [a] } }, { bo: 'conso' }, 'conso', { picks: { bo: pick }, txs }).bal, 90);
 });

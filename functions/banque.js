@@ -58,7 +58,7 @@ function rowsOf(list, account, wait = false) {
   return list.flatMap(t => {
     const k = JSON.stringify([t.transaction_date ?? t.booking_date ?? t.value_date, t.credit_debit_indicator, t.transaction_amount?.amount, t.remittance_information]), nth = seen.get(k) ?? 0;
     seen.set(k, nth + 1);
-    const r = normalize(t, account, nth); return r ? wait && t.status === 'PDNG' ? { ...r, p: 1 } : r : [];
+    const r = normalize(t, account, nth); return r ? wait && ['PDNG', 'HOLD'].includes(t.status) ? { ...r, p: 1 } : r : [];
   });
 }
 
@@ -69,6 +69,9 @@ const pickBalance = l => { const b = ['CLBD', 'ITBD', 'CLAV', 'ITAV', 'XPCD'].ma
 /** Solde instantané, s'il est fourni. Banque Populaire le range sous OTHR (« Solde TP »), les autres banques françaises sous XPCD. Le solde comptable, lui, s'arrête à la dernière clôture. */
 const LIVE = { bp: ['OTHR'], boursorama: ['XPCD', 'ITBD'] };
 const instant = (bank, a, l) => { const b = a.type !== 'CARD' && LIVE[bank].map(k => l.find(x => x.balance_type === k)).find(Boolean), v = b ? +b.balance_amount.amount : NaN; return Number.isFinite(v) ? Math.round(v * 100) / 100 : null; };
+
+/** Tous les soldes que la banque fournit : k son type, n le nom qu'elle lui donne, d sa date. L'utilisateur peut désigner celui qu'il voit chez elle. */
+const everyBalance = l => l.flatMap(x => { const v = +x.balance_amount?.amount; return Number.isFinite(v) ? { k: x.balance_type ?? '', n: (x.name ?? '').replace(/\|/g, ' ').slice(0, 40), v: Math.round(v * 100) / 100, d: x.reference_date ?? null } : []; });
 
 /** Ce que l'appli doit annoncer. key évite d'envoyer deux fois la même alerte. */
 export function alertFor(st, label, now) {
@@ -116,7 +119,7 @@ export function service({ api, store, push = async () => {}, now = Date.now, red
     const accounts = s.accounts.filter(x => x.uid).map(x => ({ ...account(x), uid: x.uid }));
     await store.set(`bankKeys/${bank}`, { session: s.session_id, uids: Object.fromEntries(accounts.map(x => [x.id, x.uid])) });
     const prev = await store.get(`bank/${bank}`) ?? {};
-    await store.set(`bank/${bank}`, { name, state: 'ok', since: now(), until: Date.parse(s.access.valid_until), man: prev.man ?? prev.reads ?? [], aut: prev.aut ?? [], lastOk: prev.lastOk ?? null,
+    await store.set(`bank/${bank}`, { name, state: 'ok', since: now(), until: Date.parse(s.access.valid_until), man: prev.man ?? prev.reads ?? [], aut: prev.aut ?? [], lastOk: prev.lastOk ?? null, ...(prev.v && { v: prev.v }),
       accounts: accounts.map(({ uid, ...x }) => ({ ...prev.accounts?.find(p => p.id === x.id), ...x })) });
     if (old?.session) await api('DELETE', `/sessions/${old.session}`).catch(() => {});
     return { bank, accounts: accounts.length };
@@ -164,8 +167,9 @@ export function service({ api, store, push = async () => {}, now = Date.now, red
     await store.once(`bank/${bank}`, ({ reads, ...d }) => {
       const man = (d.man ?? reads ?? []).filter(t => now() - t < DAY), aut = (d.aut ?? []).filter(t => now() - t < DAY);
       // Une heure de marge : la lecture automatique ne tombe pas toujours à la même seconde
-      allowed = auto ? aut.filter(t => now() - t < DAY - HOUR).length < 2 : man.length < BY_HAND;
-      return allowed ? { ...d, man: auto ? man : [...man, now()], aut: auto ? [...aut, now()] : aut } : undefined;
+      allowed = auto ? aut.filter(t => now() - t < DAY - HOUR).length < 2 : man.length < BY_HAND || d.v !== 2;
+      // v : une lecture de plus, une seule fois, pour recevoir tout de suite la liste des soldes
+      return allowed ? { ...d, v: 2, man: auto ? man : [...man, now()], aut: auto ? [...aut, now()] : aut } : undefined;
     });
     if (!allowed) return { state: st.state, added: 0, quota: true };
     let added = 0; const accounts = structuredClone(st.accounts), next = [];
@@ -176,7 +180,7 @@ export function service({ api, store, push = async () => {}, now = Date.now, red
         const uid = keys.uids[a.id]; if (!uid) continue;
         const l = (await api('GET', `/accounts/${encodeURIComponent(uid)}/balances`)).balances ?? [], b = pickBalance(l);
         // now : solde à montrer. bal : solde comptable, celui qui correspond aux opérations lues, pour les calculs
-        a.now = instant(bank, a, l);
+        a.now = instant(bank, a, l); a.all = everyBalance(l);
         if (b) { a.bal = b.v; a.balKind = b.k; a.balAt = now(); }
         const full = a.readTo ? Math.min(FIRST, Math.ceil((now() - a.readTo) / DAY) + BACK) : FIRST;
         let rows; try { rows = await read(uid, a.id, iso(now() - full * DAY)); }

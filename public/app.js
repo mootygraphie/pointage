@@ -465,7 +465,7 @@ const ADD = '<button data-a="add" class="add"><b aria-hidden="true">+</b><span>A
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg>', FORTH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6l6 6-6 6"/></svg>';
 const pageHead = (t, back) => `<div class="phead">${back ? `<button data-a="back" aria-label="Retour">${BACK}</button>` : ''}<h1>${t}</h1><button data-a="settings" aria-label="Réglages">${GEAR}</button></div>`;
 /** Compte lu à la banque pour ce rôle, avec son solde. null : on montre le solde calculé */
-const lead = want => { const a = V.account(bank, R.roles(bank, rolesNow()), want); return a?.bal == null ? null : a; };
+const lead = want => { const a = V.account(bank, R.roles(bank, rolesNow()), want, { picks: bankCfg.pick, txs: bankTx }); return a?.bal == null ? null : a; };
 const bankOf = want => B.BANKS[V.account(bank, R.roles(bank, rolesNow()), want)?.bank ?? (want === 'conso' ? 'boursorama' : 'bp')];
 const readAt = t => { const d = new Date(t), day = C.isoDay(d), h = d.toLocaleTimeString('fr-FR', { hour: 'numeric', minute: '2-digit' }).replace(':', ' h ').replace(' h 00', ' h'); return day === C.isoDay() ? `lu à ${h}` : `lu le ${dayName(day, { day: 'numeric', month: 'long' })} à ${h}`; };
 const bigSum = (a, more = '') => `<p>Sur le compte${a.seen ? `, ${readAt(a.seen)}` : ''}</p><strong class="num ${a.bal < 0 ? 'neg' : ''}">${eur(a.bal)}</strong>${a.wait ? `<p>${eur(a.wait)} en attente déjà déduits</p>` : ''}${more ? `<p>${more}</p>` : ''}`;
@@ -728,13 +728,14 @@ function setDlg(page = '') {
     bank: () => {
       const on = Object.values(bank).some(B.linked), old = $('#bkPage') && $('#setMsg').textContent;
       show('Mes banques', `<p class="note" id="bkPage">Lecture seule. Aucun virement n’est possible depuis l’appli.</p>${Object.entries(B.BANKS).map(([k, t]) => { const st = bank[k], need = B.needsLink(st);
-        return `<h3 class="sh">${t}</h3><p class="note bkst">${esc(B.status(st))}</p>${sBox(...(B.linked(st) ? st.accounts ?? [] : []).map(a => `<label class="srow bk"><span>${esc(B.accountName(a))}<small class="num">${a.bal == null ? 'Solde inconnu' : `${eur(V.shown(k, st, a).bal)}, solde ${a.now != null ? 'instantané' : 'comptable'}${V.shown(k, st, a).wait ? ', paiements en attente déduits' : ''}`}</small></span><select data-role="${esc(a.id)}">${ROLES.map(([v, x]) => `<option value="${v}" ${v === R.roles(bank, bankCfg.roles)[a.id] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`), sRow(`data-bk="${k}"`, '', !B.linked(st) ? 'Relier' : need ? 'Reconnecter' : 'Renouveler l’accord'), B.linked(st) && sRow(`data-bkoff="${k}"`, '', 'Déconnecter', '', '', 'danger'))}`; }).join('')}
+        return `<h3 class="sh">${t}</h3><p class="note bkst">${esc(B.status(st))}</p>${sBox(...(B.linked(st) ? st.accounts ?? [] : []).map(a => `<label class="srow bk"><span>${esc(B.accountName(a))}<small class="num">${a.bal == null ? 'Solde inconnu' : `${eur(balOf(k, st, a).bal)}<br>${balOf(k, st, a).text}`}</small></span><select data-role="${esc(a.id)}">${ROLES.map(([v, x]) => `<option value="${v}" ${v === R.roles(bank, bankCfg.roles)[a.id] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>${a.all?.length && ['courant', 'conso'].includes(R.roles(bank, bankCfg.roles)[a.id]) ? sRow(`data-pick="${esc(a.id)}"`, '', 'Ce montant est faux ?', 'Choisis celui que ta banque affiche') : ''}`), sRow(`data-bk="${k}"`, '', !B.linked(st) ? 'Relier' : need ? 'Reconnecter' : 'Renouveler l’accord'), B.linked(st) && sRow(`data-bkoff="${k}"`, '', 'Déconnecter', '', '', 'danger'))}`; }).join('')}
       ${B.linked(bank.bp) ? `<h3 class="sh">Virements d’épargne</h3><p class="note">Le nom qui revient dans les virements de chaque épargne, comme ta banque l’écrit. Il sert dans les deux sens et reste dans tes données privées.</p>${[['tirelire', 'Tirelire'], ['livret', 'Livret']].map(([k, t]) => `<label class="bkpot">${t}<input data-pot="${k}" maxlength="80" autocomplete="off" autocapitalize="off" value="${esc(bankCfg.names?.[k] ?? '')}"></label>`).join('')}` : ''}
       ${on ? `<h3 class="sh">Pointage</h3>${sBox(sSw('bkA', autoOn(), 'Pointer tout seul', 'Seulement ce qui est sûr. Le reste t’est demandé.'))}${autoRow()}<div class="sbox" id="bkRead">${readRow()}<div id="bkSt" role="status">${readState()}</div></div>${canPush ? sBox(sSw('bkP', pushOn(), 'Me prévenir d’une déconnexion', 'Sur cet appareil, même appli fermée')) : ''}` : ''}`);
       if (old) $('#setMsg').textContent = old;
       form.querySelectorAll('[data-bk]').forEach(b => b.onclick = () => bankLink(b.dataset.bk));
       form.querySelectorAll('[data-bkoff]').forEach(b => b.onclick = () => { if (b.dataset.sure) return bankOff(b.dataset.bkoff); b.dataset.sure = 1; b.querySelector('span').textContent = 'Toucher encore pour déconnecter'; });
       if (on) $('#bkNow').onclick = bankRead;
+      form.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => pickDlg(b.dataset.pick));
       if ($('#rvAuto')) $('#rvAuto').onclick = () => autoDlg(() => setDlg('bank'));
       form.onchange = async e => { if (e.target.dataset.role) {
         // Un seul compte courant : l'ancien prend le rôle laissé par le nouveau
@@ -807,6 +808,19 @@ let found = null, rvNote = null;
 /** Tant que le compte courant n'est pas choisi, on n'utilise aucun compte de Banque Populaire : le type annoncé par la banque peut être faux */
 const rolesNow = () => R.confirmed(bank, bankCfg.roles) ? bankCfg.roles : { ...bankCfg.roles, ...Object.fromEntries((bank.bp?.accounts ?? []).map(a => [a.id, 'none'])) };
 const saveRoles = roles => { bankCfg = { ...bankCfg, roles: { ...bankCfg.roles, ...roles } }; guard(setDoc(doc(db, 'config', 'bank'), { roles }, { merge: true })); bankShow(); };
+const balOf = (k, st, a) => V.shown(k, st, a, bankCfg.pick?.[a.id], bankTx);
+/** Tous les montants que la banque envoie pour ce compte : il touche celui qu'il voit chez elle, et l'appli suivra toujours ce solde-là */
+function pickDlg(id) {
+  const [k, st] = Object.entries(bank).find(([, x]) => x.accounts?.some(a => a.id === id)), a = st.accounts.find(x => x.id === id), by = new Map();
+  for (const o of V.options(st, a, bankTx)) by.set(o.bal, by.get(o.bal) ?? o);
+  const l = [...by.values()], now = bankCfg.pick?.[id], cur = balOf(k, st, a).bal;
+  openDlg(`<h2 tabindex="-1">Quel est le bon montant ?</h2><p>Ouvre l’appli ${B.BANKS[k]} et touche ici le même montant${a.balAt ? `, ${readAt(a.balAt)}` : ''}. S’il n’y est pas, fais une capture de cet écran.</p>
+  ${sBox(...l.map((o, i) => sRow(`data-m="${i}"`, '', `<span class="num">${eur(o.bal)}</span>`, `${esc(o.text)}${o.bal === cur ? ', affiché en ce moment' : ''}`)), now && sRow('data-m="-1"', '', 'Laisser l’appli choisir'))}`, () => false);
+  form.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
+    const o = l[+b.dataset.m], pick = { [id]: o?.key ?? null }; bankCfg = { ...bankCfg, pick: { ...bankCfg.pick, ...pick } };
+    guard(setDoc(doc(db, 'config', 'bank'), { pick }, { merge: true })); render(); setDlg('bank'); toast(o ? `Noté : ${eur(o.bal)}.` : 'L’appli choisit de nouveau.');
+  });
+}
 /** Choix du compte courant, avec de quoi reconnaître chaque compte */
 function mainDlg() {
   const l = bank.bp?.accounts ?? [], last = a => bankTx.filter(t => t.c === a.id).sort((x, y) => x.d < y.d ? 1 : -1)[0];
