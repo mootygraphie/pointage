@@ -80,3 +80,59 @@ test('choix : le plus proche d’abord, sans celui déjà en place ni les autres
   const x = t('1', 'cc', '2027-01-06', -41, 'PRLV XYZ'); let S = state(); assert.equal(T.choices(S, x, { m: M })[0].name, 'Eau'); S = att(S, [x], x, { m: M, id: 'eau' }); assert.ok(!T.choices(S, x, { m: M }).some(c => c.m === M && c.to.id === 'eau'));
   assert.deepEqual(T.choices(S, t('2', 'cc', '2027-01-06', 10, 'VIR X'), { m: M }), []);
 });
+
+/* ---------- Remboursements ---------- */
+const opts = S => ({ bank, rules: S.cfg.rules }), withTx = (S, txs) => txs.map(x => ({ ...x, ...S.bankTx[x.d.slice(0, 7)]?.t?.[x.id] }));
+const see = (S, txs, today = D) => { const l = withTx(S, txs), p = R.propose(S, l, opts(S), today); return { l, p, all: V.past(S, l, opts(S), p, today) }; };
+/** Lie la rentrée a à la dépense b, comme l'appli */
+const rbk = (S, txs, a, b, x = {}) => { const { l, all } = see(S, txs), f = id => all.find(y => y.id === id); return go(S, T.refund(S, l, f(a), f(b), { m: M, cfg: S.cfg, ...x })); };
+const exp = t('1', 'cc', '2027-01-06', -60, 'PRLV XYZ'), inc = t('2', 'cc', '2027-01-09', 20, 'VIR PAUL');
+test('remboursement partiel : dépense nette, plus de rentrée en excès, solde inchangé', () => {
+  const txs = [exp, inc]; let S = att(state(), txs, exp, { cat: 'Dons' }); const free = att(S, txs, inc, { cat: 'Rentrées' }); S = rbk(S, txs, '2', '1');
+  assert.deepEqual([C.view(S, M).balance, C.view(S, M).end], [C.view(free, M).balance, C.view(free, M).end]);
+  assert.deepEqual([C.stats(free, [M]).income, C.stats(S, [M]).income, C.stats(S, [M]).back], [20, 0, 20]); assert.equal(C.r2(C.stats(free, [M]).out - C.stats(S, [M]).out), 20);
+  assert.deepEqual([C.extras(S, [M]).total, C.extras(S, [M], 'in').n, C.extras(free, [M], 'in').total], [40, 0, 20]);
+  const v = C.view(S, M); assert.deepEqual([v.gain, v.income], [0, 20]); assert.equal(C.r2(v.out - v.cost), 20);
+  const { all, p } = see(S, txs), [r, e] = ['2', '1'].map(i => all.find(x => x.id === i)); assert.deepEqual([r.rb.n, r.rb.id, r.extra, e.back, e.backs.length, e.extra, p.length], ['Xyz', '1', false, 20, 1, true, 0]);
+  S = go(S, T.unlink(S, r)); assert.deepEqual([C.stats(S, [M]).income, C.stats(S, [M]).out], [20, C.stats(free, [M]).out]);
+});
+test('remboursement total ou trop grand : la dépense tombe à zéro, le surplus reste une rentrée', () => {
+  const y = { ...inc, a: 75 }, txs = [exp, y]; let S = att(state(), txs, exp, { cat: 'Dons' }); S = rbk(S, txs, '2', '1');
+  assert.deepEqual([C.stats(S, [M]).income, C.stats(S, [M]).back, C.stats(S, [M]).cats.some(c => c.name === 'Dons'), C.extras(S, [M]).n, C.extras(S, [M], 'in').total], [15, 60, false, 0, 15]);
+});
+test('deux remboursements sur la même dépense', () => {
+  const z = t('3', 'cc', '2027-01-10', 30, 'VIR ANNE'), txs = [exp, inc, z]; let S = att(state(), txs, exp, { cat: 'Dons' }); S = rbk(rbk(S, txs, '2', '1'), txs, '3', '1');
+  assert.deepEqual([C.extras(S, [M]).total, see(S, txs).all.find(x => x.id === '1').back], [10, 50]);
+});
+test('un autre mois : la dépense baisse dans son mois, l’argent compte le mois où il arrive', () => {
+  const y = { ...inc, d: '2027-02-03', b: '2027-02-03' }, txs = [exp, y], F = '2027-02', day = '2027-02-05'; let S = att(state(), txs, exp, { cat: 'Dons' }); const { l, all } = see(S, txs, day);
+  S = go(S, T.refund(S, l, all.find(x => x.id === '2'), all.find(x => x.id === '1'), { m: F, cfg: S.cfg }));
+  assert.deepEqual([C.extras(S, [M]).total, C.stats(S, [F]).income, C.view(S, F).income], [40, 0, 20]); assert.equal(C.view(S, M).passedSum, 60);
+});
+test('achat conso remboursé sur le compte courant : l’achat baisse, le budget conso ne remonte pas', () => {
+  const x = { ...exp, c: 'bo', n: 'CB RESTO' }, txs = [x, inc]; let S = att(state(), txs, x, { cat: 'Restos' }, true); const o0 = C.stats(S, [M]).out; S = rbk(S, txs, '2', '1'); const c = C.conso(S, M, D);
+  assert.deepEqual([c.spent, c.real, c.left, c.cats], [60, 40, 340, [{ name: 'Restos', total: 40 }]]); assert.deepEqual([C.stats(S, [M]).income, C.r2(o0 - C.stats(S, [M]).out)], [0, 20]);
+  const a = C.analysis(S, [M], false, D); assert.deepEqual([a.non, a.open], [40, 340]);
+});
+test('remboursement reçu sur le compte conso : il remonte le budget, et se défait', () => {
+  const x = { ...exp, c: 'bo', n: 'CB RESTO' }, y = { ...inc, c: 'bo', n: 'AVOIR RESTO' }, txs = [x, y]; let S = att(state(), txs, x, { cat: 'Restos' }, true); assert.equal(see(S, txs).p.filter(q => q.refund).length, 1);
+  S = rbk(S, txs, '2', '1', { conso: true }); const c = C.conso(S, M, D); assert.deepEqual([c.spent, c.real, c.left, c.refs.length, see(S, txs).p.length], [40, 40, 360, 1, 0]);
+  const r = see(S, txs).all.find(q => q.id === '2'); assert.deepEqual([r.st, r.known, r.rb.n], ['ok', true, 'Resto']); assert.deepEqual(go(S, T.unlink(S, r)).conso[M].r, {});
+  S = go(S, T.ignore(S, withTx(S, txs), y, S.cfg)); assert.deepEqual([S.conso[M].r, C.conso(S, M, D).spent, see(S, txs).p.length], [{}, 60, 0]);
+});
+test('le lien suit la dépense quand elle change de type, et reste si elle n’est rattachée à rien', () => {
+  const txs = [exp, inc]; let S = rbk(state(), txs, '2', '1'); assert.deepEqual([C.stats(S, [M]).income, C.stats(S, [M]).back], [0, 20]);
+  S = att(S, withTx(S, txs), exp, { cat: 'Dons' }); assert.equal(C.extras(S, [M]).total, 40); S = att(S, withTx(S, txs), exp, { m: M, id: 'loyer' }); assert.equal(C.net(C.monthLines(S, M).find(l => l.item.id === 'loyer')), 40);
+});
+test('dépense notée à la main : liée, puis dépointée, la rentrée redevient ordinaire', () => {
+  const S0 = state(); S0.months[M] = { done: { loyer: { at: at('2027-01-05') + 1234 } } }; const S = rbk(S0, [inc], '2', `${M}|loyer`); assert.equal(C.net(C.monthLines(S, M).find(l => l.item.id === 'loyer')), 580);
+  delete S.months[M].done.loyer; assert.deepEqual([C.stats(S, [M]).income, see(S, [inc]).all.find(x => x.id === '2').rb], [20, undefined]);
+});
+test('avant l’appli : seul le lien est noté', () => {
+  const x = { ...exp, d: '2026-12-10' }, y = { ...inc, d: '2026-12-12' }, S = rbk(state(), [x, y], '2', '1', { old: true }); assert.deepEqual([S.months, S.conso, S.items.length], [{}, {}, 5]);
+  const { all } = see(S, [x, y]), r = all.find(q => q.id === '2'); assert.deepEqual([r.rb.n, all.find(q => q.id === '1').back], ['Xyz', 20]); assert.equal(go(S, T.unlink(S, r)).bankTx['2026-12'].t['2'].rb, undefined);
+});
+test('choix du lien : le plus probable d’abord, ni salaire, ni épargne, ni virement interne, ni dépense plus récente', () => {
+  const l = [exp, t('4', 'cc', '2027-01-08', -20, 'PRLV PAUL GARAGE'), t('5', 'cc', '2027-01-08', -400, 'VIR CONSO'), t('6', 'bo', '2027-01-08', 400, 'VIR RECU'), t('7', 'cc', '2027-01-08', -50, 'VIR TIRELIRE'), inc, t('8', 'cc', '2027-01-02', 5, 'VIR LEA')], { all, p } = see(state(), l), f = id => all.find(x => x.id === id);
+  assert.deepEqual(T.partners(state(), all, f('2'), p).map(x => x.id), ['4', '1']); assert.deepEqual(T.partners(state(), all, f('8'), p).map(x => x.id), ['1']); assert.deepEqual(T.partners(state(), all, f('4'), p).map(x => x.id), ['2']);
+});

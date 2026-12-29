@@ -43,4 +43,6 @@ Un abonnement payé avec le compte conso est une ligne de `items` avec `acc: 'co
 
 `public/rattache.js` rattache à la main une opération passée à une dépense prévue, une catégorie, un abonnement ou un achat, change ce choix ou le détache. Une catégorie seule crée une dépense isolée (`items.bk` = l'opération) ou un achat ; `bk` dit qu'ils n'existent que par elle, donc détacher les retire. Le choix est retenu par nom (`config/bank.rules`). Avant le premier mois de l'appli, seul le type est noté (`bankTx.k`), aucun mois ne change. Ignorer (`bankTx.l = 'no'`) défait aussi le lien : l'opération ne compte plus nulle part. Tests : `tests/rattache.test.mjs`.
 
+Une rentrée peut être liée à la dépense qu'elle rembourse (`rb`, dans `months.done` ; `conso.r` si elle arrive sur le compte conso ; `bankTx` avant le premier mois). `refunds` dans `calc.js` : la dépense compte pour son montant net, dans son mois, et la rentrée n'est plus un gain, sauf ce qui dépasse la dépense. Les soldes et le budget conso suivent l'argent là et quand il arrive.
+
 Un libellé personnalisé (`lib`) remplace le nom d'une opération, pour cette fois seulement. Il est gardé avec l'opération (`bankTx`) et avec la ligne pointée (`months.done`) ou l'achat (`conso.e`) qu'elle est seule à pointer. Le nom d'origine n'est jamais modifié.

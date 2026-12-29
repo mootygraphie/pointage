@@ -41,19 +41,32 @@ export function account(bank, role, want, { picks = {}, txs = [] } = {}) {
 
 /** Ce que chaque opération reliée a pointé : id d'opération -> { name, cat, ref, lib }. ref : la ligne ou l'achat qu'elle est seule à pointer, et qui porte donc le même libellé. */
 function links(S) {
-  const by = new Map(S.items.map(i => [i.id, i])), out = new Map();
+  const by = new Map(S.items.map(i => [i.id, i])), out = new Map(), rf = C.refunds(S), net = (m, i, mo) => { const u = i.dir === 'in' && rf.used.get(`${m}|${i.id}`), b = i.dir !== 'in' && rf.on.get(`${m}|${i.id}`); return u || b ? { net: C.r2(C.amountAt(i, m, mo) - (u || b)) } : {}; };
   for (const [m, mo] of Object.entries(S.months)) for (const [id, d] of Object.entries(mo.done ?? {})) for (const t of d?.tx ?? []) if (by.has(id)) {
     const alone = d.tx.length === 1 && !out.has(t);
-    out.set(t, { name: by.get(id).name, cat: by.get(id).dir === 'in' ? 'Rentrées' : by.get(id).cat, extra: C.inExcess({ item: by.get(id), done: d }), ...(alone && { ref: { k: 'done', m, id }, lib: d.lib }) });
+    out.set(t, { name: by.get(id).name, cat: by.get(id).dir === 'in' ? 'Rentrées' : by.get(id).cat, rb: d.rb, extra: C.inExcess({ item: by.get(id), done: d, ...net(m, by.get(id), mo) }), ...(alone && { ref: { k: 'done', m, id }, lib: d.lib }) });
   }
   for (const mo of Object.values(S.months)) for (const [t, x] of Object.entries(mo.moves ?? {})) out.set(t, { name: R.moveName(x), cat: 'Épargne' });
   for (const [m, x] of Object.entries(S.conso ?? {})) for (const [id, e] of Object.entries(x.e ?? {})) for (const t of e.tx ?? []) out.set(t, { name: e.n || e.c, cat: e.c, type: e.sub ? e.n : e.c, ref: { k: 'buy', m, id }, lib: e.lib });
+  for (const [m, x] of Object.entries(S.conso ?? {})) for (const e of Object.values(x.r ?? {})) for (const t of e.tx ?? []) out.set(t, { name: e.n, cat: 'Rentrées', rb: e.rb });
   return out;
+}
+
+/** Relie entre eux, pour l'affichage, les remboursements et leurs dépenses */
+function pairUp(S, list) {
+  const tx = new Map(list.filter(x => x.tx).map(x => [x.tx.id, x])), ref = new Map(list.filter(x => x.ref).map(x => [x.ref.k === 'buy' ? x.ref.id : `${x.ref.m}|${x.ref.id}`, x]));
+  for (const x of list) {
+    const r = x.rb; if (!r || !(r.t || (r.buy ? Object.values(S.conso ?? {}).some(c => c.e?.[r.buy]) : S.months[r.m]?.done?.[r.id]))) { delete x.rb; continue; }
+    const y = r.t ? tx.get(r.t) : ref.get(r.buy ?? `${r.m}|${r.id}`); x.rb = { n: y?.name ?? r.n, a: y ? Math.abs(y.a) : r.a, d: y?.d ?? r.d, id: y?.id ?? null };
+    if (y) { y.backs = [...(y.backs ?? []), x]; y.back = Math.min(Math.abs(y.a), C.r2((y.back ?? 0) + x.a)); }
+  }
+  return list;
 }
 
 /**
  * Mouvements passés, le plus récent d'abord : [{ id, d, a, acc, name, cat, st, lib, base, tx, ref }].
  * name : le libellé personnalisé (lib) s'il y en a un, sinon base. tx : l'opération de la banque ; ref : la ligne ou l'achat qui porte aussi le libellé.
+ * rb : dépense que cette rentrée rembourse { n, a, d, id }, id étant son mouvement s'il est dans la liste ; back : reçu pour cette dépense, backs : les rentrées qui la remboursent.
  * known : rattaché à un type ; type : ce type en clair. extra : en excès, dépense ponctuelle ou rentrée hors salaire. acc : courant | conso | both (virement de l'un à l'autre, compté une fois) ; st : ok | todo (à vérifier) | no (ignoré) | old (avant l'appli) | hand (noté à la main, pas encore vu à la banque).
  */
 export function past(S, txs, { bank, chosen, rules = {} }, props = [], today = C.isoDay()) {
@@ -67,16 +80,16 @@ export function past(S, txs, { bank, chosen, rules = {} }, props = [], today = C
     const o = pair.get(t.id), inner = o && SHOWN.includes(role[o.c]); if (inner && role[t.c] === 'conso') continue;
     const l = link.get(t.id), p = todo.get(t.id), old = !l && !p && t.l !== 'no' && t.d.slice(0, 7) < first, k = old ? t.k ?? kept(t) : null, it = k?.i && S.items.find(i => i.id === k.i), type = it ? { name: it.name, cat: it.dir === 'in' ? 'Rentrées' : it.cat } : k?.c ? { cat: k.c } : null;
     out.push({ id: t.id, d: t.d, a: t.a, acc: inner ? 'both' : role[t.c], ...named(t.lib || l?.lib, l?.name ?? type?.name ?? (p?.name || R.niceName(t))), tx: t, ref: l?.ref ?? null, known: !!(l || type), type: l?.type ?? type?.name ?? type?.cat ?? null, cat: l?.cat ?? type?.cat ?? (p?.kind === 'move' ? 'Épargne' : inner ? 'Virement' : p?.c ?? p?.e?.c ?? S.items.find(i => i.id === (p?.item?.id ?? p?.ids?.[0]))?.cat ?? (t.a > 0 ? 'Rentrées' : R.guessCat(t, S, rules).c)),
-      st: l ? 'ok' : t.l === 'no' ? 'no' : p ? 'todo' : inner && link.has(o.id) ? 'ok' : old ? 'old' : 'ok', extra: !!l?.extra });
+      rb: l ? l.rb : t.l === 'no' ? null : t.rb, st: l ? 'ok' : t.l === 'no' ? 'no' : p ? 'todo' : inner && link.has(o.id) ? 'ok' : old ? 'old' : 'ok', extra: !!l?.extra });
   }
   // Pointé ou noté dans l'appli, sans opération connue. S'il y a déjà une proposition pour le relier, on ne le montre pas deux fois.
   const wait = new Set(props.filter(p => ['link', 'buy', 'sub', 'save'].includes(p.kind)).flatMap(p => (p.ids ?? [p.id ?? p.item?.id]).map(i => `${p.m}|${i}`)));
   for (const m of Object.keys(S.months)) for (const l of C.monthLines(S, m)) if (l.done && !l.done.tx?.length && l.amount && at(l.done) <= today && !wait.has(`${m}|${l.item.id}`)) {
     const both = l.item.id === C.consoItem(S)?.id;
-    out.push({ id: `${m}|${l.item.id}`, d: at(l.done), a: l.item.dir === 'in' ? l.amount : -l.amount, acc: both ? 'both' : 'courant', ...named(l.done.lib, l.item.name), ref: { k: 'done', m, id: l.item.id }, known: true, cat: l.item.dir === 'in' ? 'Rentrées' : both ? 'Virement' : l.item.cat, st: 'hand', extra: C.inExcess(l) });
+    out.push({ id: `${m}|${l.item.id}`, d: at(l.done), a: l.item.dir === 'in' ? l.amount : -l.amount, acc: both ? 'both' : 'courant', ...named(l.done.lib, l.item.name), ref: { k: 'done', m, id: l.item.id }, known: true, cat: l.item.dir === 'in' ? 'Rentrées' : both ? 'Virement' : l.item.cat, rb: l.done.rb, st: 'hand', extra: C.inExcess(l) });
   }
   for (const [m, x] of Object.entries(S.conso ?? {})) for (const [id, e] of Object.entries(x.e ?? {})) if (!e.tx?.length && e.d <= today && !wait.has(`${m}|${id}`)) out.push({ id: `${m}|${id}`, d: e.d, a: -e.a, acc: 'conso', ...named(e.lib, e.n || e.c), ref: { k: 'buy', m, id }, known: true, cat: e.c, st: 'hand' });
-  return out.sort((x, y) => x.d < y.d ? 1 : x.d > y.d ? -1 : 0);
+  return pairUp(S, out).sort((x, y) => x.d < y.d ? 1 : x.d > y.d ? -1 : 0);
 }
 
 /**

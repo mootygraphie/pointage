@@ -334,3 +334,4 @@ nav a,nav a[aria-current]{color:light-dark(#54436a,#d3c4e2)}nav a[aria-current]{
 .ic.q{background:none;border:1.500px dashed var(--focus);color:var(--bad);display:grid;place-items:center;font-size:17px}
 @media(max-width:720px){.mvp .top .add{position:static;flex:none;width:48px;height:48px;min-height:48px;box-shadow:none}}
 .lo .lob{grid-column:2/-1;display:flex;justify-content:flex-end;gap:8px;margin-top:-4px}.lob button{position:relative;z-index:1;min-height:40px;padding:4px 16px;font-size:14px}.lob button:first-child{background:none;color:var(--soft)}.offs{display:block;margin:14px auto}
+.mv .rb{color:var(--c6)}.refs{padding:16px}.refs h3{margin:0 0 4px}.refs h3+.mv{border-top:0}

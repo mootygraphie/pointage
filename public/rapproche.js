@@ -37,6 +37,7 @@ export function used(S) {
   const u = new Set();
   for (const mo of Object.values(S.months)) { for (const d of Object.values(mo.done ?? {})) for (const t of d?.tx ?? []) u.add(t); for (const t of Object.keys(mo.moves ?? {})) u.add(t); }
   for (const x of Object.values(S.conso ?? {})) for (const e of Object.values(x.e ?? {})) for (const t of e.tx ?? []) u.add(t);
+  for (const x of Object.values(S.conso ?? {})) for (const e of Object.values(x.r ?? {})) for (const t of e.tx ?? []) u.add(t);
   return u;
 }
 

@@ -10,9 +10,10 @@ const pick = (o, at) => at.reduce((x, k) => x?.[k], o);
 const without = (o, ...ks) => Object.fromEntries(Object.entries(o).filter(([k]) => !ks.includes(k)));
 const put = (S, m, at, v) => ({ doc: ['months', m], at, v, old: pick(S.months[m], at) });
 const buy = (S, m, id, v, ...f) => ({ doc: ['conso', m], at: ['e', id, ...f], v, old: pick(S.conso?.[m]?.e?.[id], f) });
+const back = (S, m, id, v, ...f) => ({ doc: ['conso', m], at: ['r', id, ...f], v, old: pick(S.conso?.[m]?.r?.[id], f) });
 const mark = (t, k, v) => ({ doc: ['bankTx', ym(t.d)], at: ['t', t.id, k], v, old: t[k] });
 
-/** À quoi une opération est rattachée : [{ k: 'done', m, id, d, item } | { k: 'move', m, x } | { k: 'buy', m, id, e }] */
+/** À quoi une opération est rattachée : [{ k: 'done', m, id, d, item } | { k: 'move', m, x } | { k: 'buy', m, id, e } | { k: 'back', m, id, e }] */
 export function owners(S, id) {
   const out = [], by = new Map(S.items.map(i => [i.id, i]));
   for (const [m, mo] of Object.entries(S.months)) {
@@ -20,6 +21,7 @@ export function owners(S, id) {
     if (mo.moves?.[id]) out.push({ k: 'move', m, x: mo.moves[id] });
   }
   for (const [m, x] of Object.entries(S.conso ?? {})) for (const [i, e] of Object.entries(x.e ?? {})) if (e.tx?.includes(id)) out.push({ k: 'buy', m, id: i, e });
+  for (const [m, x] of Object.entries(S.conso ?? {})) for (const [i, e] of Object.entries(x.r ?? {})) if (e.tx?.includes(id)) out.push({ k: 'back', m, id: i, e });
   return out;
 }
 /** Dépense isolée créée d'après cette opération : elle n'existe que par elle */
@@ -30,6 +32,7 @@ function free(S, t, byId) {
   const out = [];
   for (const o of owners(S, t.id)) {
     if (o.k === 'move') { out.push(put(S, o.m, ['moves', t.id])); continue; }
+    if (o.k === 'back') { out.push(back(S, o.m, o.id)); continue; }
     if (o.k === 'buy') { const rest = o.e.tx.filter(x => x !== t.id), mine = o.id === `b${t.id}` || o.e.bk; out.push(buy(S, o.m, o.id, rest.length ? { ...o.e, tx: rest } : mine ? undefined : without(o.e, 'tx', ...(o.e.lib === t.lib ? ['lib'] : [])))); continue; }
     // Un versement d'épargne réunit plusieurs virements : on les libère ensemble
     const all = o.item.kind === 'savings', rest = all ? [] : o.d.tx.filter(x => x !== t.id), amt = S.months[o.m].amt?.[o.id], day = C.isoDay(new Date(o.d.at));
@@ -104,4 +107,41 @@ export function choices(S, t, { m, conso, old }) {
   const gap = x => Math.abs(x.amount - a) / Math.max(a, 1);
   for (const x of out) x.s = (R.nameHit(x.name, t.n) ? 4 : 0) + (gap(x) < .001 ? 3 : gap(x) < .35 ? 1 - gap(x) : 0) - (x.m === base ? 0 : 1.5) - (x.done?.tx?.length ? 2 : 0);
   return out.sort((x, y) => y.s - x.s);
+}
+
+/* ---------- Remboursements : lier une rentrée à la dépense qu'elle rembourse ---------- */
+/** x et y sont des mouvements passés (V.past) : { d, a, name, acc, cat, tx, ref }. */
+const canRb = x => !!x && x.acc !== 'both' && !['Épargne', 'Virement'].includes(x.cat) && !!(x.tx || x.ref);
+/** Rentrée qui peut rembourser une dépense : ni le salaire, ni un virement avec l'épargne ou entre les comptes. props : propositions de rapproche.js */
+export const isRefund = (S, x, props = []) => canRb(x) && x.a > 0 && !(x.ref?.k === 'done' && S.items.find(i => i.id === x.ref.id)?.kind !== 'line') && !(x.tx && (owners(S, x.tx.id).some(o => o.k === 'move' || (o.k === 'done' && (o.item.kind !== 'line' || o.d.pot))) || props.some(p => ['salary', 'move', 'save'].includes(p.kind) && p.txs.some(t => t.id === x.tx.id))));
+export const isPaid = x => canRb(x) && x.a < 0 && x.st !== 'no';
+
+/** Lie la rentrée x à la dépense y. m : mois de la rentrée si elle n'est encore pointée nulle part. old : rentrée d'avant l'appli, seul le lien est noté. */
+export function refund(S, txs, x, y, { m, conso, old, cfg = {} }) {
+  const rb = { ...(y.tx ? { t: y.tx.id } : { m: y.ref.m, [y.ref.k === 'buy' ? 'buy' : 'id']: y.ref.id }), n: y.name, a: Math.abs(y.a), d: y.d }, t = x.tx;
+  if (!t) return [put(S, x.ref.m, ['done', x.ref.id, 'rb'], rb)];
+  const unhide = t.l === 'no' ? [mark(t, 'l')] : [], o = owners(S, t.id)[0];
+  if (o?.k === 'done') return [put(S, o.m, ['done', o.id, 'rb'], rb)];
+  if (o?.k === 'back') return [back(S, o.m, o.id, rb, 'rb')];
+  if (old) return [mark(t, 'rb', rb), ...unhide];
+  if (conso) return [back(S, ym(t.d), `b${t.id}`, { d: t.d, a: t.a, n: R.niceName(t), at: noon(t.d), tx: [t.id], rb }), ...unhide];
+  return attach(S, txs, t, { cat: 'Rentrées' }, { m, conso, cfg }).map(c => c.at[0] === 'done' ? { ...c, v: { ...c.v, rb } } : c);
+}
+/** Défait le lien. Sur le compte courant, la rentrée reste pointée et redevient ordinaire. */
+export function unlink(S, x) {
+  if (!x.tx) return [put(S, x.ref.m, ['done', x.ref.id, 'rb'])];
+  const o = owners(S, x.tx.id)[0];
+  return o?.k === 'done' ? [put(S, o.m, ['done', o.id, 'rb'])] : o?.k === 'back' ? [back(S, o.m, o.id)] : [mark(x.tx, 'rb')];
+}
+/** L'autre côté du lien, le plus probable d'abord : le même nom, un montant qui colle, une date proche. x : la rentrée ou la dépense de départ. */
+export function partners(S, list, x, props = []) {
+  const paid = x.a < 0, left = y => C.r2(Math.abs(y.a) - (y.back ?? 0)), out = [];
+  for (const y of list) {
+    const [r, e] = paid ? [y, x] : [x, y]; if (y.id === x.id || !isRefund(S, r, props) || !isPaid(e) || (paid && r.rb) || !(left(e) > 0)) continue;
+    // Un remboursement arrive après la dépense, à quelques jours près selon les banques
+    const n = C.daysBetween(e.d, r.d); if (n < -5) continue;
+    const s = (R.nameHit(`${e.name} ${e.tx?.n ?? ''}`, `${r.name} ${r.tx?.n ?? ''}`) ? 4 : 0) + (same(left(e), r.a) ? 3 : r.a < left(e) ? 1 : -1) - Math.min(3, Math.abs(n) / 20);
+    out.push({ ...y, left: paid ? y.a : left(y), s });
+  }
+  return out.sort((a, b) => b.s - a.s || (a.d < b.d ? 1 : -1));
 }

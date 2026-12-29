@@ -46,13 +46,47 @@ export const buyName = e => e.lib || e.n || e.c;
 /** Dans les totaux, une dépense qui revient garde un seul nom */
 const totalName = l => l.item.count === 1 ? lineName(l) : l.item.name;
 
-/** Lignes du compte courant */
-export function monthLines(S, m) {
+/* ---------- Remboursements ---------- */
+/**
+ * Une rentrée liée à une dépense n'est pas un gain : elle réduit cette dépense, dans le mois de la dépense. Les soldes, eux, suivent l'argent là où il arrive et le jour où il arrive.
+ * Le lien (rb) est gardé avec la rentrée : months.done[id].rb, conso.r[id] pour l'argent reçu sur le compte conso, bankTx.rb avant le premier mois.
+ * rb : { t } dépense connue de la banque | { m, id } ligne notée à la main | { m, buy } achat noté à la main ; avec n, a, d : son nom, son montant et sa date au moment du lien.
+ * Rend { used, on, shift }. used : part de chaque rentrée qui rembourse, le surplus reste une rentrée. on : reçu pour chaque dépense. shift : argent passé d'un compte à l'autre par ce biais, à compter avec le virement vers Conso.
+ * Clés « mois|ligne » pour le compte courant, « c|mois|achat » pour le compte conso.
+ */
+export function refunds(S) {
+  const l = [], used = new Map(), on = new Map(), shift = {}, by = new Map(), it = new Map(S.items.map(i => [i.id, i]));
+  for (const [m, mo] of Object.entries(S.months)) for (const [id, d] of Object.entries(mo.done ?? {})) if (d?.rb && it.get(id)?.dir === 'in') l.push({ k: `${m}|${id}`, a: amountAt(it.get(id), m, mo), at: d.at, rb: d.rb });
+  for (const [m, x] of Object.entries(S.conso ?? {})) for (const [id, e] of Object.entries(x.r ?? {})) l.push({ k: `r|${m}|${id}`, a: e.a, at: e.at, rb: e.rb, cb: true });
+  if (!l.length) return { used, on, shift };
+  const cb = consoItem(S)?.id, line = (m, id) => { const i = it.get(id); return i && i.kind === 'line' && i.dir !== 'in' && !isSub(i) && id !== cb && active(i, m) ? { k: `${m}|${id}`, m, a: amountAt(i, m, S.months[m]) } : null; };
+  const buy = (m, id) => { const e = S.conso[m].e[id]; return { k: `c|${m}|${id}`, m, a: e.a, cb: true }; }, add = (t, x) => x && (by.get(t) ?? by.set(t, []).get(t)).push(x);
+  for (const [m, mo] of Object.entries(S.months)) for (const [id, d] of Object.entries(mo.done ?? {})) for (const t of d?.tx ?? []) add(t, line(m, id));
+  for (const [m, x] of Object.entries(S.conso ?? {})) for (const [id, e] of Object.entries(x.e ?? {})) { add(`b|${id}`, buy(m, id)); for (const t of e.tx ?? []) add(t, buy(m, id)); }
+  // Une dépense rattachée à rien, ou d'avant le premier mois : le lien vaut quand même. Une dépense supprimée ou dépointée : la rentrée redevient ordinaire.
+  const to = rb => rb.t ? by.get(rb.t) ?? [{ k: `t|${rb.t}`, a: rb.a }] : rb.buy ? by.get(`b|${rb.buy}`) ?? [] : S.months[rb.m]?.done?.[rb.id] ? [line(rb.m, rb.id)].filter(Boolean) : [];
+  for (const x of l.sort((a, b) => a.at - b.at || (a.k < b.k ? -1 : 1))) {
+    let left = x.a;
+    for (const t of to(x.rb)) {
+      const u = r2(Math.min(left, Math.max(0, t.a - (on.get(t.k) ?? 0)))); if (!(u > 0)) continue;
+      left = r2(left - u); on.set(t.k, r2((on.get(t.k) ?? 0) + u));
+      if (t.m && !!t.cb !== !!x.cb) shift[t.m] = r2((shift[t.m] ?? 0) + (x.cb ? u : -u));
+    }
+    used.set(x.k, r2(x.a - left));
+  }
+  return { used, on, shift };
+}
+/** Montant qui compte dans les dépenses et les rentrées, remboursements déduits */
+export const net = l => l.net ?? l.amount;
+
+/** Lignes du compte courant. net : montant après remboursement, s'il y en a un ; back : ce qui a été remboursé. */
+export function monthLines(S, m, rf = refunds(S)) {
   const mo = S.months[m] ?? {};
   return S.items.filter(i => active(i, m) && !isSub(i)).map(i => {
     const done = mo.done?.[i.id] ?? null;
     const amount = i.kind === 'savings' && done ? r2(done.livret + done.tirelire) : amountAt(i, m, mo);
-    return { item: i, amount, done, skip: !!mo.skip?.[i.id], nth: i.count > 1 ? idx(m) - idx(i.from) + 1 : 0, ...(i.kind === 'salary' && { usual: amountAt(i, m, null) }) };
+    const back = done ? (i.dir === 'in' ? rf.used : rf.on).get(`${m}|${i.id}`) : 0;
+    return { item: i, amount, done, ...(back && { back, net: r2(amount - back) }), skip: !!mo.skip?.[i.id], nth: i.count > 1 ? idx(m) - idx(i.from) + 1 : 0, ...(i.kind === 'salary' && { usual: amountAt(i, m, null) }) };
   });
 }
 
@@ -60,6 +94,7 @@ export function monthLines(S, m) {
 export const moved = (S, m) => r2(Object.values(S.months[m]?.moves ?? {}).reduce((s, x) => s + x.livret + x.tirelire, 0));
 
 const sum = l => r2(l.reduce((s, x) => s + x.amount, 0));
+const netSum = l => r2(l.reduce((s, x) => s + net(x), 0));
 
 /** Part d'une ligne déjà visible dans le solde lu à la banque. Pointée à la main trop récemment, elle n'y est pas encore ; reconnue sans être pointée, elle y est déjà. */
 const inBank = (L, m, l) => { const k = `${m}|${l.item.id}`; return l.done ? r2(l.amount - Math.min(l.amount, L.wait?.[k] ?? 0)) : Math.min(l.amount, L.seen?.[k] ?? 0); };
@@ -78,10 +113,10 @@ function fromBank(S, v, first) {
 /** opening : solde juste avant le salaire. S'il n'est pas saisi, on reprend la fin estimée du mois précédent.
     S.live, posé par l'appli quand la banque est reliée : { m, bal, at, seen, wait, pot } (voir rapproche.js) */
 export function view(S, m) {
-  const first = firstMonth(S, m);
+  const first = firstMonth(S, m), rf = refunds(S), cb = consoItem(S)?.id;
   let est = null, v;
   for (const k of idx(m) <= idx(first) ? [m] : range(first, m)) {
-    const all = monthLines(S, k), lines = all.filter(l => !l.skip);
+    const all = monthLines(S, k, rf), lines = all.filter(l => !l.skip);
     const typed = S.months[k]?.opening ?? null;
     const opening = typed ?? est ?? 0;
     const ins = lines.filter(l => l.item.dir === 'in'), outs = lines.filter(l => l.item.dir !== 'in');
@@ -89,7 +124,9 @@ export function view(S, m) {
     v = {
       m: k, lines, skipped: all.filter(l => l.skip), ins, outs, todo, passed, opening,
       openingKind: typed != null ? 'typed' : est != null ? 'estimated' : 'missing',
-      income: sum(ins), out: sum(outs), todoSum: sum(todo), passedSum: sum(passed),
+      income: sum(ins), out: sum(outs),
+      // Hors remboursements : ce qui a vraiment été gagné et dépensé
+      gain: netSum(ins), cost: r2(netSum(outs) + (outs.some(l => l.item.id === cb) ? rf.shift[k] ?? 0 : 0)), todoSum: sum(todo), passedSum: sum(passed),
       savings: sum(outs.filter(l => l.item.kind === 'savings')),
       balance: r2(opening + sum(ins.filter(l => l.done)) - sum(passed) - moved(S, k)),
       end: r2(opening + sum(ins) - sum(outs) - moved(S, k)),
@@ -127,21 +164,22 @@ export function split(total, mode, b) {
 }
 
 export function stats(S, months, doneOnly = false) {
-  const cats = {}, perMonth = []; let income = 0, out = 0, savings = 0;
+  const cats = {}, perMonth = [], rf = refunds(S), cb = consoItem(S)?.id; let income = 0, out = 0, savings = 0, back = 0;
   for (const m of months) {
     const byCat = {}; let tot = 0;
-    for (const l of monthLines(S, m)) {
+    for (const l of monthLines(S, m, rf)) {
       if (l.skip || (doneOnly && !l.done)) continue;
-      if (l.item.dir === 'in') { income += l.amount; continue; }
+      if (l.item.dir === 'in') { income += net(l); back += l.back ?? 0; continue; }
+      const a = net(l) + (l.item.id === cb ? rf.shift[m] ?? 0 : 0); if (!a && l.amount) continue;
       const c = cats[l.item.cat] ??= { total: 0, items: {} };
-      c.total += l.amount; c.items[totalName(l)] = (c.items[totalName(l)] ?? 0) + l.amount;
-      byCat[l.item.cat] = (byCat[l.item.cat] ?? 0) + l.amount;
-      out += l.amount; tot += l.amount;
-      if (l.item.kind === 'savings') savings += l.amount;
+      c.total += a; c.items[totalName(l)] = (c.items[totalName(l)] ?? 0) + a;
+      byCat[l.item.cat] = (byCat[l.item.cat] ?? 0) + a;
+      out += a; tot += a;
+      if (l.item.kind === 'savings') savings += a;
     }
     perMonth.push({ m, total: r2(tot), byCat });
   }
-  return { income: r2(income), out: r2(out), savings: r2(savings), perMonth,
+  return { income: r2(income), back: r2(back), out: r2(out), savings: r2(savings), perMonth,
     cats: Object.entries(cats).map(([name, c]) => ({ name, total: r2(c.total),
       items: Object.entries(c.items).map(([n, v]) => [n, r2(v)]).sort((a, b) => b[1] - a[1]) })).sort((a, b) => b.total - a.total) };
 }
@@ -150,15 +188,15 @@ export function stats(S, months, doneOnly = false) {
 /** Dépense ponctuelle du compte courant : rien ne la prévoyait. Une fois pointée, tout son montant est en excès. C'est une étiquette, elle ne change aucun total.
     plan : paiement prévu devenu unique (reporté d'un mois, dernière mensualité changée de compte). */
 export const isExtra = i => i.kind === 'line' && i.dir !== 'in' && i.count === 1 && !isSub(i) && !i.plan;
-export const inExcess = l => !!l.done && !!l.item && (isExtra(l.item) || isGain(l));
-/** Rentrée autre que le salaire : excès positif. L'argent repris sur l'épargne n'en est pas un. */
+export const inExcess = l => !!l.done && !!l.item && l.net !== 0 && (isExtra(l.item) || isGain(l));
+/** Rentrée autre que le salaire : excès positif. L'argent repris sur l'épargne et les remboursements n'en sont pas. */
 const isGain = l => l.item.kind === 'line' && l.item.dir === 'in' && !l.done.pot;
 /** Part en excès d'une ligne : tout son montant, ou ce que le salaire dépasse de son montant habituel */
-export const excess = l => inExcess(l) ? l.amount : l.done && l.usual != null ? r2(Math.max(0, l.amount - l.usual)) : 0;
+export const excess = l => inExcess(l) ? net(l) : l.done && l.usual != null ? r2(Math.max(0, l.amount - l.usual)) : 0;
 /** dir : 'out' pour les dépenses par catégorie, 'in' pour les rentrées, toutes ensemble */
 export function extras(S, months, dir = 'out') {
-  const cats = new Map(); let n = 0;
-  for (const m of months) for (const l of monthLines(S, m)) {
+  const cats = new Map(), rf = refunds(S); let n = 0;
+  for (const m of months) for (const l of monthLines(S, m, rf)) {
     const amount = excess(l), c = dir === 'in' ? 'Rentrées' : l.item.cat; if (l.skip || !amount || (l.item.dir === 'in') !== (dir === 'in')) continue;
     (cats.get(c) ?? cats.set(c, []).get(c)).push({ name: lineName(l), amount, m }); n++;
   }
@@ -186,22 +224,24 @@ const paidOn = (S, it, m) => { if (isSub(it)) return S.conso?.[m]?.e?.[it.id]?.d
 
 /** Achats du mois comparés au budget. Ils ne touchent pas au compte principal : le virement y est déjà compté. */
 export function conso(S, m, today = isoDay()) {
-  const l = monthLines(S, m).find(x => x.item.id === consoItem(S)?.id && !x.skip);
-  const list = Object.entries(S.conso?.[m]?.e ?? {}).map(([id, e]) => ({ id, ...e })).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : b.at - a.at);
-  const budget = l ? l.amount : null, spent = sum(list.map(e => ({ amount: e.a }))), cats = {};
-  for (const e of list) cats[e.c] = r2((cats[e.c] ?? 0) + e.a);
+  const rf = refunds(S), l = monthLines(S, m, rf).find(x => x.item.id === consoItem(S)?.id && !x.skip);
+  const list = Object.entries(S.conso?.[m]?.e ?? {}).map(([id, e]) => { const b = rf.on.get(`c|${m}|${id}`); return { id, ...e, ...(b && { back: b, net: r2(e.a - b) }) }; }).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : b.at - a.at);
+  // spent : sorti du compte ce mois-ci, moins ce qui y est revenu. real : ce que les achats du mois ont vraiment coûté.
+  const refs = Object.entries(S.conso?.[m]?.r ?? {}).map(([id, e]) => ({ id, ...e })).sort((a, b) => a.d < b.d ? 1 : -1);
+  const budget = l ? l.amount : null, spent = r2(list.reduce((s, e) => s + e.a, 0) - refs.reduce((s, e) => s + e.a, 0)), real = r2(list.reduce((s, e) => s + (e.net ?? e.a), 0)), cats = {};
+  for (const e of list) if (e.net !== 0) cats[e.c] = r2((cats[e.c] ?? 0) + (e.net ?? e.a));
   const now = today.slice(0, 7), days = m > now ? daysIn(m) : m === now ? daysIn(m) - +today.slice(8) + 1 : 0;
   const left = budget == null ? null : r2(budget - spent);
   // Les abonnements encore à passer sont mis de côté avant de dire ce qu'on peut dépenser par jour
   const subs = consoSubs(S, m), due = sum(subs.filter(x => !x.done && !x.skip)), free = left == null ? null : r2(left - due);
-  return { list, budget, spent, left, days, subs, due, free, perDay: free > 0 && days ? Math.floor(free / days * 100) / 100 : null,
+  return { list, refs, budget, spent, real, left, days, subs, due, free, perDay: free > 0 && days ? Math.floor(free / days * 100) / 100 : null,
     checked: sum(list.filter(e => e.ok).map(e => ({ amount: e.a }))),
     cats: Object.entries(cats).map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total) };
 }
 export function consoRange(S, months) {
   const all = months.map(m => conso(S, m)), cats = {};
   for (const v of all) for (const c of v.cats) cats[c.name] = r2((cats[c.name] ?? 0) + c.total);
-  return { spent: r2(all.reduce((s, v) => s + v.spent, 0)), budget: r2(all.reduce((s, v) => s + (v.budget ?? 0), 0)), cats: Object.entries(cats).map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total) };
+  return { spent: r2(all.reduce((s, v) => s + v.real, 0)), budget: r2(all.reduce((s, v) => s + (v.budget ?? 0), 0)), cats: Object.entries(cats).map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total) };
 }
 
 /* ---------- Défis : tout se déduit des données, rien n'est stocké à part l'objectif ---------- */
@@ -309,20 +349,20 @@ export const isEssential = (name, cat, flag) => flag ?? (NEEDS.has(cat) || (cat 
 export function analysis(S, months, doneOnly = false, today = isoDay()) {
   const cb = consoItem(S)?.id, g = new Map(), places = new Map(), week = Array(7).fill(0); let ess = 0, non = 0, open = 0, buys = 0;
   const put = (key, name, cat, a, e, fixed) => {
-    if (e) { ess += a; return; }
+    if (a <= 0) return; if (e) { ess += a; return; }
     non += a; const x = g.get(key) ?? g.set(key, { name, cat, fixed, n: 0, total: 0 }).get(key); x.n++; x.total = r2(x.total + a);
   };
   for (const m of months) {
     for (const l of monthLines(S, m)) {
       if (l.skip || l.item.dir === 'in' || l.item.kind === 'savings' || (doneOnly && !l.done)) continue;
       if (l.item.id === cb) { open += Math.max(0, l.amount - conso(S, m, today).spent); continue; }
-      put(l.item.id, totalName(l), l.item.cat, l.amount, isEssential(l.item.name, l.item.cat, l.item.ess), true);
+      put(l.item.id, totalName(l), l.item.cat, net(l), isEssential(l.item.name, l.item.cat, l.item.ess), true);
     }
     for (const e of conso(S, m, today).list) {
-      const name = buyName(e); put(`cb:${name.toLowerCase()}|${e.c}`, name, e.c, e.a, isEssential(e.n || e.c, e.c, e.s), !!e.sub);
+      const name = buyName(e), a = e.net ?? e.a; put(`cb:${name.toLowerCase()}|${e.c}`, name, e.c, a, isEssential(e.n || e.c, e.c, e.s), !!e.sub);
       if (e.sub) continue;
-      buys++; week[toDate(e.d).getDay()] += e.a;
-      if (e.n) { const p = places.get(e.n.toLowerCase()) ?? places.set(e.n.toLowerCase(), { name: e.n, n: 0, total: 0 }).get(e.n.toLowerCase()); p.n++; p.total = r2(p.total + e.a); }
+      buys++; week[toDate(e.d).getDay()] += a;
+      if (e.n) { const p = places.get(e.n.toLowerCase()) ?? places.set(e.n.toLowerCase(), { name: e.n, n: 0, total: 0 }).get(e.n.toLowerCase()); p.n++; p.total = r2(p.total + a); }
     }
   }
   const last = months.at(-1), subs = last ? [...monthLines(S, last), ...consoSubs(S, last)].filter(l => !l.skip && l.item.dir !== 'in' && l.item.kind !== 'savings' && !l.item.count && l.item.id !== cb && !isEssential(l.item.name, l.item.cat, l.item.ess)) : [];
@@ -362,7 +402,7 @@ export function health(S, m, today = isoDay()) {
 
 /** Avancement d'une section, en montant. full : tout est passé. over : dépenses en excès déjà passées ; comparé au seul prévu, pct peut alors dépasser 100. null si rien n'était prévu. */
 export function progress(lines) {
-  const n = lines.length, k = lines.filter(l => l.done).length, tot = r2(lines.reduce((s, l) => s + l.amount, 0)), ok = r2(lines.filter(l => l.done).reduce((s, l) => s + l.amount, 0));
+  const n = lines.length, k = lines.filter(l => l.done).length, tot = netSum(lines), ok = netSum(lines.filter(l => l.done));
   const over = r2(lines.reduce((s, l) => s + excess(l), 0)), base = r2(tot - over), full = n > 0 && k === n, p = base > 0 ? Math.floor(r2(ok / base * 100)) : null;
   return { n, k, tot, ok, over, full, left: r2(tot - ok), pct: over ? p && full ? Math.max(101, p) : p : full ? 100 : Math.min(99, Math.floor(tot > 0 ? ok / tot * 100 : n ? k / n * 100 : 0)) };
 }
