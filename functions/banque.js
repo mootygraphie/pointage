@@ -65,6 +65,9 @@ const account = x => ({ id: sha(x.identification_hash, 16), type: x.cash_account
 /** Solde comptabilisé d'abord, puis disponible */
 const pickBalance = l => { const b = ['CLBD', 'ITBD', 'CLAV', 'ITAV', 'XPCD'].map(k => l.find(x => x.balance_type === k)).find(Boolean) ?? l[0]; return b ? { v: Math.round(+b.balance_amount.amount * 100) / 100, k: b.balance_type ?? '' } : null; };
 
+/** Banque Populaire publie aussi un solde instantané, sous le type OTHR (« Solde TP »). Le solde comptable, lui, s'arrête à la dernière clôture. null si absent. */
+const instant = (bank, a, l) => { const b = bank === 'bp' && a.type !== 'CARD' && l.find(x => x.balance_type === 'OTHR'), v = b ? +b.balance_amount.amount : NaN; return Number.isFinite(v) ? Math.round(v * 100) / 100 : null; };
+
 /** Ce que l'appli doit annoncer. key évite d'envoyer deux fois la même alerte. */
 export function alertFor(st, label, now) {
   if (st.state === 'cut') return { key: `cut|${st.cutAt}`, title: `${label} est déconnectée`, body: 'Reconnecte-la dans Mooty Money pour continuer à recevoir tes opérations.' };
@@ -169,7 +172,9 @@ export function service({ api, store, push = async () => {}, now = Date.now, red
       if (s.status !== 'AUTHORIZED') throw Object.assign(new Error('session fermée'), { eb: 'EXPIRED_SESSION' });
       for (const a of accounts) {
         const uid = keys.uids[a.id]; if (!uid) continue;
-        const b = pickBalance((await api('GET', `/accounts/${encodeURIComponent(uid)}/balances`)).balances ?? []);
+        const l = (await api('GET', `/accounts/${encodeURIComponent(uid)}/balances`)).balances ?? [], b = pickBalance(l);
+        // now : solde à montrer. bal : solde comptable, celui qui correspond aux opérations lues, pour les calculs
+        a.now = instant(bank, a, l);
         if (b) { a.bal = b.v; a.balKind = b.k; a.balAt = now(); }
         const full = a.readTo ? Math.min(FIRST, Math.ceil((now() - a.readTo) / DAY) + BACK) : FIRST;
         let rows; try { rows = await read(uid, a.id, iso(now() - full * DAY)); }

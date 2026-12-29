@@ -6,9 +6,9 @@ const SHOWN = ['courant', 'conso'];
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
 const at = x => C.isoDay(new Date(x.at));
 
-/** Compte de la banque qui tient ce rôle : { bank, id, bal, seen } ou null */
+/** Compte de la banque qui tient ce rôle : { bank, id, bal, seen } ou null. bal : solde instantané s'il est connu ; book est alors le solde comptable, celui des calculs. seen : heure de lecture de ce solde */
 export function account(bank, role, want) {
-  const l = Object.entries(bank).filter(([, st]) => st.state !== 'off').flatMap(([k, st]) => (st.accounts ?? []).filter(a => role[a.id] === want).map(a => ({ bank: k, id: a.id, bal: a.bal ?? null, seen: st.lastOk ?? null })));
+  const l = Object.entries(bank).filter(([, st]) => st.state !== 'off').flatMap(([k, st]) => (st.accounts ?? []).filter(a => role[a.id] === want).map(a => ({ bank: k, id: a.id, bal: a.now ?? a.bal ?? null, ...(a.now != null && { book: a.bal ?? null }), seen: a.balAt ?? st.lastOk ?? null })));
   return l.find(a => a.bal != null) ?? l[0] ?? null;
 }
 

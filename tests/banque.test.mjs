@@ -15,7 +15,7 @@ function setup() {
     if (method === 'POST' && path === '/sessions') { w.n++; return { session_id: `s${w.n}`, access: { valid_until: new Date(w.now + 90 * B.DAY).toISOString() }, accounts: [{ uid: `u${w.n}`, identification_hash: 'courant', cash_account_type: 'CACC', currency: 'EUR', account_id: { iban: 'FR7612345678901234567890123' } }, { uid: `v${w.n}`, identification_hash: 'livret', cash_account_type: 'SVGS', currency: 'EUR' }] }; }
     if (method === 'DELETE') return { message: 'OK' };
     if (path.startsWith('/sessions/')) return { status: w.status };
-    if (path.endsWith('/balances')) return { balances: [{ balance_type: 'XPCD', balance_amount: { amount: '1' } }, { balance_type: 'CLBD', balance_amount: { amount: '120.50' } }] };
+    if (path.endsWith('/balances')) return { balances: [...(w.instant ?? []), { balance_type: 'XPCD', balance_amount: { amount: '1' } }, { balance_type: 'CLBD', balance_amount: { amount: '120.50' } }] };
     const k = path.includes(`/u${w.n}/`) ? 'courant' : 'livret', next = new URL(path, 'http://x').searchParams.get('continuation_key');
     return k === 'courant' && !next ? { transactions: [], continuation_key: 'p2' } : { transactions: w.tx[k] };
   };
@@ -41,6 +41,12 @@ test('retour de la banque : état inconnu, déjà utilisé ou trop vieux refusé
 test('lecture : toutes les pages, sans doublon, sans écraser un lien', async () => {
   const x = setup(); await x.link(); assert.equal((await x.s.sync('bp')).added, 1); const st = x.docs.get('bank/bp'); assert.equal(st.accounts[0].bal, 120.5); assert.equal(st.accounts[0].end, '0123'); assert.ok(!JSON.stringify([...x.docs]).includes('FR76'));
   const m = x.docs.get('bankTx/2027-01'), id = Object.keys(m.t)[0]; m.t[id].lien = 'x'; x.w.tx.courant.push(tx('2', '2027-01-19', -20, 'CB')); assert.equal((await x.s.sync('bp')).added, 1); assert.equal(x.docs.get('bankTx/2027-01').t[id].lien, 'x');
+});
+test('solde instantané de Banque Populaire : gardé à côté du solde comptable, oublié s’il disparaît', async () => {
+  const x = setup(), acc = () => x.docs.get('bank/bp').accounts[0]; await x.link(); await x.s.sync('bp'); assert.equal(acc().now, null);
+  x.w.now += B.DAY; x.w.instant = [{ name: 'Solde TP', balance_type: 'OTHR', balance_amount: { amount: '80.254' } }]; await x.s.sync('bp'); assert.equal(acc().now, 80.25); assert.equal(acc().bal, 120.5);
+  x.w.now += B.DAY; x.w.instant = [{ balance_type: 'OTHR', balance_amount: { amount: '0' } }]; await x.s.sync('bp'); assert.equal(acc().now, 0);
+  x.w.now += B.DAY; x.w.instant = null; await x.s.sync('bp'); assert.equal(acc().now, null);
 });
 test('reconnexion : mêmes comptes, aucune opération en double, ancien accès fermé', async () => {
   const x = setup(); await x.link(); await x.s.sync('bp'); await x.link(); assert.equal((await x.s.sync('bp')).added, 0); assert.ok(x.calls.some(c => c[0] === 'DELETE' && c[1] === '/sessions/s1'));

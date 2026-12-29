@@ -10,6 +10,8 @@ const at = d => new Date(`${d}T12:00`).getTime();
 
 test('solde lu : le bon compte de la bonne banque, rien si elle est déconnectée', () => {
   const b = bank(), r = R.roles(b); assert.deepEqual(V.account(b, r, 'courant'), { bank: 'bp', id: 'cc', bal: 900, seen: 1 }); assert.equal(V.account(b, r, 'conso').bal, 250);
+  // Le solde instantané passe devant, avec l'heure à laquelle ce compte a été lu
+  Object.assign(b.bp.accounts.find(x => x.id === 'cc'), { now: 0, balAt: 5 }); assert.deepEqual(V.account(b, r, 'courant'), { bank: 'bp', id: 'cc', bal: 0, book: 900, seen: 5 });
   b.bp.state = 'off'; assert.equal(V.account(b, r, 'courant'), null);
 });
 test('un virement entre les deux comptes n’apparaît qu’une fois, et compte zéro au total', () => {

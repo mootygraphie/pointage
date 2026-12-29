@@ -337,7 +337,7 @@ function monthPage() {
   secs.sort((x, y) => !!x.p?.full - !!y.p?.full || x.c.localeCompare(y.c, 'fr'));
   const real = cur === startMonth() ? lead('courant') : null;
   return `<div class="hero pad">${acctBar('Compte Courant', 'courant')}<div class="acct">
-    ${real ? bigSum(real, v.openingKind !== 'missing' && Math.abs(real.bal - v.balance) > .004 ? `D’après l’appli : <span class="num" id="bal">${eur(v.balance)}</span>` : '') : `<p>Sur le compte, d’après l’appli</p><strong class="num ${v.balance < 0 ? 'neg' : ''}" id="bal">${eur(v.balance)}</strong>`}</div>
+    ${real ? bigSum(real, v.openingKind !== 'missing' && Math.abs((real.book ?? real.bal) - v.balance) > .004 ? `D’après l’appli : <span class="num" id="bal">${eur(v.balance)}</span>` : '') : `<p>Sur le compte, d’après l’appli</p><strong class="num ${v.balance < 0 ? 'neg' : ''}" id="bal">${eur(v.balance)}</strong>`}</div>
     <div class="side"><div class="key three">
       <div><span>Fin de mois</span><b class="num ${v.end < 0 ? 'neg' : ''}" id="end">${eur(v.end)}</b></div>
       <div><span><i style="background:var(--h-todo)"></i>À passer</span><b class="num" id="todo">${eur(v.todoSum)}</b></div>
@@ -728,7 +728,7 @@ function setDlg(page = '') {
     bank: () => {
       const on = Object.values(bank).some(B.linked), old = $('#bkPage') && $('#setMsg').textContent;
       show('Mes banques', `<p class="note" id="bkPage">Lecture seule. Aucun virement n’est possible depuis l’appli.</p>${Object.entries(B.BANKS).map(([k, t]) => { const st = bank[k], need = B.needsLink(st);
-        return `<h3 class="sh">${t}</h3><p class="note bkst">${esc(B.status(st))}</p>${sBox(...(B.linked(st) ? st.accounts ?? [] : []).map(a => `<label class="srow bk"><span>${esc(B.accountName(a))}<small class="num">${a.bal == null ? 'Solde inconnu' : eur(a.bal)}</small></span><select data-role="${esc(a.id)}">${ROLES.map(([v, x]) => `<option value="${v}" ${v === R.roles(bank, bankCfg.roles)[a.id] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`), sRow(`data-bk="${k}"`, '', !B.linked(st) ? 'Relier' : need ? 'Reconnecter' : 'Renouveler l’accord'), B.linked(st) && sRow(`data-bkoff="${k}"`, '', 'Déconnecter', '', '', 'danger'))}`; }).join('')}
+        return `<h3 class="sh">${t}</h3><p class="note bkst">${esc(B.status(st))}</p>${sBox(...(B.linked(st) ? st.accounts ?? [] : []).map(a => `<label class="srow bk"><span>${esc(B.accountName(a))}<small class="num">${a.bal == null ? 'Solde inconnu' : eur(a.now ?? a.bal)}</small></span><select data-role="${esc(a.id)}">${ROLES.map(([v, x]) => `<option value="${v}" ${v === R.roles(bank, bankCfg.roles)[a.id] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`), sRow(`data-bk="${k}"`, '', !B.linked(st) ? 'Relier' : need ? 'Reconnecter' : 'Renouveler l’accord'), B.linked(st) && sRow(`data-bkoff="${k}"`, '', 'Déconnecter', '', '', 'danger'))}`; }).join('')}
       ${B.linked(bank.bp) ? `<h3 class="sh">Virements d’épargne</h3><p class="note">Le nom qui revient dans les virements de chaque épargne, comme ta banque l’écrit. Il sert dans les deux sens et reste dans tes données privées.</p>${[['tirelire', 'Tirelire'], ['livret', 'Livret']].map(([k, t]) => `<label class="bkpot">${t}<input data-pot="${k}" maxlength="80" autocomplete="off" autocapitalize="off" value="${esc(bankCfg.names?.[k] ?? '')}"></label>`).join('')}` : ''}
       ${on ? `<h3 class="sh">Pointage</h3>${sBox(sSw('bkA', autoOn(), 'Pointer tout seul', 'Seulement ce qui est sûr. Le reste t’est demandé.'))}${autoRow()}${sBox(sRow('id="bkNow"', sico('bank', 'var(--c3)'), 'Actualiser', B.byHand(bank).text, '', B.byHand(bank).left ? '' : 'off'), canPush && sSw('bkP', pushOn(), 'Me prévenir d’une déconnexion', 'Sur cet appareil, même appli fermée'))}` : ''}`);
       if (old) $('#setMsg').textContent = old;
@@ -797,7 +797,7 @@ const saveRoles = roles => { bankCfg = { ...bankCfg, roles: { ...bankCfg.roles, 
 function mainDlg() {
   const l = bank.bp?.accounts ?? [], last = a => bankTx.filter(t => t.c === a.id).sort((x, y) => x.d < y.d ? 1 : -1)[0];
   openDlg(`<h2 tabindex="-1">Quel est ton compte courant ?</h2><p>Voici tes comptes chez Banque Populaire. Touche celui où arrive ton salaire.</p>
-  ${sBox(...l.map((a, i) => { const t = last(a); return sRow(`data-m="${i}"`, '', `${esc(B.accountName({ ...a, type: '' }))} · ${a.bal == null ? 'solde inconnu' : eur(a.bal)}`, t ? `Dernière opération : ${esc(t.n.slice(0, 50))}, ${eur(t.a)}, ${dayName(t.d, { day: 'numeric', month: 'short' })}` : 'Aucune opération lue'); }), sRow('data-m="-1"', '', 'Il n’est pas dans la liste'))}`, () => false);
+  ${sBox(...l.map((a, i) => { const t = last(a); return sRow(`data-m="${i}"`, '', `${esc(B.accountName({ ...a, type: '' }))} · ${a.bal == null ? 'solde inconnu' : eur(a.now ?? a.bal)}`, t ? `Dernière opération : ${esc(t.n.slice(0, 50))}, ${eur(t.a)}, ${dayName(t.d, { day: 'numeric', month: 'short' })}` : 'Aucune opération lue'); }), sRow('data-m="-1"', '', 'Il n’est pas dans la liste'))}`, () => false);
   form.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
     const i = +b.dataset.m; dlg.close(); saveRoles(R.rolesFor(l, l[i]?.id));
     toast(i < 0 ? 'Noté. Dans Mes banques, renouvelle l’accord et coche aussi ton compte courant.' : 'Compte courant enregistré.');
