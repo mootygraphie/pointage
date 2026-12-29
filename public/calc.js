@@ -332,7 +332,7 @@ export function analysis(S, months, doneOnly = false, today = isoDay()) {
     day: buys >= 10 ? week.indexOf(Math.max(...week)) : null };
 }
 
-/* ---------- Santé du mois : ce que dit la couleur du bouton central ---------- */
+/* ---------- Santé du mois : la carte d'humeur (fin de mois) et le bouton central (solde actuel) ---------- */
 /** state : 'unknown' (solde de départ absent), 'good', 'warn' ou 'bad'. why : première raison, la plus grave. */
 /** Seuils du bouton : vert à partir de green, rouge sous red, orange entre les deux */
 export function limits(S, income) { const c = S.config.set ?? {}, od = c.od ?? 0, red = (c.red ?? -od) || 0; return { od, red, green: Math.max(red, c.green ?? Math.round(income * .03)), early: c.early !== false }; }
@@ -341,6 +341,11 @@ export function margin(h, l) {
   const k = x => Math.max(0, Math.min(1, x));
   if (h.state === 'unknown') return 0; if (h.end < l.red) return k((l.red - h.end) / 400);
   return h.end < l.green ? k((h.end - l.red) / (l.green - l.red)) / 3 : k(1 / 3 + (h.end - l.green) / 600);
+}
+/** Bouton central : le solde actuel du compte courant, sans rien prévoir. bal : solde lu à la banque, sinon celui de l'appli */
+export function current(S, m, bal = null) {
+  const v = view(S, m), lim = limits(S, v.income), end = bal ?? v.balance;
+  return { state: bal == null && v.openingKind === 'missing' ? 'unknown' : end < lim.red ? 'bad' : end < lim.green ? 'warn' : 'good', end, lim };
 }
 export function health(S, m, today = isoDay()) {
   const v = view(S, m), c = conso(S, m, today), over = Math.max(0, -(c.left ?? 0)), end = r2(v.end - over);

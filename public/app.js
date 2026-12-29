@@ -225,11 +225,12 @@ document.addEventListener('toggle', e => {
 
 const MOOD = { unknown: 'Mois', good: 'Tranquille', warn: 'Serré', bad: 'Mal barré' };
 const whole = n => (n < 0 ? '−' : '+') + eur0(Math.abs(n)).replace(/[−-]/, '');
-/** Bouton central : couleur du mois en cours, et un point s'il reste des opérations à vérifier */
+/** Bouton central : couleur du solde actuel du compte courant, et un point s'il reste des opérations à vérifier */
+const coreState = () => C.current(S, startMonth(), lead('courant')?.bal);
 let coreKey = '';
 function core() {
-  const m = startMonth(), h = C.health(S, m), l = C.limits(S, C.view(S, m).income), p = C.margin(h, l), n = finds().list.length, kind = S.config.set?.btn ?? 'anneau', a = $('#core'), k = `${kind}${h.state}${p.toFixed(3)}`;
-  a.dataset.s = h.state; a.setAttribute('aria-label', `Mouvements${h.state === 'unknown' ? '' : `. Mois en cours : ${MOOD[h.state].toLowerCase()}, ${whole(h.end)} prévus en fin de mois`}${n ? `. ${plural(n, 'opération', 'opérations')} à vérifier` : ''}`); a.classList.toggle('dot', n > 0);
+  const h = coreState(), p = C.margin(h, h.lim), n = finds().list.length, kind = S.config.set?.btn ?? 'anneau', a = $('#core'), k = `${kind}${h.state}${p.toFixed(3)}`;
+  a.dataset.s = h.state; a.setAttribute('aria-label', `Mouvements${h.state === 'unknown' ? '' : `. Compte courant : ${MOOD[h.state].toLowerCase()}, ${whole(h.end)} actuellement`}${n ? `. ${plural(n, 'opération', 'opérations')} à vérifier` : ''}`); a.classList.toggle('dot', n > 0);
   if (k !== coreKey) { coreKey = k; a.querySelector('span').innerHTML = orb(kind, h.state, p); }
 }
 // Toucher la rubrique déjà ouverte ramène en haut, au mois en cours
@@ -678,7 +679,7 @@ const sSel = (id, v, t, l) => `<label class="srow"><span>${t}</span><select id="
 const sBox = (...h) => `<div class="sbox">${h.filter(Boolean).join('')}</div>`;
 /** Réglages : une page d'accueil courte, puis un écran par sujet. Tout s'applique aussitôt, sauf les montants à valider. */
 function setDlg(page = '') {
-  const c = S.config.set ?? {}, r = rem(), lim = C.limits(S, C.view(S, startMonth()).income), kind = c.btn ?? 'anneau', h = C.health(S, startMonth());
+  const c = S.config.set ?? {}, r = rem(), lim = C.limits(S, C.view(S, startMonth()).income), kind = c.btn ?? 'anneau', h = coreState();
   const pic = k => orb(k, h.state === 'unknown' ? 'good' : h.state, h.state === 'unknown' ? .7 : C.margin(h, lim)), lock = S.config.lock, bio = lock && K.bioOn(lock);
   const show = (title, body, save = () => false, live) => {
     openDlg(`<div class="shead">${page ? '<button type="button" id="sBack" aria-label="Retour aux réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>' : ''}<h2 tabindex="-1">${title}</h2><button type="button" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></div>${body}<p class="note" id="setMsg" role="status"></p>`, save, live);
@@ -696,13 +697,13 @@ function setDlg(page = '') {
     },
     save: () => show('Sauvegarde', `<p class="note">Un fichier avec toutes tes dépenses, tes achats et tes pointages. Garde-le en lieu sûr.</p>${sBox(sRow('data-a="json"', sico('save', 'var(--c6)'), 'Tout sauvegarder', 'Fichier JSON', ''))}<label>Restaurer une sauvegarde<input type="file" id="imp" accept=".json,application/json"></label>`),
     btn: () => {
-      show('Bouton du milieu', `<p class="note">Choisis son dessin. Il change de couleur selon ta fin de mois.</p><div class="orbs">${Object.entries(ORBS).map(([k, t]) => `<label><input type="radio" name="sO" value="${k}" ${k === kind ? 'checked' : ''}><span>${pic(k)}</span>${t}</label>`).join('')}</div>`);
+      show('Bouton du milieu', `<p class="note">Choisis son dessin. Il change de couleur selon le solde actuel de ton compte courant.</p><div class="orbs">${Object.entries(ORBS).map(([k, t]) => `<label><input type="radio" name="sO" value="${k}" ${k === kind ? 'checked' : ''}><span>${pic(k)}</span>${t}</label>`).join('')}</div>`);
       form.onchange = e => { if (e.target.name === 'sO') saveSet({ btn: e.target.value }); };
     },
     lim: () => {
       const lv = (id, t, v) => `<label>${t}<input id="${id}" inputmode="text" autocomplete="off" value="${v < 0 ? '-' : ''}${field(Math.abs(v))}"></label>`;
-      show('Couleurs et découvert', `<p class="note">La couleur dépend du solde prévu en fin de mois.</p><div class="lims" id="lims"></div>${lv('sV', 'Découvert autorisé', lim.od)}<div class="two">${lv('sR', 'Rouge en dessous de', lim.red)}${lv('sG', 'Vert à partir de', lim.green)}</div>
-      ${sBox(sSw('sE', lim.early, 'Prévenir plus tôt', 'Orange aussi si un paiement proche n’est pas couvert, ou si la CB va trop vite'))}<div class="act"><button class="pink">Enregistrer</button></div>`, () => {
+      show('Couleurs et découvert', `<p class="note">Le bouton du milieu suit le solde actuel de ton compte courant. Le message en haut de l’écran Courant suit le solde prévu en fin de mois.</p><div class="lims" id="lims"></div>${lv('sV', 'Découvert autorisé', lim.od)}<div class="two">${lv('sR', 'Rouge en dessous de', lim.red)}${lv('sG', 'Vert à partir de', lim.green)}</div>
+      ${sBox(sSw('sE', lim.early, 'Prévenir plus tôt', 'Message orange aussi si un paiement proche n’est pas couvert, ou si la CB va trop vite'))}<div class="act"><button class="pink">Enregistrer</button></div>`, () => {
         const red = amt('sR'), green = amt('sG'), od = amt('sV'); if (red == null || green == null || od == null) return 'Indique des montants valides.'; if (green < red) return 'Le seuil vert doit être au moins égal au seuil rouge.';
         saveSet({ od: Math.abs(od), red, green, early: $('#sE').checked }); setDlg(); $('#setMsg').textContent = 'Seuils enregistrés.'; return false;
       }, () => { const a = amt('sR'), b = amt('sG'), ok = a != null && b != null && b >= a; $('#lims').innerHTML = ok ? `<span data-s="bad">sous ${eur0(a)}</span>${b > a ? '<span data-s="warn">entre les deux</span>' : ''}<span data-s="good">${eur0(b)} et plus</span>` : ''; });

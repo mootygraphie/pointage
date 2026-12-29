@@ -118,3 +118,13 @@ test('rentrées : hors salaire en excès positif, salaire seulement au-delà de 
   S.months[M[0]].amt = { sal: 2100 }; const x = C.extras(S, M, 'in'); assert.deepEqual([x.n, x.total, x.cats.length, x.cats[0].items[0]], [3, 230, 1, { name: 'sal', amount: 100, m: M[0] }]);
   assert.equal(C.extras(S, M).n, 0); S.months[M[0]].amt = { sal: 1900 }; assert.equal(C.extras(S, M, 'in').total, 130);
 });
+
+test('bouton central : solde actuel, sans projection', () => {
+  const S = state(), m = '2026-12'; assert.equal(C.current(S, m).state, 'unknown');
+  S.config = { ...S.config, set: { od: 200, red: -200, green: 100 } };
+  assert.deepEqual([500, 100, 99, -200, -201].map(b => C.current(S, m, b).state), ['good', 'good', 'warn', 'warn', 'bad']);
+  // Fin de mois dans le rouge, mais compte encore bien garni : le bouton reste vert
+  S.months[m] = { opening: 0 }; S.months[m].opening = -900 - C.view(S, m).end;
+  assert.equal(C.health(S, m, '2026-11-05').state, 'bad'); assert.equal(C.current(S, m, 800).state, 'good');
+  assert.equal(C.current(S, m).end, C.view(S, m).balance);
+});
