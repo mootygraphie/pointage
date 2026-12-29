@@ -481,7 +481,7 @@ function addDlg() {
 }
 
 /* ---------- Mouvements des deux comptes ---------- */
-let mv = { acc: 'all', when: 'next', n: 40, lo: 4 };
+let mv = { acc: 'all', when: 'next', n: 40, lo: 4, no: false };
 const pKey = p => `${p.kind}|${p.txs[0]?.id ?? ''}`;
 const ACC = { courant: '--c3', conso: '--c2' };
 const accTag = x => x.acc === 'both' ? `<i style="--k:var(--c3)"></i><i style="--k:var(--c2)"></i>Entre tes comptes` : `<i style="--k:var(${ACC[x.acc]})"></i>${x.acc === 'conso' ? 'Conso' : 'Courant'}`;
@@ -495,7 +495,7 @@ function moveRow(x) {
 const loose = x => x.st === 'todo' || (x.st === 'old' && !x.known && x.a < 0 && x.acc !== 'both');
 function looseRow(x) {
   const p = x.st === 'todo' ? finds().list.find(p => p.txs.some(t => t.id === x.id)) : null, ok = p?.sure, guess = p && p.kind !== 'other' ? rvWhat(p) : '', day = dayName(x.d, { day: 'numeric', month: 'short' });
-  return `<div class="mv chk lo"><span class="ic q" aria-hidden="true">?</span><button class="who" data-a="lib" data-k="${esc(x.id)}">${esc(x.name)}<small class="tagl">${accTag(x)} · ${esc(day)}</small>${guess ? `<small>${esc(guess)}</small>` : ''}</button><div><span class="num ${x.a > 0 ? 'in' : ''}">${x.a > 0 ? '+ ' : ''}${eur(x.a)}</span>${ok ? `<button class="pink" data-a="mvOk" data-k="${esc(pKey(p))}" aria-label="Valider ${esc(x.name)}">Valider</button>` : p && (p.kind !== 'other' || p.c || p.refund) ? `<button data-a="lib" data-k="${esc(x.id)}" aria-label="Vérifier ${esc(x.name)}">Voir</button>` : `<button class="pink" data-a="mvPick" data-k="${esc(x.id)}" aria-label="Rattacher ${esc(x.name)}">Rattacher</button>`}</div></div>`;
+  return `<div class="mv lo"><span class="ic q" aria-hidden="true">?</span><button class="who" data-a="lib" data-k="${esc(x.id)}">${esc(x.name)}<small class="tagl">${accTag(x)} · ${esc(day)}</small>${guess ? `<small>${esc(guess)}</small>` : ''}</button><span class="num ${x.a > 0 ? 'in' : ''}">${x.a > 0 ? '+ ' : ''}${eur(x.a)}</span><div class="lob"><button data-a="mvNo" data-k="${esc(x.id)}" aria-label="Ignorer ${esc(x.name)}">Ignorer</button>${ok ? `<button class="pink" data-a="mvOk" data-k="${esc(pKey(p))}" aria-label="Valider ${esc(x.name)}">Valider</button>` : p && (p.kind !== 'other' || p.c || p.refund) ? `<button data-a="lib" data-k="${esc(x.id)}" aria-label="Vérifier ${esc(x.name)}">Voir</button>` : `<button class="pink" data-a="mvPick" data-k="${esc(x.id)}" aria-label="Rattacher ${esc(x.name)}">Rattacher</button>`}</div></div>`;
 }
 function looseCard(l) {
   if (!l.length) return '';
@@ -515,8 +515,8 @@ function movePage() {
     ${un ? `<p class="note foot">${plural(un, 'dépense n’a pas encore de jour connu', 'dépenses n’ont pas encore de jour connu')}. L’appli le retient dès que tu la pointes.</p>`.replace('tu la', un > 1 ? 'tu les' : 'tu la') : ''}`;
   } else {
     const l = V.past(S, bankTx, o, list).filter(x => V.inAcc(x, f)); shown = new Map(l.map(x => [x.id, x]));
-    const un = l.filter(loose), rest = l.filter(x => !loose(x));
-    body = l.length ? `${looseCard(un)}${rest.length ? `<section class="card moves">${un.length ? '<h2>Autres mouvements</h2>' : ''}${moveDays(rest.slice(0, mv.n))}${rest.length > mv.n ? '<button class="link" data-a="mvMore">Voir plus</button>' : ''}</section>` : ''}` : `<div class="empty"><h3>Aucun mouvement pour l’instant.</h3><p class="note">${on ? 'Ils apparaîtront à la prochaine lecture de tes banques.' : 'Relie tes banques, ou note tes achats.'}</p>${on ? '' : '<button data-a="banks">Mes banques</button>'}</div>`;
+    const un = l.filter(loose), off = l.filter(x => x.st === 'no'), rest = l.filter(x => !loose(x) && x.st !== 'no');
+    body = l.length ? `${looseCard(un)}${rest.length ? `<section class="card moves">${un.length ? '<h2>Autres mouvements</h2>' : ''}${moveDays(rest.slice(0, mv.n))}${rest.length > mv.n ? '<button class="link" data-a="mvMore">Voir plus</button>' : ''}</section>` : ''}${off.length ? `<button class="link offs" data-a="mvOffs" aria-expanded="${mv.no}">${mv.no ? 'Masquer les ignorées' : plural(off.length, 'opération ignorée', 'opérations ignorées')}</button>${mv.no ? `<section class="card moves">${moveDays(off)}</section>` : ''}` : ''}` : `<div class="empty"><h3>Aucun mouvement pour l’instant.</h3><p class="note">${on ? 'Ils apparaîtront à la prochaine lecture de tes banques.' : 'Relie tes banques, ou note tes achats.'}</p>${on ? '' : '<button data-a="banks">Mes banques</button>'}</div>`;
   }
   const seen = Object.values(bank).filter(B.linked).map(b => b.lastOk).filter(Boolean);
   return `<div class="hero pad mvh"><div class="abar"><div><h1>Mouvements</h1><p>${seen.length ? `Banques ${readAt(Math.min(...seen)).replace('lu', 'lues')}` : 'Tes deux comptes réunis'}</p></div><button data-a="settings" class="gr" aria-label="Réglages">${GEAR}</button></div>${seg('mvAcc', f, [['all', 'Tous'], ['courant', 'Courant'], ['conso', 'Conso']])}</div>
@@ -1050,9 +1050,12 @@ function moveDlg(x) {
   const own = T.owners(S, t.id), o = own[0], old = isOld(t), can = t.a < 0 || !isConso(t), m = o?.m ?? (t.d.slice(0, 7) < C.firstMonth(S, C.nowMonth()) ? C.firstMonth(S, C.nowMonth()) : t.d.slice(0, 7)), n = o?.item?.kind === 'savings' ? o.d.tx.length : 1, linked = own.length || (old && x.known);
   const what = own.length ? [x.cat, cap(mName(o.m, { month: 'long' }))].filter(y => y !== (x.type ?? x.base)).join(', ') : x.cat === (x.type ?? x.base) ? '' : x.cat;
   openDlg(`<div class="shead"><h2 tabindex="-1">${esc(x.name)}</h2><button type="button" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></div><div id="tyPage">${txBox(t)}
-  ${linked ? `<h3 class="sh">Rattachée à</h3>${sBox(sRow(can ? 'id="mvTo"' : 'disabled', icon(x.cat), esc(x.type ?? x.base), esc(what), can ? undefined : ''))}` : `<p class="note">${x.st === 'no' ? 'Tu as choisi d’ignorer cette opération.' : 'Cette opération n’est rattachée à rien.'}</p>`}${old && can ? `<p class="note">${OLD}</p>` : ''}
-  ${can ? `<button type="button" class="${linked ? '' : 'pink'}" id="mvPick">${linked ? 'Changer le type' : 'Choisir le type'}</button>` : ''}
-  ${sBox(sRow('id="mvLib"', '', t.lib || x.lib ? 'Changer le libellé' : 'Mettre un libellé'), ...(linked ? [sRow('id="mvOff"', '', n > 1 ? `Détacher ce versement (${n} virements)` : 'Détacher', old ? '' : 'Elle reviendra dans « À vérifier »', '', 'danger')] : []))}</div>`, () => false);
+  ${linked ? `<h3 class="sh">Rattachée à</h3>${sBox(sRow(can ? 'id="mvTo"' : 'disabled', icon(x.cat), esc(x.type ?? x.base), esc(what), can ? undefined : ''))}` : `<p class="note">${x.st === 'no' ? 'Tu as choisi d’ignorer cette opération. Elle ne compte nulle part.' : 'Cette opération n’est rattachée à rien.'}</p>`}${old && can && x.st !== 'no' ? `<p class="note">${OLD}</p>` : ''}
+  ${can && x.st !== 'no' ? `<button type="button" class="${linked ? '' : 'pink'}" id="mvPick">${linked ? 'Changer le type' : 'Choisir le type'}</button>` : ''}
+  ${x.st === 'no' ? '<button type="button" class="pink" id="mvBack">Ne plus ignorer</button>' : ''}
+  ${sBox(sRow('id="mvLib"', '', t.lib || x.lib ? 'Changer le libellé' : 'Mettre un libellé'), ...(linked ? [sRow('id="mvOff"', '', n > 1 ? `Détacher ce versement (${n} virements)` : 'Détacher', old ? '' : 'Elle reviendra dans « À vérifier »', '', 'danger')] : []), x.st === 'no' ? '' : sRow('id="mvIgn"', '', 'Ignorer', 'Elle ne comptera nulle part', '', 'danger'))}</div>`, () => false);
+  if ($('#mvBack')) $('#mvBack').onclick = () => said('Opération reprise.', change(T.recall(t)));
+  if ($('#mvIgn')) $('#mvIgn').onclick = () => said(`${x.name} : ignorée.`, change(T.ignore(S, bankTx, t, bankCfg)));
   const pickIt = () => typeDlg(t, { m, back: () => moveDlg(x) });
   for (const id of ['#mvTo', '#mvPick']) if ($(id)) $(id).onclick = pickIt;
   $('#mvLib').onclick = () => libDlg(x);
@@ -1469,7 +1472,7 @@ const A = {
   // Le volet finit de se fermer avant de changer d'écran
   hist: () => { dlg.close(); setTimeout(() => { location.hash = '#historique'; }); }, back: () => { location.hash = `#${before === 'historique' ? 'mois' : before}`; },
   add: addDlg, put: () => { const l = C.monthLines(S, cur).find(x => x.item.kind === 'savings' && !x.skip && !x.done); return l ? savingsDlg(l) : potsDlg(); },
-  mvAcc: d => { mv.acc = d.k; render(); }, mvWhen: d => { mv.when = d.k; mv.n = 40; mv.lo = 4; render(); }, lib: d => { const x = shown.get(d.k); if (x) moveDlg(x); }, mvPick: d => { const x = shown.get(d.k), p = x && finds().list.find(p => p.txs.some(t => t.id === x.id)); rvNote = null; if (x) typeDlg(x.tx, { m: p?.m ?? C.firstMonth(S, C.nowMonth()) }); }, mvLoose: () => { mv.lo = Infinity; render(); }, mvMore: () => { mv.n += 40; render(); },
+  mvAcc: d => { mv.acc = d.k; render(); }, mvWhen: d => { mv.when = d.k; mv.n = 40; mv.lo = 4; render(); }, lib: d => { const x = shown.get(d.k); if (x) moveDlg(x); }, mvPick: d => { const x = shown.get(d.k), p = x && finds().list.find(p => p.txs.some(t => t.id === x.id)); rvNote = null; if (x) typeDlg(x.tx, { m: p?.m ?? C.firstMonth(S, C.nowMonth()) }); }, mvNo: d => { const x = shown.get(d.k); if (x?.tx) toast(`${x.name} : ignorée.`, change(T.ignore(S, bankTx, x.tx, bankCfg))); }, mvOffs: () => { mv.no = !mv.no; render(); }, mvLoose: () => { mv.lo = Infinity; render(); }, mvMore: () => { mv.n += 40; render(); },
   mvOk: d => { const p = finds().list.find(x => pKey(x) === d.k); if (p) accept([p]); }, mvOne: d => { const p = finds().list.find(x => pKey(x) === d.k); rvNote = null; if (p) reviewOne(p); },
   salary: () => salaryDlg(), pots: potsDlg, new: () => newDlg(), newSub: () => newDlg('out', null, null, true), income: d => newDlg('in', d.n ? +d.n : null),
   all: () => { const ds = [...document.querySelectorAll('details[data-k^="m:"]')], o = !ds.some(d => d.open); ds.forEach(d => { d.open = o; }); }, edit: d => editDlg(d.id),

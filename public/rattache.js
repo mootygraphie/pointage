@@ -80,6 +80,11 @@ export function attach(S, txs, t, to, { m, conso, cfg = {} }) {
   return out;
 }
 
+/** Ignorer : l'opération ne compte plus nulle part, même si elle était rattachée. L'habitude retenue pour ce nom ne change pas. */
+export const ignore = (S, txs, t, cfg = {}) => [...(owners(S, t.id).length ? detach(S, txs, t, cfg).filter(c => c.at[0] !== 'rules' && !(c.at[1] === t.id && c.at[2] === 'l')) : []), mark(t, 'l', 'no')];
+/** Remise dans la liste, elle n'est jamais pointée toute seule */
+export const recall = t => [mark(t, 'l', 'a')];
+
 /** Opération d'avant le premier mois : on note seulement son type. Aucun mois ne change, mais l'appli reconnaîtra les suivantes. to absent : on efface. */
 export function classify(S, t, to, cfg = {}) {
   const it = to?.id && S.items.find(i => i.id === to.id), learn = to?.cat ? { c: to.cat, n: R.niceName(t) } : it && it.kind !== 'savings' && it.id !== C.consoItem(S)?.id ? { i: it.id } : undefined;

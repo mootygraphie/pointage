@@ -71,6 +71,11 @@ test('avant l’appli : le type est noté, aucun mois ne change, le même nom es
   const see = S => V.past(S, [{ ...x, ...S.bankTx['2026-12']?.t['1'] }, y, z], { bank, rules: S.cfg.rules }, [], D).map(q => [q.id, q.st, q.known, q.name]); assert.deepEqual(see(S), [['1', 'old', true, 'Eau'], ['3', 'old', false, 'Bar'], ['2', 'old', true, 'Eau']]);
   const x2 = { ...x, k: { i: 'eau' } }; S = go(run(state(), []), T.classify(state(), x, { cat: 'Dons' }, {})); assert.equal(S.cfg.rules.XYZ.c, 'Dons'); assert.deepEqual(T.classify(S, x2, null, S.cfg).map(c => c.v), [undefined, undefined]);
 });
+test('ignorer : ne compte plus nulle part, se reprend sans être repointée toute seule', () => {
+  const x = t('1', 'cc', '2027-01-06', -600, 'PRLV LOYER'), see = S => R.propose(S, [{ ...x, ...S.bankTx[M]?.t['1'] }], { bank, rules: S.cfg.rules }, D).map(p => p.sure); let S = go(state(), T.ignore(state(), [x], x)); assert.deepEqual(see(S), []);
+  S = att(state(), [x], x, { cat: 'Dons' }); S = go(S, T.ignore(S, [x], x, S.cfg)); assert.deepEqual([S.items.length, S.months[M].done, S.bankTx[M].t['1'].l, S.cfg.rules.LOYER.c, see(S)], [5, {}, 'no', 'Dons', []]);
+  assert.deepEqual(see(run(S, T.recall({ ...x, l: 'no' }))), [false]);
+});
 test('choix : le plus proche d’abord, sans celui déjà en place ni les autres sens', () => {
   const x = t('1', 'cc', '2027-01-06', -41, 'PRLV XYZ'); let S = state(); assert.equal(T.choices(S, x, { m: M })[0].name, 'Eau'); S = att(S, [x], x, { m: M, id: 'eau' }); assert.ok(!T.choices(S, x, { m: M }).some(c => c.m === M && c.to.id === 'eau'));
   assert.deepEqual(T.choices(S, t('2', 'cc', '2027-01-06', 10, 'VIR X'), { m: M }), []);
