@@ -47,33 +47,35 @@ function links(S) {
     out.set(t, { name: by.get(id).name, cat: by.get(id).dir === 'in' ? 'Rentrées' : by.get(id).cat, extra: C.inExcess({ item: by.get(id), done: d }), ...(alone && { ref: { k: 'done', m, id }, lib: d.lib }) });
   }
   for (const mo of Object.values(S.months)) for (const [t, x] of Object.entries(mo.moves ?? {})) out.set(t, { name: R.moveName(x), cat: 'Épargne' });
-  for (const [m, x] of Object.entries(S.conso ?? {})) for (const [id, e] of Object.entries(x.e ?? {})) for (const t of e.tx ?? []) out.set(t, { name: e.n || e.c, cat: e.c, ref: { k: 'buy', m, id }, lib: e.lib });
+  for (const [m, x] of Object.entries(S.conso ?? {})) for (const [id, e] of Object.entries(x.e ?? {})) for (const t of e.tx ?? []) out.set(t, { name: e.n || e.c, cat: e.c, type: e.sub ? e.n : e.c, ref: { k: 'buy', m, id }, lib: e.lib });
   return out;
 }
 
 /**
  * Mouvements passés, le plus récent d'abord : [{ id, d, a, acc, name, cat, st, lib, base, tx, ref }].
  * name : le libellé personnalisé (lib) s'il y en a un, sinon base. tx : l'opération de la banque ; ref : la ligne ou l'achat qui porte aussi le libellé.
- * extra : en excès, dépense ponctuelle ou rentrée hors salaire. acc : courant | conso | both (virement de l'un à l'autre, compté une fois) ; st : ok | todo (à vérifier) | no (ignoré) | old (avant l'appli) | hand (noté à la main, pas encore vu à la banque).
+ * known : rattaché à un type ; type : ce type en clair. extra : en excès, dépense ponctuelle ou rentrée hors salaire. acc : courant | conso | both (virement de l'un à l'autre, compté une fois) ; st : ok | todo (à vérifier) | no (ignoré) | old (avant l'appli) | hand (noté à la main, pas encore vu à la banque).
  */
-export function past(S, txs, { bank, chosen }, props = [], today = C.isoDay()) {
+export function past(S, txs, { bank, chosen, rules = {} }, props = [], today = C.isoDay()) {
   const role = R.roles(bank, chosen), all = R.followed(txs, role), pair = R.pairs(all, role), link = links(S), todo = new Map(), out = [], first = C.firstMonth(S, today.slice(0, 7));
   for (const p of props) for (const t of p.txs) todo.set(t.id, p);
+  // Avant l'appli : le type choisi à la main (k), sinon celui retenu pour ce nom
+  const kept = t => { const r = rules[R.labelKey(t.n)]; return r?.i || r?.c ? r : null; };
   const named = (lib, base) => ({ name: lib || base, base, lib: lib || '' });
   for (const t of all) {
     if (!SHOWN.includes(role[t.c]) || t.d > today) continue;
     const o = pair.get(t.id), inner = o && SHOWN.includes(role[o.c]); if (inner && role[t.c] === 'conso') continue;
-    const l = link.get(t.id), p = todo.get(t.id);
-    out.push({ id: t.id, d: t.d, a: t.a, acc: inner ? 'both' : role[t.c], ...named(t.lib || l?.lib, l?.name ?? (p?.name || R.niceName(t))), tx: t, ref: l?.ref ?? null, cat: l?.cat ?? (p?.kind === 'move' ? 'Épargne' : inner ? 'Virement' : p?.c ?? p?.e?.c ?? S.items.find(i => i.id === (p?.item?.id ?? p?.ids?.[0]))?.cat ?? (t.a > 0 ? 'Rentrées' : R.guessCat(t, S).c)),
-      st: l ? 'ok' : t.l === 'no' ? 'no' : p ? 'todo' : inner && link.has(o.id) ? 'ok' : t.d.slice(0, 7) < first ? 'old' : 'ok', extra: !!l?.extra });
+    const l = link.get(t.id), p = todo.get(t.id), old = !l && !p && t.l !== 'no' && t.d.slice(0, 7) < first, k = old ? t.k ?? kept(t) : null, it = k?.i && S.items.find(i => i.id === k.i), type = it ? { name: it.name, cat: it.dir === 'in' ? 'Rentrées' : it.cat } : k?.c ? { cat: k.c } : null;
+    out.push({ id: t.id, d: t.d, a: t.a, acc: inner ? 'both' : role[t.c], ...named(t.lib || l?.lib, l?.name ?? type?.name ?? (p?.name || R.niceName(t))), tx: t, ref: l?.ref ?? null, known: !!(l || type), type: l?.type ?? type?.name ?? type?.cat ?? null, cat: l?.cat ?? type?.cat ?? (p?.kind === 'move' ? 'Épargne' : inner ? 'Virement' : p?.c ?? p?.e?.c ?? S.items.find(i => i.id === (p?.item?.id ?? p?.ids?.[0]))?.cat ?? (t.a > 0 ? 'Rentrées' : R.guessCat(t, S, rules).c)),
+      st: l ? 'ok' : t.l === 'no' ? 'no' : p ? 'todo' : inner && link.has(o.id) ? 'ok' : old ? 'old' : 'ok', extra: !!l?.extra });
   }
   // Pointé ou noté dans l'appli, sans opération connue. S'il y a déjà une proposition pour le relier, on ne le montre pas deux fois.
   const wait = new Set(props.filter(p => ['link', 'buy', 'sub', 'save'].includes(p.kind)).flatMap(p => (p.ids ?? [p.id ?? p.item?.id]).map(i => `${p.m}|${i}`)));
   for (const m of Object.keys(S.months)) for (const l of C.monthLines(S, m)) if (l.done && !l.done.tx?.length && l.amount && at(l.done) <= today && !wait.has(`${m}|${l.item.id}`)) {
     const both = l.item.id === C.consoItem(S)?.id;
-    out.push({ id: `${m}|${l.item.id}`, d: at(l.done), a: l.item.dir === 'in' ? l.amount : -l.amount, acc: both ? 'both' : 'courant', ...named(l.done.lib, l.item.name), ref: { k: 'done', m, id: l.item.id }, cat: l.item.dir === 'in' ? 'Rentrées' : both ? 'Virement' : l.item.cat, st: 'hand', extra: C.inExcess(l) });
+    out.push({ id: `${m}|${l.item.id}`, d: at(l.done), a: l.item.dir === 'in' ? l.amount : -l.amount, acc: both ? 'both' : 'courant', ...named(l.done.lib, l.item.name), ref: { k: 'done', m, id: l.item.id }, known: true, cat: l.item.dir === 'in' ? 'Rentrées' : both ? 'Virement' : l.item.cat, st: 'hand', extra: C.inExcess(l) });
   }
-  for (const [m, x] of Object.entries(S.conso ?? {})) for (const [id, e] of Object.entries(x.e ?? {})) if (!e.tx?.length && e.d <= today && !wait.has(`${m}|${id}`)) out.push({ id: `${m}|${id}`, d: e.d, a: -e.a, acc: 'conso', ...named(e.lib, e.n || e.c), ref: { k: 'buy', m, id }, cat: e.c, st: 'hand' });
+  for (const [m, x] of Object.entries(S.conso ?? {})) for (const [id, e] of Object.entries(x.e ?? {})) if (!e.tx?.length && e.d <= today && !wait.has(`${m}|${id}`)) out.push({ id: `${m}|${id}`, d: e.d, a: -e.a, acc: 'conso', ...named(e.lib, e.n || e.c), ref: { k: 'buy', m, id }, known: true, cat: e.c, st: 'hand' });
   return out.sort((x, y) => x.d < y.d ? 1 : x.d > y.d ? -1 : 0);
 }
 

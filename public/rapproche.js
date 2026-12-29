@@ -100,7 +100,7 @@ export function followed(txs, role) {
  * txs : [{id, c, d, b, a, n, l?}]. Rend une liste de propositions { kind, txs, sure, m, ... } :
  *  salary {item, amount, opening} ; save {item, livret, tirelire, set} : set est le versement complet du mois ; move {livret, tirelire} virement avec l'épargne hors versement ;
  *  line {ids, name, amount, real, add?, pot?} ; link : déjà pointé à la main ;
- *  sub {item, amount, real, done} abonnement du compte conso, à venir ou déjà pointé ; buy {e} achat déjà saisi ; new {c, n} achat à créer ; other : rien trouvé.
+ *  sub {item, amount, real, done} abonnement du compte conso, à venir ou déjà pointé ; buy {e} achat déjà saisi ; new {c, n} achat à créer ; other {c?} : rien trouvé, c est la catégorie choisie la dernière fois.
  *  sure : peut être pointé sans demander. Une opération marquée l: 'a' l'a déjà été puis annulée : on redemande.
  */
 export function propose(S, txs, { bank, chosen, rules = {}, names }, today = C.isoDay()) {
@@ -195,7 +195,7 @@ export function propose(S, txs, { bank, chosen, rules = {}, names }, today = C.i
     take({ kind: c.link ? 'link' : 'line', txs: [c.t], m: c.m, ids: c.u.ids, name: c.u.name, amount: c.u.amount, real: Math.abs(c.t.a), add: !!c.add, dir: c.u.dir, ...(!c.link && !c.u.whole && potOf(c.t).to && { pot: potOf(c.t).to }), sure: c.sure && !rival });
   }
   for (const t of cour) if (!taken.has(t.id)) {
-    const { to, clear } = potOf(t), x = { livret: 0, tirelire: 0 }; if (!to) { take({ kind: 'other', txs: [t], m: cyc(t.d), sure: false }); continue; }
+    const { to, clear } = potOf(t), x = { livret: 0, tirelire: 0 }; if (!to) { const c = t.a < 0 && rules[labelKey(t.n)]?.c; take({ kind: 'other', txs: [t], m: cyc(t.d), ...(c && { c }), sure: false }); continue; }
     x[to] = C.r2(-t.a); take({ kind: 'move', txs: [t], m: cyc(t.d), ...x, name: moveName(x), sure: clear });
   }
 

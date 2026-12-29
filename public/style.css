@@ -289,7 +289,7 @@ form #bkNow:disabled{opacity:1;cursor:default}form #bkNow.run{color:var(--main);
 @media(prefers-reduced-motion:no-preference){.run .ic svg{animation:turn 1.1s linear infinite}.bkbar::after{animation:slide 1.4s ease-in-out infinite}.bkres{animation:in .28s ease-out}@keyframes turn{to{transform:rotate(1turn)}}@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(250%)}}}
 .srow.bk{cursor:default}.srow.bk>b{flex:none;font-weight:400}
 .srow.off>span{opacity:.6}.auR{flex:none!important;display:grid;justify-items:end;gap:2px}.auR .link{font-size:14px}#auPage{display:grid;gap:16px}.bkpot{display:block}
-.srow .rva{flex:none;font-weight:400;font-size:15px}.srow.bk small{overflow-wrap:anywhere}.news .ic{flex:none}#rvPage{display:grid;gap:16px}#rvPage>button{width:100%}
+.srow .rva{flex:none;font-weight:400;font-size:15px}.srow.bk small{overflow-wrap:anywhere}.news .ic{flex:none}#rvPage,#tyPage{display:grid;gap:16px}#rvPage>button,#tyPage>button{width:100%}#tyPage>*{margin:0}
 .rvn{display:flex;align-items:center;gap:12px;margin:0}
 .cols>div:first-child>section.subs{margin:0 0 16px}.card.subs{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 12px;padding:16px}.card.subs .note{margin:4px 0 12px}.subs .fold{margin:0}.subs .fold .cat{margin-inline:16px}.subs .fold .btns{padding:8px 0 14px}
 

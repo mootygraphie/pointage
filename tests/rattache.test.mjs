@@ -1,0 +1,77 @@
+// Montants et libellés fictifs
+import test from 'node:test'; import assert from 'node:assert/strict';
+import * as T from '../public/rattache.js'; import * as R from '../public/rapproche.js'; import * as V from '../public/mouvements.js'; import * as C from '../public/calc.js';
+const L = (id, name, amount, x = {}) => ({ id, name, cat: 'Logement', kind: 'line', dir: 'out', from: '2027-01', to: null, count: null, day: null, group: null, order: 1, amounts: [{ from: '2027-01', amount }], ...x });
+const M = '2027-01', t = (id, c, d, a, n, x = {}) => ({ id, c, d, b: d, a, n, ...x }), at = d => new Date(`${d}T12:00`).getTime(), D = '2027-01-14';
+const bank = { bp: { state: 'ok', accounts: [{ id: 'cc', type: 'CACC', name: '', bal: 900 }, { id: 'ti', type: 'SVGS', name: 'Tirelire', bal: 50 }] }, boursorama: { state: 'ok', accounts: [{ id: 'bo', type: 'CACC', name: '', bal: 250 }] } };
+const state = () => ({ config: { livret: 0, tirelire: 0 }, conso: {}, months: {}, cfg: {}, bankTx: {}, items: [L('loyer', 'Loyer', 600), L('eau', 'Eau', 40), L('ep', 'Épargne', 100, { kind: 'savings', cat: 'Épargne' }), L('cb', 'Compte conso', 400), L('mus', 'Musique', 11, { acc: 'conso', cat: 'Abonnements' })] });
+/** Applique les changements comme Firestore le ferait */
+function run(S, list, k = 'v') {
+  S = structuredClone(S);
+  for (const c of k === 'v' ? list : [...list].reverse()) {
+    const [col, id] = c.doc, v = structuredClone(c[k]);
+    if (col === 'items') { const i = S.items.findIndex(x => x.id === id); if (c.at.length) S.items[i][c.at[0]] = v; else if (v === undefined) S.items.splice(i, 1); else S.items.push({ ...v, id }); continue; }
+    let o = col === 'config' ? S.cfg : S[col][id] ??= {}; for (const f of c.at.slice(0, -1)) o = o[f] ??= {};
+    if (v === undefined) delete o[c.at.at(-1)]; else o[c.at.at(-1)] = v;
+  }
+  return S;
+}
+/** Sans les objets vides, que Firestore peut laisser derrière une annulation */
+const tidy = x => { if (Array.isArray(x)) return x.map(tidy); if (!x || typeof x !== 'object') return x; const e = Object.entries(x).map(([k, v]) => [k, tidy(v)]).filter(([, v]) => v !== undefined); return e.length ? Object.fromEntries(e) : undefined; };
+/** Applique, vérifie que l'annulation remet tout comme avant, rend le nouvel état */
+function go(S, list) { const n = run(S, list), sort = x => ({ ...x, items: [...x.items].sort((a, b) => a.id < b.id ? -1 : 1) }); assert.deepEqual(tidy(sort(run(n, list, 'old'))), tidy(sort(S))); return n; }
+const att = (S, txs, x, to, conso = false, m = M) => go(S, T.attach(S, txs, x, to, { m, conso, cfg: S.cfg }));
+
+test('compte courant : rattacher à une dépense prévue, puis changer d’avis', () => {
+  const x = t('1', 'cc', '2027-01-06', -42, 'PRLV XYZ'); let S = att(state(), [x], x, { m: M, id: 'eau' });
+  assert.deepEqual(S.months[M], { done: { eau: { at: at('2027-01-06'), tx: ['1'] } }, amt: { eau: 42 } }); assert.deepEqual(S.cfg.rules, { XYZ: { i: 'eau' } });
+  S = att(S, [x], x, { m: M, id: 'loyer' }); assert.deepEqual(S.months[M], { done: { loyer: { at: at('2027-01-06'), tx: ['1'] } }, amt: { loyer: 42 } }); assert.deepEqual(S.cfg.rules, { XYZ: { i: 'loyer' } });
+  S = go(S, T.detach(S, [x], x, S.cfg)); assert.deepEqual([S.months[M], S.cfg.rules, S.bankTx[M].t['1'].l], [{ done: {}, amt: {} }, {}, 'a']);
+});
+test('par catégorie : une dépense isolée, qui change de catégorie sur place et disparaît si on détache', () => {
+  const x = t('1', 'cc', '2027-01-06', -42, 'PRLV XYZ', { lib: 'Cadeau' }); let S = att(state(), [x], x, { cat: 'Achats' }), i = S.items.at(-1);
+  assert.deepEqual([i.id, i.name, i.cat, i.count, C.isExtra(i), S.months[M].done.b1.lib], ['b1', 'Xyz', 'Achats', 1, true, 'Cadeau']);
+  S = att(S, [x], x, { cat: 'Dons' }); assert.deepEqual([S.items.at(-1).cat, S.items.length, S.cfg.rules.XYZ.c], ['Dons', 6, 'Dons']);
+  const y = att(S, [x], x, { m: M, id: 'eau' }); assert.deepEqual([y.items.length, Object.keys(y.months[M].done)], [5, ['eau']]);
+  S = go(S, T.detach(S, [x], x, S.cfg)); assert.deepEqual([S.items.length, S.months[M].done, S.cfg.rules], [5, {}, {}]);
+});
+test('pointé à la main avant la banque : reste pointé quand on détache', () => {
+  const x = t('1', 'cc', '2027-01-06', -600, 'PRLV XYZ'), S0 = state(); S0.months[M] = { done: { loyer: { at: at('2027-01-05') + 1234 } } };
+  let S = att(S0, [x], x, { m: M, id: 'loyer' }); assert.deepEqual(S.months[M].done.loyer.tx, ['1']); S = go(S, T.detach(S, [x], x, S.cfg)); assert.deepEqual(S.months[M].done, S0.months[M].done);
+});
+test('plusieurs opérations sur une même dépense : elles s’ajoutent et se retirent', () => {
+  const x = t('1', 'cc', '2027-01-06', -15, 'PRLV XYZ'), y = t('2', 'cc', '2027-01-09', -20, 'PRLV ABC'); let S = att(state(), [x, y], x, { m: M, id: 'eau' }); S = att(S, [x, y], y, { m: M, id: 'eau' });
+  assert.deepEqual([S.months[M].amt.eau, S.months[M].done.eau.tx], [35, ['1', '2']]); S = go(S, T.detach(S, [x, y], x, S.cfg)); assert.deepEqual([S.months[M].amt.eau, S.months[M].done.eau.tx], [20, ['2']]);
+});
+test('compte conso : achat créé, catégorie changée sans perdre l’achat, puis abonnement', () => {
+  const x = t('1', 'bo', '2027-01-06', -11, 'CB BAR DU COIN'); let S = att(state(), [x], x, { cat: 'Restos' }, true); const e = S.conso[M].e.b1; assert.deepEqual([e.c, e.a, e.tx, e.ok], ['Restos', 11, ['1'], true]);
+  S = att(S, [x], x, { cat: 'Loisirs' }, true); assert.deepEqual(S.conso[M].e, { b1: { ...e, c: 'Loisirs' } }); assert.equal(S.cfg.rules['BAR COIN'].c, 'Loisirs');
+  S = att(S, [x], x, { m: M, id: 'mus' }, true); assert.deepEqual([Object.keys(S.conso[M].e), S.conso[M].e.mus.sub], [['mus'], true]);
+  S = go(S, T.detach(S, [x], x, S.cfg)); assert.deepEqual(S.conso[M].e, {});
+});
+test('achat saisi à la main : gardé quand on détache', () => {
+  const x = t('1', 'bo', '2027-01-06', -11, 'CB BAR'), S0 = state(); S0.conso[M] = { e: { a: { d: '2027-01-05', a: 11, c: 'Restos', n: 'Café', at: 1, ok: false } } };
+  let S = att(S0, [x], x, { m: M, buy: 'a' }, true); assert.deepEqual([S.conso[M].e.a.tx, S.conso[M].e.a.ok], [['1'], true]); S = go(S, T.detach(S, [x], x, S.cfg)); assert.deepEqual([S.conso[M].e.a.n, S.conso[M].e.a.tx], ['Café', undefined]);
+});
+test('épargne et virements : le versement se détache en entier', () => {
+  const x = t('1', 'cc', '2027-01-06', -60, 'VIR LIVRET'), y = t('2', 'cc', '2027-01-07', -40, 'VIR LIVRET'), S0 = state(); S0.months[M] = { done: { ep: { at: at('2027-01-07'), livret: 100, tirelire: 0, tx: ['1', '2'] } } }; S0.cfg.auto = { 1: { tx: ['1', '2'] } };
+  const S = go(S0, T.detach(S0, [x, y], x, S0.cfg)); assert.deepEqual([S.months[M].done, S.bankTx[M].t['2'].l, S.cfg.auto], [{}, 'a', {}]);
+  const S1 = state(); S1.months[M] = { moves: { 1: { at: 1, livret: 60, tirelire: 0 } } }; assert.deepEqual(go(S1, T.detach(S1, [x], x, {})).months[M].moves, {});
+});
+test('détachée : proposée de nouveau, jamais repointée toute seule', () => {
+  const x = t('1', 'cc', '2027-01-06', -600, 'PRLV LOYER'); let S = att(state(), [x], x, { m: M, id: 'eau' }); S = go(S, T.detach(S, [x], x, S.cfg));
+  const p = R.propose(S, [{ ...x, ...S.bankTx[M].t['1'] }], { bank, rules: S.cfg.rules }, D); assert.deepEqual(p.map(q => [q.kind, q.sure]), [['line', false]]);
+});
+test('la catégorie choisie est proposée la fois suivante', () => {
+  const x = t('1', 'cc', '2027-01-06', -42, 'PRLV XYZ'), S = att(state(), [x], x, { cat: 'Dons' }), p = R.propose(S, [x, t('2', 'cc', '2027-01-12', -30, 'PRLV XYZ')], { bank, rules: S.cfg.rules }, D); assert.deepEqual(p.map(q => [q.kind, q.c, q.sure]), [['other', 'Dons', false]]);
+});
+test('avant l’appli : le type est noté, aucun mois ne change, le même nom est reconnu', () => {
+  const x = t('1', 'cc', '2026-12-06', -42, 'PRLV XYZ'), y = t('2', 'cc', '2026-11-06', -42, 'PRLV XYZ'), z = t('3', 'bo', '2026-12-06', -5, 'CB BAR'); let S = go(state(), T.classify(state(), x, { id: 'eau' }, {}));
+  assert.deepEqual([S.months, S.conso, S.bankTx['2026-12'].t['1'].k], [{}, {}, { i: 'eau' }]);
+  const see = S => V.past(S, [{ ...x, ...S.bankTx['2026-12']?.t['1'] }, y, z], { bank, rules: S.cfg.rules }, [], D).map(q => [q.id, q.st, q.known, q.name]); assert.deepEqual(see(S), [['1', 'old', true, 'Eau'], ['3', 'old', false, 'Bar'], ['2', 'old', true, 'Eau']]);
+  const x2 = { ...x, k: { i: 'eau' } }; S = go(run(state(), []), T.classify(state(), x, { cat: 'Dons' }, {})); assert.equal(S.cfg.rules.XYZ.c, 'Dons'); assert.deepEqual(T.classify(S, x2, null, S.cfg).map(c => c.v), [undefined, undefined]);
+});
+test('choix : le plus proche d’abord, sans celui déjà en place ni les autres sens', () => {
+  const x = t('1', 'cc', '2027-01-06', -41, 'PRLV XYZ'); let S = state(); assert.equal(T.choices(S, x, { m: M })[0].name, 'Eau'); S = att(S, [x], x, { m: M, id: 'eau' }); assert.ok(!T.choices(S, x, { m: M }).some(c => c.m === M && c.to.id === 'eau'));
+  assert.deepEqual(T.choices(S, t('2', 'cc', '2027-01-06', 10, 'VIR X'), { m: M }), []);
+});
