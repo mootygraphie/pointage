@@ -671,7 +671,7 @@ async function notifyStart() {
 }
 const saveSet = patch => { const set = { ...S.config.set, ...patch }; S.config = { ...S.config, set }; guard(setDoc(doc(db, 'config', 'main'), { set }, { merge: true })); render(); };
 const NEXT = '<svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg>';
-const SETI = { hist: 'M12 3.500a8.500 8.500 0 100 17 8.500 8.500 0 000-17zM12 7v5l3.500 2', save: 'M12 4v11M7.500 10.500L12 15l4.500-4.500M5 19.500h14', btn: 'M12 9a3 3 0 100 6 3 3 0 000-6zM12 3.500a8.500 8.500 0 108.500 8.500', lim: 'M4 16a8 8 0 1116 0M12 16l3.500-5M4 19.500h16', app: 'M4 11v3l11 4V7zM15 9.500a3 3 0 010 5.500M7 15v4h3', tel: 'M12 4a5 5 0 00-5 5c0 5-2 6-2 7.500h14C19 15 17 14 17 9a5 5 0 00-5-5zM10 19.500h4', bank: 'M4 10l8-5 8 5zM6 10v7M10 10v7M14 10v7M18 10v7M4 19.500h16', sec: 'M6.500 11h11v8.500h-11zM9 11V8a3 3 0 016 0v3M12 14.500v2' };
+const SETI = { hist: 'M12 3.500a8.500 8.500 0 100 17 8.500 8.500 0 000-17zM12 7v5l3.500 2', save: 'M12 4v11M7.500 10.500L12 15l4.500-4.500M5 19.500h14', btn: 'M12 9a3 3 0 100 6 3 3 0 000-6zM12 3.500a8.500 8.500 0 108.500 8.500', lim: 'M4 16a8 8 0 1116 0M12 16l3.500-5M4 19.500h16', app: 'M4 11v3l11 4V7zM15 9.500a3 3 0 010 5.500M7 15v4h3', tel: 'M12 4a5 5 0 00-5 5c0 5-2 6-2 7.500h14C19 15 17 14 17 9a5 5 0 00-5-5zM10 19.500h4', bank: 'M4 10l8-5 8 5zM6 10v7M10 10v7M14 10v7M18 10v7M4 19.500h16', sync: 'M18.500 10a7 7 0 00-12.500-2.500L4.500 9M4.500 5v4h4M5.500 14a7 7 0 0012.500 2.500l1.500-1.500M19.500 19v-4h-4', done: 'M6 12.500l4 4 8-9', oops: 'M12 6.500v7M12 17v.1', sec: 'M6.500 11h11v8.500h-11zM9 11V8a3 3 0 016 0v3M12 14.500v2' };
 const sico = (k, c) => `<span class="ic" style="--k:${c}">${ico(SETI[k])}</span>`;
 const sRow = (attr, ic, t, sub = '', end = NEXT, cls = '') => `<button type="button" class="srow ${cls}" ${attr}>${ic}<span>${t}${sub ? `<small>${sub}</small>` : ''}</span>${end}</button>`;
 const sSw = (id, on, t, sub = '') => `<label class="srow"><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><input type="checkbox" class="sw" role="switch" id="${id}" ${on ? 'checked' : ''}></label>`;
@@ -730,7 +730,7 @@ function setDlg(page = '') {
       show('Mes banques', `<p class="note" id="bkPage">Lecture seule. Aucun virement n’est possible depuis l’appli.</p>${Object.entries(B.BANKS).map(([k, t]) => { const st = bank[k], need = B.needsLink(st);
         return `<h3 class="sh">${t}</h3><p class="note bkst">${esc(B.status(st))}</p>${sBox(...(B.linked(st) ? st.accounts ?? [] : []).map(a => `<label class="srow bk"><span>${esc(B.accountName(a))}<small class="num">${a.bal == null ? 'Solde inconnu' : `${eur(a.now ?? a.bal)}, solde ${a.now != null ? 'instantané' : 'comptable'}`}</small></span><select data-role="${esc(a.id)}">${ROLES.map(([v, x]) => `<option value="${v}" ${v === R.roles(bank, bankCfg.roles)[a.id] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`), sRow(`data-bk="${k}"`, '', !B.linked(st) ? 'Relier' : need ? 'Reconnecter' : 'Renouveler l’accord'), B.linked(st) && sRow(`data-bkoff="${k}"`, '', 'Déconnecter', '', '', 'danger'))}`; }).join('')}
       ${B.linked(bank.bp) ? `<h3 class="sh">Virements d’épargne</h3><p class="note">Le nom qui revient dans les virements de chaque épargne, comme ta banque l’écrit. Il sert dans les deux sens et reste dans tes données privées.</p>${[['tirelire', 'Tirelire'], ['livret', 'Livret']].map(([k, t]) => `<label class="bkpot">${t}<input data-pot="${k}" maxlength="80" autocomplete="off" autocapitalize="off" value="${esc(bankCfg.names?.[k] ?? '')}"></label>`).join('')}` : ''}
-      ${on ? `<h3 class="sh">Pointage</h3>${sBox(sSw('bkA', autoOn(), 'Pointer tout seul', 'Seulement ce qui est sûr. Le reste t’est demandé.'))}${autoRow()}${sBox(sRow('id="bkNow"', sico('bank', 'var(--c3)'), 'Actualiser', B.byHand(bank).text, '', B.byHand(bank).left ? '' : 'off'), canPush && sSw('bkP', pushOn(), 'Me prévenir d’une déconnexion', 'Sur cet appareil, même appli fermée'))}` : ''}`);
+      ${on ? `<h3 class="sh">Pointage</h3>${sBox(sSw('bkA', autoOn(), 'Pointer tout seul', 'Seulement ce qui est sûr. Le reste t’est demandé.'))}${autoRow()}<div class="sbox" id="bkRead">${readRow()}<div id="bkSt" role="status">${readState()}</div></div>${canPush ? sBox(sSw('bkP', pushOn(), 'Me prévenir d’une déconnexion', 'Sur cet appareil, même appli fermée')) : ''}` : ''}`);
       if (old) $('#setMsg').textContent = old;
       form.querySelectorAll('[data-bk]').forEach(b => b.onclick = () => bankLink(b.dataset.bk));
       form.querySelectorAll('[data-bkoff]').forEach(b => b.onclick = () => { if (b.dataset.sure) return bankOff(b.dataset.bkoff); b.dataset.sure = 1; b.querySelector('span').textContent = 'Toucher encore pour déconnecter'; });
@@ -753,7 +753,7 @@ async function bankCall(name, data = {}) {
   if (location.hostname === 'localhost') F.connectFunctionsEmulator(f, 'localhost', 5001);
   return (await F.httpsCallable(f, name, { timeout: 3e5 })(data)).data;
 }
-const bankErr = e => ({ 'functions/not-found': 'Le serveur bancaire n’est pas encore installé.', 'functions/internal': 'Le serveur bancaire ne répond pas. Vérifie ta connexion.', 'functions/deadline-exceeded': 'La banque met trop de temps à répondre. Réessaie plus tard.' })[e.code] ?? (e.code?.startsWith('functions/') ? e.message : 'Impossible de joindre le serveur bancaire.');
+const bankErr = e => ({ 'functions/not-found': 'Le serveur bancaire n’est pas encore installé.', 'functions/internal': 'Le serveur bancaire ne répond pas. Vérifie ta connexion.', 'functions/deadline-exceeded': 'La banque met trop de temps à répondre. Réessaie plus tard.' })[e.code] ?? (e.code?.startsWith('functions/') ? e.message.replace(/ \[\d+\]$/, '') : 'Impossible de joindre le serveur bancaire.');
 const bankSay = t => { if (dlg.open && $('#bkPage')) $('#setMsg').textContent = t; else toast(t); };
 const bankSum = () => { const l = Object.entries(B.BANKS).filter(([k]) => B.linked(bank[k])), bad = l.filter(([k]) => B.needsLink(bank[k])); return bad.length ? `${bad.map(x => x[1]).join(' et ')} à reconnecter` : l.length ? l.map(x => x[1]).join(' et ') : 'Aucune reliée'; };
 const bankCard = () => (B.linked(bank.bp) && bank.bp.accounts?.length && loaded.g && !R.confirmed(bank, bankCfg.roles) ? '<div class="warn"><span>Quel est ton compte courant ? Sans ta réponse, l’appli n’utilise pas Banque Populaire.</span><span><button data-a="mainAcc">Choisir</button></span></div>' : '') + Object.entries(B.BANKS).map(([k, t]) => B.notice(bank[k], t)).filter(Boolean).map(n => `<div class="warn"><span>${esc(n.text)}</span><span><button data-a="banks">${n.act}</button></span></div>`).join('');
@@ -774,17 +774,31 @@ const bankOff = k => bankDo('Déconnexion…', async () => {
   // Sans la banque, l'appli reprend son propre calcul : on le cale sur le dernier solde connu de la Tirelire
   if (S.live?.pot && k === lead('tirelire')?.bank) guard(setDoc(doc(db, 'config', 'main'), { tirelire: C.r2((S.config.tirelire ?? 0) + C.savingsBalances(S).tirelire - C.savingsBalances({ ...S, live: null }).tirelire) }, { merge: true }));
   const { closed } = await bankCall('banqueDeconnecter', { bank: k }); bankSay(closed ? `${B.BANKS[k]} est déconnectée.` : `${B.BANKS[k]} est retirée de l’appli. Retire aussi l’accès dans l’espace client de ta banque.`); });
-const bankRead = () => !B.byHand(bank).left ? bankSay(B.byHand(bank).text) : bankDo('Lecture en cours…', async () => {
-  const r = Object.values(await bankCall('banqueLire')).filter(x => x.state !== 'off'), n = r.reduce((s, x) => s + x.added, 0);
-  bankSay(r.some(x => x.state === 'cut') ? 'Une banque est déconnectée.' : r.some(x => x.state === 'error') ? 'Une banque ne répond pas. L’appli réessaiera toute seule.' : r.length && r.every(x => x.quota) ? B.byHand(bank).text : n ? `${n} ${n > 1 ? 'nouvelles opérations' : 'nouvelle opération'}.` : 'Tout est à jour.');
-});
+/** Lecture demandée à la main : null, { run } pendant, puis { ok, title, text, at }. Affichée dans la carte « Actualiser ». */
+let read = null;
+const readRow = () => { const h = B.byHand(bank); return read?.run
+  ? sRow('id="bkNow" disabled aria-busy="true"', sico('sync', 'var(--main)'), 'Actualisation en cours…', Object.entries(B.BANKS).filter(([k]) => B.linked(bank[k])).map(x => x[1]).join(' et '), '', 'run')
+  : sRow(`id="bkNow" ${h.left ? '' : 'disabled'}`, sico('sync', 'var(--c3)'), 'Actualiser', h.text, '', h.left ? '' : 'off'); };
+const readState = () => read?.run ? '<span class="bkbar"></span>' : read && Date.now() - read.at < 6e5 ? `<div class="bkres ${read.ok ? '' : 'ko'}">${sico(read.ok ? 'done' : 'oops', read.ok ? 'var(--c6)' : 'var(--bad)')}<span>${read.title} à ${B.hm(read.at)}<small>${esc(read.text)}</small></span></div>` : '';
+const readSet = x => { read = x; if (!dlg.open || !$('#bkRead')) return void (x.run || toast(x.ok ? `Banques actualisées. ${x.text}` : x.text)); $('#bkNow').outerHTML = readRow(); $('#bkNow').onclick = bankRead; $('#bkSt').innerHTML = readState(); if (!x.run) $('#bkSt').scrollIntoView({ block: 'nearest' }); };
+async function readNow() {
+  const end = (ok, title, text) => readSet({ ok, title, text, at: Date.now() });
+  readSet({ run: true });
+  try {
+    const r = Object.values(await bankCall('banqueLire')).filter(x => x.state !== 'off'), n = r.reduce((s, x) => s + x.added, 0), cut = r.some(x => x.state === 'cut');
+    if (cut || r.some(x => x.state === 'error')) end(false, 'Lecture incomplète', cut ? 'Une banque est déconnectée.' : 'Une banque ne répond pas. L’appli réessaiera toute seule.');
+    else if (r.length && r.every(x => x.quota)) end(false, 'Pas de lecture', B.byHand(bank).text);
+    else end(true, 'Terminé', n ? `${n} ${n > 1 ? 'nouvelles opérations' : 'nouvelle opération'}.` : 'Tout est à jour, rien de nouveau.');
+  } catch (e) { console.warn(e.code); end(false, 'Échec', bankErr(e)); }
+}
+const bankRead = async () => { if (bankBusy || !B.byHand(bank).left) return; bankBusy = true; $('#setMsg').textContent = ''; try { await readNow(); } finally { bankBusy = false; } };
 // Le code de retour ne sert qu'une fois : on le retire de l'adresse, puis on attend que l'appli soit déverrouillée
 let back = B.comeback(location.search);
 if (back) history.replaceState(null, '', location.pathname + location.hash);
 function bankBack() {
   const b = back; back = null; if (!b) return;
   if (b.error) return toast('Connexion à la banque annulée.');
-  bankDo('Connexion à ta banque…', async () => { const { bank: k, accounts } = await bankCall('banqueTerminer', b); toast(`${B.BANKS[k]} est reliée, ${accounts} ${accounts > 1 ? 'comptes' : 'compte'}. Lecture en cours…`); await bankCall('banqueLire'); setDlg('bank'); });
+  bankDo('Connexion à ta banque…', async () => { const { bank: k, accounts } = await bankCall('banqueTerminer', b); toast(`${B.BANKS[k]} est reliée, ${accounts} ${accounts > 1 ? 'comptes' : 'compte'}. Lecture en cours…`); await readNow(); setDlg('bank'); });
 }
 
 /* ---------- Opérations reconnues ---------- */

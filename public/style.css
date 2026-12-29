@@ -281,7 +281,13 @@ input.sw,.sw{appearance:none;-webkit-appearance:none;flex:none;position:relative
 dialog.kb{position:fixed;inset:var(--kb) 0 auto;margin:0 auto;translate:0 -100%;max-height:calc(var(--vh) - 8px);min-height:0!important;animation:none!important}dialog.kb form>.act:last-of-type{padding-bottom:10px}dialog.kb form{gap:12px}
 .combo{display:grid;gap:6px}.combo>div{position:relative}.combo button{position:absolute;right:1px;top:1px;bottom:1px;width:46px;min-height:0;padding:0;border:0;border-radius:13px;background:none;color:var(--main);display:grid;place-items:center}.combo button svg{width:22px}form .combo input:not([type=range]):has(+button){padding-right:46px}
 form.picking>*:not(.pk){display:none!important}.pk{display:grid;gap:16px;padding-bottom:calc(18px + env(safe-area-inset-bottom))}.pk .srow.on{color:var(--main);background:color-mix(in srgb,var(--main) 8%,transparent)}
-.bkst{margin:0 4px -8px}.srow.bk{cursor:default}.srow.bk>b{flex:none;font-weight:400}
+.bkst{margin:0 4px -8px}form:has(#bkPage){gap:20px}form:has(#bkPage) #setMsg{padding-bottom:calc(40px + env(safe-area-inset-bottom))}form:has(#bkPage) #setMsg:empty{min-height:0}
+/* Actualiser : en cours (icône qui tourne, barre), puis résultat dans la même carte */
+form #bkNow:disabled{opacity:1;cursor:default}form #bkNow.run{color:var(--main);background:color-mix(in srgb,var(--main) 14%,transparent)}
+.bkbar{display:block;height:4px;overflow:hidden;background:color-mix(in srgb,var(--main) 18%,transparent)}.bkbar::after{content:"";display:block;width:40%;height:100%;border-radius:2px;background:var(--main)}
+.bkres{display:flex;align-items:center;gap:14px;padding:12px 16px;font-size:16px;line-height:1.3;background:color-mix(in srgb,var(--c6) 12%,transparent)}.bkres.ko{background:color-mix(in srgb,var(--bad) 9%,transparent)}.bkres .ic{flex:none}.bkres small{display:block;font-size:14px;margin-top:2px}
+@media(prefers-reduced-motion:no-preference){.run .ic svg{animation:turn 1.1s linear infinite}.bkbar::after{animation:slide 1.4s ease-in-out infinite}.bkres{animation:in .28s ease-out}@keyframes turn{to{transform:rotate(1turn)}}@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(250%)}}}
+.srow.bk{cursor:default}.srow.bk>b{flex:none;font-weight:400}
 .srow.off>span{opacity:.6}.auR{flex:none!important;display:grid;justify-items:end;gap:2px}.auR .link{font-size:14px}#auPage{display:grid;gap:16px}.bkpot{display:block}
 .srow .rva{flex:none;font-weight:400;font-size:15px}.srow.bk small{overflow-wrap:anywhere}.news .ic{flex:none}#rvPage{display:grid;gap:16px}#rvPage>button{width:100%}
 .rvn{display:flex;align-items:center;gap:12px;margin:0}

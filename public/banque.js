@@ -27,7 +27,8 @@ export function notice(st, label, now = Date.now()) {
 }
 export const needsLink = (st, now = Date.now()) => !linked(st) || st.state === 'cut' || st.until <= now;
 
-const BY_HAND = 2, hm = t => new Date(t).toLocaleTimeString('fr-FR', { hour: 'numeric', minute: '2-digit' }).replace(':', ' h ').replace(' h 00', ' h');
+const BY_HAND = 2;
+export const hm = t => new Date(t).toLocaleTimeString('fr-FR', { hour: 'numeric', minute: '2-digit' }).replace(':', ' h ').replace(' h 00', ' h');
 /** Prochaine lecture automatique : 9 h ou 18 h */
 export function nextAuto(now = Date.now()) { const h = new Date(now).getHours(); return h < 9 ? 'aujourd’hui à 9 h' : h < 18 ? 'aujourd’hui à 18 h' : 'demain à 9 h'; }
 /** Lectures à la main encore possibles sur 24 h : { left, text } */
