@@ -48,6 +48,10 @@ test('solde instantané de Banque Populaire : gardé à côté du solde comptabl
   x.w.now += B.DAY; x.w.instant = [{ balance_type: 'OTHR', balance_amount: { amount: '0' } }]; await x.s.sync('bp'); assert.equal(acc().now, 0);
   x.w.now += B.DAY; x.w.instant = null; await x.s.sync('bp'); assert.equal(acc().now, null);
 });
+test('solde instantané de Boursorama : gardé à côté du solde comptable', async () => {
+  const x = setup(); await x.s.connect('boursorama', 'BoursoBank'); await x.s.finish('code', x.docs.get('bankAuth/boursorama').state); await x.s.sync('boursorama');
+  const a = x.docs.get('bank/boursorama').accounts[0]; assert.equal(a.now, 1); assert.equal(a.bal, 120.5);
+});
 test('reconnexion : mêmes comptes, aucune opération en double, ancien accès fermé', async () => {
   const x = setup(); await x.link(); await x.s.sync('bp'); await x.link(); assert.equal((await x.s.sync('bp')).added, 0); assert.ok(x.calls.some(c => c[0] === 'DELETE' && c[1] === '/sessions/s1'));
 });

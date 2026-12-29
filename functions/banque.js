@@ -65,8 +65,9 @@ const account = x => ({ id: sha(x.identification_hash, 16), type: x.cash_account
 /** Solde comptabilisé d'abord, puis disponible */
 const pickBalance = l => { const b = ['CLBD', 'ITBD', 'CLAV', 'ITAV', 'XPCD'].map(k => l.find(x => x.balance_type === k)).find(Boolean) ?? l[0]; return b ? { v: Math.round(+b.balance_amount.amount * 100) / 100, k: b.balance_type ?? '' } : null; };
 
-/** Banque Populaire publie aussi un solde instantané, sous le type OTHR (« Solde TP »). Le solde comptable, lui, s'arrête à la dernière clôture. null si absent. */
-const instant = (bank, a, l) => { const b = bank === 'bp' && a.type !== 'CARD' && l.find(x => x.balance_type === 'OTHR'), v = b ? +b.balance_amount.amount : NaN; return Number.isFinite(v) ? Math.round(v * 100) / 100 : null; };
+/** Solde instantané, s'il est fourni. Banque Populaire le range sous OTHR (« Solde TP »), les autres banques françaises sous XPCD. Le solde comptable, lui, s'arrête à la dernière clôture. */
+const LIVE = { bp: ['OTHR'], boursorama: ['XPCD', 'ITBD'] };
+const instant = (bank, a, l) => { const b = a.type !== 'CARD' && LIVE[bank].map(k => l.find(x => x.balance_type === k)).find(Boolean), v = b ? +b.balance_amount.amount : NaN; return Number.isFinite(v) ? Math.round(v * 100) / 100 : null; };
 
 /** Ce que l'appli doit annoncer. key évite d'envoyer deux fois la même alerte. */
 export function alertFor(st, label, now) {
