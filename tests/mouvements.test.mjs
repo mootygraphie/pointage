@@ -11,7 +11,7 @@ const at = d => new Date(`${d}T12:00`).getTime();
 test('solde lu : le bon compte de la bonne banque, rien si elle est déconnectée', () => {
   const b = bank(), r = R.roles(b); assert.deepEqual(V.account(b, r, 'courant'), { bank: 'bp', id: 'cc', bal: 900, seen: 1 }); assert.equal(V.account(b, r, 'conso').bal, 250);
   // Le solde instantané passe devant, avec l'heure à laquelle ce compte a été lu
-  Object.assign(b.bp.accounts.find(x => x.id === 'cc'), { now: 0, balAt: 5 }); assert.deepEqual(V.account(b, r, 'courant'), { bank: 'bp', id: 'cc', bal: 0, book: 900, seen: 5 });
+  Object.assign(b.bp.accounts.find(x => x.id === 'cc'), { now: 0, balAt: 5 }); assert.deepEqual(V.account(b, r, 'courant'), { bank: 'bp', id: 'cc', bal: 0, book: 900, wait: 0, seen: 5 });
   b.bp.state = 'off'; assert.equal(V.account(b, r, 'courant'), null);
 });
 test('un virement entre les deux comptes n’apparaît qu’une fois, et compte zéro au total', () => {
@@ -47,4 +47,12 @@ test('libellé personnalisé : il remplace le nom, sinon le nom d’origine rest
 test('libellé : une opération qui pointe tout un groupe ne renomme aucune de ses lignes', () => {
   const S = state(); S.months['2027-01'] = { done: { box: { at: at('2027-01-10'), tx: ['1'] }, div: { at: at('2027-01-10'), tx: ['1'] } } };
   const [x] = past(S, [t('1', 'cc', '2027-01-10', -50, 'PRLV GROUPE', { lib: 'Maison' })]); assert.deepEqual([x.name, x.ref], ['Maison', null]);
+});
+
+test('paiements en attente : déduits du solde instantané de Banque Populaire seulement', () => {
+  const at = new Date('2027-01-14T09:00').getTime(), a = { id: 'cc', bal: 120, now: 100, balAt: at }, t = (d, a, x = {}) => ({ id: d + a, c: 'cc', d, a, ...x });
+  const st = { state: 'ok', next: [t('2027-01-14', -10.5), t('2027-01-16', -5, { p: 1 }), t('2027-01-20', -40), t('2027-01-14', 30), t('2027-01-14', -7, { c: 'ti' })] };
+  assert.deepEqual(V.shown('bp', st, a), { bal: 84.5, wait: 15.5 });
+  assert.equal(V.shown('boursorama', st, a).bal, 100); assert.equal(V.shown('bp', { ...st, state: 'error' }, a).bal, 100);
+  assert.deepEqual(V.shown('bp', st, { ...a, now: null }), { bal: 120, wait: 0 }); assert.equal(V.shown('bp', { state: 'ok' }, { id: 'cc' }).bal, null);
 });

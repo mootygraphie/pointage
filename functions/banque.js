@@ -51,13 +51,14 @@ export const normalizeAll = (list, account, today = '9999') => rowsOf(list.filte
 /** En attente ou annoncées par la banque. À afficher seulement : elles ne vont jamais dans bankTx. */
 export const upcoming = (list, account, today) => rowsOf(list.filter(t => !['CNCL', 'RJCT'].includes(t.status) && ((t.status && t.status !== 'BOOK') || future(t, today)))
   // Pour un prélèvement annoncé, la date utile est celle du passage, pas celle de l'annonce
-  .map(t => { const d = [t.booking_date, t.value_date, t.transaction_date].filter(x => x > today).sort()[0]; return d ? { ...t, transaction_date: d } : t; }), account);
-function rowsOf(list, account) {
+  .map(t => { const d = [t.booking_date, t.value_date, t.transaction_date].filter(x => x > today).sort()[0]; return d ? { ...t, transaction_date: d } : t; }), account, true);
+/** wait : p: 1 sur un paiement déjà fait que la banque n'a pas encore enregistré, à distinguer d'un prélèvement annoncé */
+function rowsOf(list, account, wait = false) {
   const seen = new Map();
   return list.flatMap(t => {
     const k = JSON.stringify([t.transaction_date ?? t.booking_date ?? t.value_date, t.credit_debit_indicator, t.transaction_amount?.amount, t.remittance_information]), nth = seen.get(k) ?? 0;
     seen.set(k, nth + 1);
-    return normalize(t, account, nth) ?? [];
+    const r = normalize(t, account, nth); return r ? wait && t.status === 'PDNG' ? { ...r, p: 1 } : r : [];
   });
 }
 

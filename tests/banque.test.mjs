@@ -64,6 +64,7 @@ test('à venir : à part, remplacé à chaque lecture, jamais dans les opératio
   x.w.tx.courant.push(tx(null, '2027-01-19', -12, 'CB RESTO', { status: 'PDNG' }), tx('f', '2027-01-28', -40, 'PRLV EAU', { status: 'SCHD', transaction_date: '2027-01-15' }), tx('g', '2027-01-27', -7, 'PRLV PRESSE'), tx('h', '2027-01-26', -9, 'X', { status: 'CNCL' }), tx('i', '2027-01-26', -9, 'Y', { status: 'RJCT' }), tx('j', '2027-01-19', -3, 'CHEQUE', { value_date: '2027-01-22' }));
   assert.equal((await x.s.sync('bp')).added, 2); assert.deepEqual(next().map(r => [r.d, r.a]), [['2027-01-19', -12], ['2027-01-28', -40], ['2027-01-27', -7]]);
   assert.deepEqual(Object.keys(next()[1]).sort(), ['a', 'b', 'c', 'd', 'id', 'n']);
+  assert.deepEqual(next().map(r => r.p ?? 0), [1, 0, 0]);
   x.w.now += 8 * B.DAY; x.w.tx.courant = [tx('g', '2027-01-27', -7, 'PRLV PRESSE')]; assert.equal((await x.s.sync('bp')).added, 1); assert.deepEqual(next(), []);
   x.w.fail = { status: 503, eb: 'ASPSP_ERROR' }; await x.s.sync('bp'); assert.deepEqual(next(), []);
 });

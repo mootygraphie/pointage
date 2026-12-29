@@ -6,9 +6,19 @@ const SHOWN = ['courant', 'conso'];
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
 const at = x => C.isoDay(new Date(x.at));
 
+/** Paiements en attente que le solde instantané de Banque Populaire ne contient pas encore, en positif. Pas les prélèvements annoncés pour plus tard.
+    Boursorama : rien, son solde instantané peut déjà les compter. Lecture ratée : rien non plus, la liste daterait d'une lecture plus ancienne que le solde. */
+export function pending(k, st, a) {
+  if (k !== 'bp' || a.now == null || st.state !== 'ok') return 0;
+  const day = C.isoDay(new Date(a.balAt ?? st.lastOk));
+  return C.r2(-(st.next ?? []).filter(t => t.c === a.id && t.a < 0 && (t.p || t.d <= day)).reduce((s, t) => s + t.a, 0));
+}
+/** Solde à montrer : { bal, wait }. wait : paiements en attente déjà déduits */
+export function shown(k, st, a) { const wait = pending(k, st, a), b = a.now ?? a.bal ?? null; return { bal: b == null ? null : C.r2(b - wait), wait }; }
+
 /** Compte de la banque qui tient ce rôle : { bank, id, bal, seen } ou null. bal : solde instantané s'il est connu ; book est alors le solde comptable, celui des calculs. seen : heure de lecture de ce solde */
 export function account(bank, role, want) {
-  const l = Object.entries(bank).filter(([, st]) => st.state !== 'off').flatMap(([k, st]) => (st.accounts ?? []).filter(a => role[a.id] === want).map(a => ({ bank: k, id: a.id, bal: a.now ?? a.bal ?? null, ...(a.now != null && { book: a.bal ?? null }), seen: a.balAt ?? st.lastOk ?? null })));
+  const l = Object.entries(bank).filter(([, st]) => st.state !== 'off').flatMap(([k, st]) => (st.accounts ?? []).filter(a => role[a.id] === want).map(a => ({ bank: k, id: a.id, bal: shown(k, st, a).bal, ...(a.now != null && { book: a.bal ?? null, wait: shown(k, st, a).wait }), seen: a.balAt ?? st.lastOk ?? null })));
   return l.find(a => a.bal != null) ?? l[0] ?? null;
 }
 
