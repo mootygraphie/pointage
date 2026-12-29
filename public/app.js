@@ -481,16 +481,26 @@ function addDlg() {
 }
 
 /* ---------- Mouvements des deux comptes ---------- */
-let mv = { acc: 'all', when: 'next', n: 40 };
+let mv = { acc: 'all', when: 'next', n: 40, lo: 4 };
 const pKey = p => `${p.kind}|${p.txs[0]?.id ?? ''}`;
 const ACC = { courant: '--c3', conso: '--c2' };
-const accTag = x => x.acc === 'both' ? `<i style="--k:var(--c3)"></i><i style="--k:var(--c2)"></i>Entre tes comptes` : `<i style="--k:var(${ACC[x.acc]})"></i>${bankOf(x.acc)}`;
+const accTag = x => x.acc === 'both' ? `<i style="--k:var(--c3)"></i><i style="--k:var(--c2)"></i>Entre tes comptes` : `<i style="--k:var(${ACC[x.acc]})"></i>${x.acc === 'conso' ? 'Conso' : 'Courant'}`;
 const nearDay = d => { const n = C.daysBetween(C.isoDay(), d); return { '-1': 'Hier', 0: 'Aujourd’hui', 1: 'Demain' }[n] ?? cap(dayName(d, { weekday: 'long', day: 'numeric', month: 'long' })); };
-const PEN = ico('M5 19l1-4L16 5l3 3L9 18zM13.500 7.500l3 3');
 let shown = new Map();
 function moveRow(x) {
-  const a = V.seenFrom(x, mv.acc), say = { bank: 'annoncé par la banque', app: 'prévu', about: 'prévu, à peu près', no: 'ignoré', hand: 'noté à la main', todo: 'à vérifier', old: x.known ? '' : 'non rattachée' }[x.st], type = x.known && x.acc !== 'both' && x.cat !== x.name ? ` · ${esc(x.cat)}` : '';
-  return `<div class="mv ${x.st} ${a > 0 ? 'plus' : ''}">${icon(x.cat)}${x.base ? `<button class="who" data-a="lib" data-k="${esc(x.id)}" aria-label="${x.tx ? 'Rattacher ou modifier' : 'Modifier'} ${esc(x.name)}">` : '<div>'}${esc(x.name)}${x.base ? PEN : ''}<small class="tagl">${accTag(x)}${type}${x.extra ? ` · ${OVER}` : ''}</small>${say || x.n < 0 ? `<small>${[say, x.n < 0 && x.st !== 'bank' ? `attendu ${x.n === -1 ? 'hier' : `il y a ${-x.n} jours`}` : ''].filter(Boolean).join(', ')}</small>` : ''}${x.base ? '</button>' : '</div>'}<span class="num ${a > 0 ? 'in' : ''}">${a > 0 ? '+ ' : ''}${eur(a)}</span></div>`;
+  const a = V.seenFrom(x, mv.acc), say = { bank: 'annoncé par la banque', app: 'prévu', about: 'prévu, à peu près', no: 'ignoré', hand: 'noté à la main', todo: 'à vérifier', old: x.known || x.a > 0 ? '' : 'non rattachée' }[x.st], type = x.known && x.acc !== 'both' && x.cat !== x.name ? ` · ${esc(x.cat)}` : '';
+  return `<div class="mv ${x.st} ${a > 0 ? 'plus' : ''}">${icon(x.cat)}${x.base ? `<button class="who" data-a="lib" data-k="${esc(x.id)}" aria-label="${x.tx ? 'Rattacher ou modifier' : 'Modifier'} ${esc(x.name)}">` : '<div>'}${esc(x.name)}<small class="tagl">${accTag(x)}${type}${x.extra ? ` · ${OVER}` : ''}</small>${say || x.n < 0 ? `<small>${[say, x.n < 0 && x.st !== 'bank' ? `attendu ${x.n === -1 ? 'hier' : `il y a ${-x.n} jours`}` : ''].filter(Boolean).join(', ')}</small>` : ''}${x.base ? '</button>' : '</div>'}<span class="num ${a > 0 ? 'in' : ''}">${a > 0 ? '+ ' : ''}${eur(a)}</span></div>`;
+}
+/** Encore rattachée à rien : reconnue et à valider, ou sans type */
+const loose = x => x.st === 'todo' || (x.st === 'old' && !x.known && x.a < 0 && x.acc !== 'both');
+function looseRow(x) {
+  const p = x.st === 'todo' ? finds().list.find(p => p.txs.some(t => t.id === x.id)) : null, ok = p?.sure, guess = p && p.kind !== 'other' ? rvWhat(p) : '', day = dayName(x.d, { day: 'numeric', month: 'short' });
+  return `<div class="mv chk lo"><span class="ic q" aria-hidden="true">?</span><button class="who" data-a="lib" data-k="${esc(x.id)}">${esc(x.name)}<small class="tagl">${accTag(x)} · ${esc(day)}</small>${guess ? `<small>${esc(guess)}</small>` : ''}</button><div><span class="num ${x.a > 0 ? 'in' : ''}">${x.a > 0 ? '+ ' : ''}${eur(x.a)}</span>${ok ? `<button class="pink" data-a="mvOk" data-k="${esc(pKey(p))}" aria-label="Valider ${esc(x.name)}">Valider</button>` : p && (p.kind !== 'other' || p.c || p.refund) ? `<button data-a="lib" data-k="${esc(x.id)}" aria-label="Vérifier ${esc(x.name)}">Voir</button>` : `<button class="pink" data-a="mvPick" data-k="${esc(x.id)}" aria-label="Rattacher ${esc(x.name)}">Rattacher</button>`}</div></div>`;
+}
+function looseCard(l) {
+  if (!l.length) return '';
+  const top = l.slice(0, mv.lo), left = l.length - top.length, sure = finds().list.filter(p => p.sure).length;
+  return `<section class="card moves loose"><div class="mtop"><h2>${plural(l.length, ...(l.every(x => x.a < 0) ? ['dépense à rattacher', 'dépenses à rattacher'] : ['opération à rattacher', 'opérations à rattacher']))}</h2></div>${top.map(looseRow).join('')}${left ? `<button class="link" data-a="mvLoose">Voir ${left > 1 ? `les ${left} autres` : 'la dernière'}</button>` : ''}${sure > 1 ? `<button class="link" data-a="review">Revoir les ${sure} reconnues</button>` : ''}</section>`;
 }
 const moveDays = l => { let d = ''; return l.map(x => (x.d !== d ? (d = x.d, `<h3 class="mday">${esc(nearDay(x.d))}</h3>`) : '') + moveRow(x)).join(''); };
 function movePage() {
@@ -505,12 +515,13 @@ function movePage() {
     ${un ? `<p class="note foot">${plural(un, 'dépense n’a pas encore de jour connu', 'dépenses n’ont pas encore de jour connu')}. L’appli le retient dès que tu la pointes.</p>`.replace('tu la', un > 1 ? 'tu les' : 'tu la') : ''}`;
   } else {
     const l = V.past(S, bankTx, o, list).filter(x => V.inAcc(x, f)); shown = new Map(l.map(x => [x.id, x]));
-    body = l.length ? `<section class="card moves">${moveDays(l.slice(0, mv.n))}${l.length > mv.n ? '<button class="link" data-a="mvMore">Voir plus</button>' : ''}</section>` : `<div class="empty"><h3>Aucun mouvement pour l’instant.</h3><p class="note">${on ? 'Ils apparaîtront à la prochaine lecture de tes banques.' : 'Relie tes banques, ou note tes achats.'}</p>${on ? '' : '<button data-a="banks">Mes banques</button>'}</div>`;
+    const un = l.filter(loose), rest = l.filter(x => !loose(x));
+    body = l.length ? `${looseCard(un)}${rest.length ? `<section class="card moves">${un.length ? '<h2>Autres mouvements</h2>' : ''}${moveDays(rest.slice(0, mv.n))}${rest.length > mv.n ? '<button class="link" data-a="mvMore">Voir plus</button>' : ''}</section>` : ''}` : `<div class="empty"><h3>Aucun mouvement pour l’instant.</h3><p class="note">${on ? 'Ils apparaîtront à la prochaine lecture de tes banques.' : 'Relie tes banques, ou note tes achats.'}</p>${on ? '' : '<button data-a="banks">Mes banques</button>'}</div>`;
   }
   const seen = Object.values(bank).filter(B.linked).map(b => b.lastOk).filter(Boolean);
   return `<div class="hero pad mvh"><div class="abar"><div><h1>Mouvements</h1><p>${seen.length ? `Banques ${readAt(Math.min(...seen)).replace('lu', 'lues')}` : 'Tes deux comptes réunis'}</p></div><button data-a="settings" class="gr" aria-label="Réglages">${GEAR}</button></div>${seg('mvAcc', f, [['all', 'Tous'], ['courant', 'Courant'], ['conso', 'Conso']])}</div>
-  <div class="pad home">${bankCard()}
-    ${top.length ? `<section class="card moves"><h2>À vérifier</h2>${top.map(p => `<div class="mv chk">${icon(rvCat(p))}<button class="who" data-a="mvOne" data-k="${esc(pKey(p))}">${esc(rvName(p))}<small>${esc(`${p.txs[0] ? `${dayName(lastDay(p), { day: 'numeric', month: 'short' })} · ` : ''}${rvWhat(p)}`)}</small></button><div><span class="num">${rvAmount(p) > 0 ? '+ ' : ''}${eur(rvAmount(p))}</span>${p.sure ? `<button class="pink" data-a="mvOk" data-k="${esc(pKey(p))}" aria-label="Valider ${esc(rvName(p))}">Valider</button>` : `<button data-a="mvOne" data-k="${esc(pKey(p))}" aria-label="Vérifier ${esc(rvName(p))}">Voir</button>`}</div></div>`).join('')}${mine.length > top.length || days.length ? `<button class="link" data-a="review">${mine.length > top.length ? `Tout voir (${list.length})` : 'Voir aussi les jours de passage trouvés'}</button>` : ''}</section>` : days.length ? foundCard() : ''}
+  <div class="pad home mvp">${bankCard()}
+    ${mv.when === 'past' ? (days.length ? foundCard() : '') : top.length ? `<section class="card moves"><h2>À vérifier</h2>${top.map(p => `<div class="mv chk">${icon(rvCat(p))}<button class="who" data-a="mvOne" data-k="${esc(pKey(p))}">${esc(rvName(p))}<small>${esc(`${p.txs[0] ? `${dayName(lastDay(p), { day: 'numeric', month: 'short' })} · ` : ''}${rvWhat(p)}`)}</small></button><div><span class="num">${rvAmount(p) > 0 ? '+ ' : ''}${eur(rvAmount(p))}</span>${p.sure ? `<button class="pink" data-a="mvOk" data-k="${esc(pKey(p))}" aria-label="Valider ${esc(rvName(p))}">Valider</button>` : `<button data-a="mvOne" data-k="${esc(pKey(p))}" aria-label="Vérifier ${esc(rvName(p))}">Voir</button>`}</div></div>`).join('')}${mine.length > top.length || days.length ? `<button class="link" data-a="review">${mine.length > top.length ? `Tout voir (${list.length})` : 'Voir aussi les jours de passage trouvés'}</button>` : ''}</section>` : days.length ? foundCard() : ''}
     <div class="top">${seg('mvWhen', mv.when, [['next', 'À venir'], ['past', 'Passés']])}${ADD}</div>${body}</div>`;
 }
 
@@ -1458,7 +1469,7 @@ const A = {
   // Le volet finit de se fermer avant de changer d'écran
   hist: () => { dlg.close(); setTimeout(() => { location.hash = '#historique'; }); }, back: () => { location.hash = `#${before === 'historique' ? 'mois' : before}`; },
   add: addDlg, put: () => { const l = C.monthLines(S, cur).find(x => x.item.kind === 'savings' && !x.skip && !x.done); return l ? savingsDlg(l) : potsDlg(); },
-  mvAcc: d => { mv.acc = d.k; render(); }, mvWhen: d => { mv.when = d.k; mv.n = 40; render(); }, lib: d => { const x = shown.get(d.k); if (x) moveDlg(x); }, mvMore: () => { mv.n += 40; render(); },
+  mvAcc: d => { mv.acc = d.k; render(); }, mvWhen: d => { mv.when = d.k; mv.n = 40; mv.lo = 4; render(); }, lib: d => { const x = shown.get(d.k); if (x) moveDlg(x); }, mvPick: d => { const x = shown.get(d.k), p = x && finds().list.find(p => p.txs.some(t => t.id === x.id)); rvNote = null; if (x) typeDlg(x.tx, { m: p?.m ?? C.firstMonth(S, C.nowMonth()) }); }, mvLoose: () => { mv.lo = Infinity; render(); }, mvMore: () => { mv.n += 40; render(); },
   mvOk: d => { const p = finds().list.find(x => pKey(x) === d.k); if (p) accept([p]); }, mvOne: d => { const p = finds().list.find(x => pKey(x) === d.k); rvNote = null; if (p) reviewOne(p); },
   salary: () => salaryDlg(), pots: potsDlg, new: () => newDlg(), newSub: () => newDlg('out', null, null, true), income: d => newDlg('in', d.n ? +d.n : null),
   all: () => { const ds = [...document.querySelectorAll('details[data-k^="m:"]')], o = !ds.some(d => d.open); ds.forEach(d => { d.open = o; }); }, edit: d => editDlg(d.id),
