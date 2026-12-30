@@ -316,12 +316,6 @@ const byDate = (x, y) => (x.when?.date ?? '9') < (y.when?.date ?? '9') ? -1 : (x
 /** Lignes d'une section : à passer d'abord, déjà passées ensuite */
 const rows = ls => [...grouped(ls.filter(l => !l.done)).sort(byDate), ...grouped(ls.filter(l => l.done)).sort((x, y) => y.ls[0].done.at - x.ls[0].done.at)].map(g => row(g)).join('');
 
-function moodCard(v) {
-  const h = C.health(S, cur), t = { opening: 'Saisis le solde de ton compte pour savoir où tu en es.', end: `${h.lim?.od ? (h.state === 'bad' && -h.end > h.lim.od ? `Tu finiras le mois à ${eur(h.end)}, soit ${eur(C.r2(-h.end - h.lim.od))} au-delà de ton découvert autorisé` : `Tu finiras le mois à ${eur(h.end)}, dans ton découvert autorisé de ${eur0(h.lim.od)}`) : `Il manquera ${eur(-h.end)} en fin de mois`}${h.over ? ', dépassement CB compris' : ''}.`,
-    short: `Il manque ${eur(h.amount ?? 0)} sur le compte pour les ${span7()} prochains jours${h.lim?.od || S.config.set?.od ? ', découvert compris' : ''}.`, over: `Ton budget CB est dépassé de ${eur(h.amount ?? 0)}.`, pace: `Tu dépenses trop vite avec ta CB : ${eur(h.amount ?? 0)} au-dessus du rythme.`, thin: `La marge est mince : ${eur(h.end)} en fin de mois.`, low: `Il restera ${eur(h.end)} en fin de mois, sous ton seuil rouge de ${eur0(h.lim?.red ?? 0)}.` }[h.why] ?? `Tout est couvert, il te restera ${eur(h.end)}.`;
-  return h.state === 'unknown' ? '' : `<div class="mood" data-s="${h.state}"><i></i><p><strong>${MOOD[h.state]}</strong>${t}</p>${h.state === 'bad' ? `<button data-a="income" data-n="${C.r2(h.lim.red - h.end)}">Ajouter une rentrée</button>` : ''}</div>`;
-}
-
 function monthPage() {
   const v = C.view(S, cur), sal = v.ins.find(l => l.item.kind === 'salary'), b = C.savingsBalances(S);
   const typed = ['typed', 'bank'].includes(v.openingKind), openBtn = `<button id="bOpen" data-a="salary" class="start ${typed ? '' : 'pink'}">${v.openingKind === 'missing' ? '<span>Saisir mon salaire et mon solde</span>' : `<span>${v.opening < 0 ? '<i style="background:var(--h-over)"></i>Découvert' : 'Solde'} avant le salaire${typed ? '' : ', estimé'}</span><strong>${eur(v.opening)}</strong>`}</button>`;
@@ -354,7 +348,7 @@ function monthPage() {
       <div><span>Fin de mois</span><b class="num ${v.end < 0 ? 'neg' : ''}" id="end">${eur(v.end)}</b></div>
       <div><span><i style="background:var(--h-todo)"></i>À passer</span><b class="num" id="todo">${eur(v.todoSum)}</b></div>
       <div><span><i style="background:var(--h-pass)"></i>Passé</span><b class="num">${eur(v.passedSum)}</b></div>
-    </div>${real ? gapNote(v) : ''}${moodCard(v)}${typed ? '' : openBtn}</div></div>
+    </div>${real ? gapNote(v) : ''}${typed ? '' : openBtn}</div></div>
   <div class="pad home">
     ${installCard()}${bankCard()}
     ${late.length ? `<div class="warn"><span>${late.length} ${late.length > 1 ? 'paiements ne sont pas passés' : 'paiement n’est pas passé'} en ${esc(mName(prev, { month: 'long' }))}.</span><span><button data-a="go" data-n="-1">Voir</button> <button data-a="carry">Reporter ici</button></span></div>` : ''}

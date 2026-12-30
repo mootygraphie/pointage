@@ -213,8 +213,8 @@ button{transition:background .15s,transform .1s}button:active{transform:scale(.9
 .fold .start{--h-over:#d9527f;margin:0;max-width:none}
 .twin{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}.twin section{margin:0!important;display:grid}.twin .cb{flex-direction:column;align-items:flex-start;gap:12px;padding:16px;justify-content:space-between}.twin .cb span:last-child{flex:none}.twin .ring.small{width:34px}
 .side{flex:1;display:grid;gap:12px;max-width:560px}.side .start{margin:0;max-width:none}.key.three{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:none}.key.three>div{padding:12px}
-.mood{--s:#4fd8b4;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 16px;border-radius:20px;background:color-mix(in srgb,var(--s) 13%,transparent);border:1px solid color-mix(in srgb,var(--s) 45%,transparent);font-size:14px}.mood[data-s=warn]{--s:#ffc44d}.mood[data-s=bad]{--s:#ff7d9c}
-.mood>i{width:10px;height:10px;border-radius:50%;background:var(--s);box-shadow:0 0 12px var(--s)}.mood p{flex:1 1 200px}.mood strong{display:block;font-weight:500;color:var(--s)}.mood button{border-color:var(--s);width:100%}
+
+
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:24px;background:var(--track)}form .seg label{display:block;position:relative}.seg input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.seg span{display:grid;place-items:center;min-height:40px;border-radius:20px;color:var(--ink);text-align:center}.seg :checked+span{background:var(--main);color:var(--on)}.seg :focus-visible+span{outline:2px solid var(--focus);outline-offset:2px}.sect{display:grid;gap:16px}
 
 /* ---------- Bouton central ---------- */
@@ -226,7 +226,7 @@ nav .core,nav .core[aria-current]{display:grid;justify-items:center;align-conten
 .home{padding-block:18px 0}.home .top .link{margin-left:auto}
 }
 @media(prefers-reduced-motion:no-preference){.pulse{animation:pulse 1.8s ease-in-out infinite}.wave{animation:wave 3.2s linear infinite}.spin{animation:orbit 9s linear infinite}@keyframes pulse{50%{opacity:.35}}@keyframes wave{to{transform:translateX(-36px)}}@keyframes orbit{to{transform:rotate(360deg)}}}
-.mood button{width:auto;min-height:38px;padding:4px 16px;margin-left:22px}.home .top .link{margin-left:auto}.home .top .add{margin-left:0}
+.home .top .link{margin-left:auto}.home .top .add{margin-left:0}
 @media(max-width:720px){.big .num{font-size:21px}}
 
 /* ---------- Scan, Wero, roue, et si, station, bilan ---------- */
@@ -357,3 +357,6 @@ nav a,nav a[aria-current]{color:light-dark(#54436a,#d3c4e2)}nav a[aria-current]{
 .lob .hint{display:flex;align-items:center;gap:7px}.lob .hint svg{width:18px;flex:none}.lob .hint span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lob button{flex:none}.lob .hint{flex:0 1 auto}
 .sort .lob{grid-column:1/-1}.sort .lob button{padding-inline:12px}
 .key>div>small{display:block;margin-top:2px}
+
+/* ---------- En-tête de Courant et Conso, aéré ---------- */
+.hero:has(.acct){padding-bottom:36px}.hero .acct{margin:40px 0 38px}.acct p+strong{margin-top:6px}.hero:has(.acct) .side{gap:18px}.hero:has(.acct) .key:not(.three){gap:12px}
