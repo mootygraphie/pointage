@@ -228,6 +228,12 @@ export function consoSubs(S, m) {
 /** Jour où une dépense est passée au mois m, ou null */
 const paidOn = (S, it, m) => { if (isSub(it)) return S.conso?.[m]?.e?.[it.id]?.d ?? null; const d = S.months[m]?.done?.[it.id]; return d ? isoDay(new Date(d.at)) : null; };
 
+/** Dernier mois à garder pour une dépense supprimée au mois m : un paiement déjà passé reste dans son mois. null : elle n'a jamais servi, elle peut disparaître. */
+export function lastKept(S, it, m) {
+  const paid = (isSub(it) ? Object.entries(S.conso ?? {}).filter(([, x]) => x.e?.[it.id]) : Object.entries(S.months).filter(([, x]) => x.done?.[it.id])).map(([k]) => k).sort().at(-1), before = add(m, -1), k = paid > before ? paid : before;
+  return paid || k >= it.from ? k : null;
+}
+
 /** Achats du mois comparés au budget. Ils ne touchent pas au compte principal : le virement y est déjà compté. */
 export function conso(S, m, today = isoDay()) {
   const rf = refunds(S), l = monthLines(S, m, rf).find(x => x.item.id === consoItem(S)?.id && !x.skip);

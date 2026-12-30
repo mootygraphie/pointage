@@ -83,6 +83,33 @@ export function attach(S, txs, t, to, { m, conso, cfg = {} }) {
   return out;
 }
 
+/** Dépense isolée derrière un mouvement : { k: 'done', m, id, item, d } sur le compte courant, { k: 'buy', m, id, e } sur le compte conso, sinon null. ref sert quand la banque ne connaît pas l'opération. */
+export function oneOff(S, { t, ref }) {
+  const o = t ? owners(S, t.id)[0] : ref?.k === 'buy' ? { ...ref, e: S.conso?.[ref.m]?.e?.[ref.id] } : ref && { ...ref, item: S.items.find(i => i.id === ref.id), d: S.months[ref.m]?.done?.[ref.id] };
+  return o?.k === 'buy' ? (o.e && !o.e.sub ? o : null) : o?.k === 'done' && o.item?.count === 1 && o.item.kind === 'line' && o.item.dir !== 'in' && !C.isSub(o.item) ? o : null;
+}
+/**
+ * Fait d'une dépense « pas prévue » un abonnement mensuel, dont elle est le premier paiement. x : { t } opération de la banque | { ref } dépense notée à la main.
+ * it : { name, cat, day, ess, amount }. id : identifiant du nouvel abonnement. m : son premier mois. old : opération d'avant l'appli, l'abonnement commence au premier mois sans être pointé.
+ */
+export function subscribe(S, txs, { t, ref }, { amount, ...it }, { id, m, conso, old, cfg = {} }) {
+  const o = oneOff(S, { t, ref }), named = t?.lib && !old ? [mark(t, 'lib')] : [], line = (from, x = {}) => ({ ...it, group: null, kind: 'line', dir: 'out', from, to: null, count: null, amounts: [{ from, amount }], order: Date.now(), ...x });
+  // Notée à la main, ou reliée après coup : elle garde sa place, un remboursement peut s'y rapporter
+  if (o && !(t && o.id === `b${t.id}`)) {
+    const learn = t ? rule(t, cfg, { i: o.id }) : [];
+    if (o.k === 'buy') return [{ doc: ['items', o.id], at: [], v: line(o.m, { acc: 'conso' }) }, buy(S, o.m, o.id, { ...without(o.e, 'lib'), n: it.name, c: it.cat, s: it.ess ?? null, sub: true }), ...named, ...learn];
+    const real = C.amountAt(o.item, o.m, S.months[o.m]), own = S.months[o.m]?.amt?.[o.id], keep = o.d && !same(real, amount) ? real : undefined;
+    return [{ doc: ['items', o.id], at: [], v: line(o.m, { order: o.item.order ?? Date.now() }), old: without(o.item, 'id') }, ...(keep !== own ? [put(S, o.m, ['amt', o.id], keep)] : []), ...(o.d?.lib ? [put(S, o.m, ['done', o.id, 'lib'])] : []), ...named, ...learn];
+  }
+  const from = o?.m ?? m, item = line(from, conso ? { acc: 'conso' } : {}), next = { ...S, items: [...S.items, { ...item, id }] }, out = [{ doc: ['items', id], at: [], v: item }];
+  if (old) return [...out, ...classify(next, t, { id }, cfg)];
+  // Les paiements suivants, déjà notés un par un au même montant, sont repris aussi : sinon ils compteraient en double
+  const key = R.labelKey(t.n), taken = new Set([from]), later = [];
+  if (o) for (const x of [...txs].sort((a, b) => a.d < b.d ? -1 : 1)) { const p = key && x.id !== t.id && x.c === t.c && R.labelKey(x.n) === key && same(x.a, t.a) && oneOff(S, { t: x }); if (p && p.id === `b${x.id}` && p.m > from && !taken.has(p.m)) { taken.add(p.m); later.push([x, p.m]); } }
+  for (const [x, k] of [[t, from], ...later]) out.push(...attach(next, txs, x, { m: k, id }, { m: k, conso, cfg }).map(c => c.v?.lib && c.at[1] === id ? { ...c, v: without(c.v, 'lib') } : c), ...(x.lib ? [mark(x, 'lib')] : []));
+  return out;
+}
+
 /** Ignorer : l'opération ne compte plus nulle part, même si elle était rattachée. L'habitude retenue pour ce nom ne change pas. */
 export const ignore = (S, txs, t, cfg = {}) => [...(owners(S, t.id).length ? detach(S, txs, t, cfg).filter(c => c.at[0] !== 'rules' && !(c.at[1] === t.id && c.at[2] === 'l')) : []), mark(t, 'l', 'no')];
 /** Remise dans la liste, elle n'est jamais pointée toute seule */

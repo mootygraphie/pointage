@@ -10,7 +10,7 @@ function run(S, list, k = 'v') {
   S = structuredClone(S);
   for (const c of k === 'v' ? list : [...list].reverse()) {
     const [col, id] = c.doc, v = structuredClone(c[k]);
-    if (col === 'items') { const i = S.items.findIndex(x => x.id === id); if (c.at.length) S.items[i][c.at[0]] = v; else if (v === undefined) S.items.splice(i, 1); else S.items.push({ ...v, id }); continue; }
+    if (col === 'items') { const i = S.items.findIndex(x => x.id === id); if (c.at.length) S.items[i][c.at[0]] = v; else if (v === undefined) S.items.splice(i, 1); else if (i < 0) S.items.push({ ...v, id }); else S.items[i] = { ...v, id }; continue; }
     let o = col === 'config' ? S.cfg : S[col][id] ??= {}; for (const f of c.at.slice(0, -1)) o = o[f] ??= {};
     if (v === undefined) delete o[c.at.at(-1)]; else o[c.at.at(-1)] = v;
   }
@@ -135,4 +135,42 @@ test('avant l’appli : seul le lien est noté', () => {
 test('choix du lien : le plus probable d’abord, ni salaire, ni épargne, ni virement interne, ni dépense plus récente', () => {
   const l = [exp, t('4', 'cc', '2027-01-08', -20, 'PRLV PAUL GARAGE'), t('5', 'cc', '2027-01-08', -400, 'VIR CONSO'), t('6', 'bo', '2027-01-08', 400, 'VIR RECU'), t('7', 'cc', '2027-01-08', -50, 'VIR TIRELIRE'), inc, t('8', 'cc', '2027-01-02', 5, 'VIR LEA')], { all, p } = see(state(), l), f = id => all.find(x => x.id === id);
   assert.deepEqual(T.partners(state(), all, f('2'), p).map(x => x.id), ['4', '1']); assert.deepEqual(T.partners(state(), all, f('8'), p).map(x => x.id), ['1']); assert.deepEqual(T.partners(state(), all, f('4'), p).map(x => x.id), ['2']);
+});
+
+const abo = (x = {}) => ({ name: 'Presse', cat: 'Abonnements', day: 6, ess: null, amount: 12, ...x });
+const sub = (S, txs, x, it, o = {}) => go(S, T.subscribe(S, txs, x, it, { id: 'n', m: M, cfg: S.cfg, ...o }));
+test('abonnement : dépense isolée du compte courant, reprise avec les mois suivants', () => {
+  const x = t('1', 'cc', '2027-01-06', -12, 'PRLV XYZ', { lib: 'Presse' }), y = t('2', 'cc', '2027-02-06', -12, 'PRLV XYZ'), z = t('3', 'cc', '2027-02-08', -99, 'PRLV XYZ'), l = [x, y, z];
+  let S = att(state(), l, x, { cat: 'Achats' }); S = att(S, l, y, { cat: 'Achats' }, false, '2027-02'); S = att(S, l, z, { cat: 'Achats' }, false, '2027-02'); S.bankTx[M] = { t: { 1: { lib: 'Presse' } } };
+  const v = C.view(S, '2027-02').end; S = sub(S, l, { t: x }, abo()); const i = S.items.find(i => i.id === 'n');
+  assert.deepEqual([i.count, i.from, C.isExtra(i), S.items.map(i => i.id).filter(k => k[0] === 'b')], [null, M, false, ['b3']]);
+  assert.deepEqual([S.months[M].done, Object.keys(S.months['2027-02'].done).sort(), S.bankTx[M].t['1'].lib, S.cfg.rules.XYZ], [{ n: { at: at('2027-01-06'), tx: ['1'] } }, ['b3', 'n'], undefined, { i: 'n' }]);
+  assert.equal(C.view(S, '2027-02').end, v);
+  // Détacher puis choisir une catégorie ne touche pas à l'abonnement
+  S = go(S, T.detach(S, l, x, S.cfg)); S = att(S, l, x, { cat: 'Dons' }); assert.equal(S.items.find(i => i.id === 'n').count, null); assert.ok(S.items.some(i => i.id === 'b1'));
+});
+test('abonnement : montant mensuel différent du premier paiement', () => {
+  const x = t('1', 'cc', '2027-01-06', -5, 'PRLV XYZ'), S = sub(state(), [x], { t: x }, abo()); assert.equal(S.months[M].amt.n, 5); assert.equal(C.amountAt(S.items.at(-1), '2027-02', S.months['2027-02']), 12);
+});
+test('abonnement : dépense notée à la main, elle garde sa place', () => {
+  let S = state(); S.items.push(L('h', 'Journal', 9, { count: 1 })); S.months[M] = { done: { h: { at: at(D), lib: 'Presse' } } };
+  S = sub(S, [], { ref: { k: 'done', m: M, id: 'h' } }, abo()); const i = S.items.find(i => i.id === 'h');
+  assert.deepEqual([i.count, i.name, S.months[M]], [null, 'Presse', { done: { h: { at: at(D) } }, amt: { h: 9 } }]);
+});
+test('abonnement : achat du compte conso, de la banque ou noté à la main', () => {
+  const x = t('9', 'bo', '2027-01-06', -12, 'CB PRESSE'); let S = att(state(), [x], x, { cat: 'Loisirs' }, true); const spent = C.conso(S, M).spent;
+  S = sub(S, [x], { t: x }, abo(), { conso: true }); assert.deepEqual([Object.keys(S.conso[M].e), S.conso[M].e.n.sub, S.items.at(-1).acc, C.conso(S, M).spent], [['n'], true, 'conso', spent]); assert.equal(C.consoSubs(S, '2027-02').find(l => l.item.id === 'n').done, null);
+  S = state(); S.conso[M] = { e: { q: { d: D, a: 7, c: 'Loisirs', n: 'Kiosque', at: 1, ok: false, s: null } } };
+  S = sub(S, [], { ref: { k: 'buy', m: M, id: 'q' } }, abo({ amount: 7 }), { conso: true }); assert.deepEqual([S.conso[M].e.q.sub, S.conso[M].e.q.n, S.items.at(-1).id, C.conso(S, M).spent], [true, 'Presse', 'q', 7]);
+});
+test('abonnement : opération d’avant l’appli, il commence en janvier sans être pointé', () => {
+  const x = t('5', 'bo', '2026-12-20', -12, 'CB PRESSE'), S = sub(state(), [x], { t: x }, abo(), { conso: true, old: true });
+  assert.deepEqual([S.items.at(-1).from, S.conso, S.months, S.bankTx['2026-12'].t['5'].k, S.cfg.rules.PRESSE], [M, {}, {}, { i: 'n' }, { i: 'n' }]);
+});
+test('supprimer un abonnement garde les paiements passés', () => {
+  const S = state(), eau = S.items.find(i => i.id === 'eau'), mus = S.items.find(i => i.id === 'mus');
+  assert.equal(C.lastKept(S, eau, M), null); assert.equal(C.lastKept(S, eau, '2027-03'), '2027-02');
+  S.months[M] = { done: { eau: { at: at(D) } } }; S.conso['2027-02'] = { e: { mus: { d: '2027-02-03', a: 11, c: 'Abonnements', sub: true } } };
+  assert.equal(C.lastKept(S, eau, M), M); assert.equal(C.lastKept(S, mus, M), '2027-02');
+  const end = C.view(S, M).end; eau.to = C.lastKept(S, eau, M); assert.equal(C.view(S, M).end, end); assert.ok(!C.monthLines(S, '2027-02').some(l => l.item.id === 'eau'));
 });

@@ -986,13 +986,15 @@ function reviewOne(p) {
     link: `« ${p.name} » est déjà pointé. L’opération y sera reliée, sans être comptée une seconde fois.`, buy: 'Tu avais déjà saisi cet achat. Il sera pointé, sans être compté une seconde fois.', new: `Cet achat n’est pas encore dans l’appli. Il ira dans « ${p.c} ».`, sub: `${p.done ? `« ${p.name} » est déjà pointé. L’opération y sera reliée, sans être comptée une seconde fois.` : `Pointer l’abonnement « ${p.name} » sur ton compte conso.`}${p.real !== p.amount ? ` Le montant réel, ${eur(p.real ?? 0)} au lieu de ${eur(p.amount ?? 0)}, sera gardé pour ce mois-ci.` : ''}`, other: p.refund ? 'Si c’est un remboursement, choisis la dépense concernée : elle comptera pour ce qu’elle t’a vraiment coûté.' : p.c ? `La dernière fois, tu l’as rattachée à « ${p.c} ».` : 'Rien de prévu ne correspond. Rattache-la au type de dépense que tu veux.',
     line: p.add ? `« ${p.name} » est déjà pointé à ${eur(p.amount)}. Ce virement s’y ajoute.` : p.real !== p.amount ? `Relier à « ${p.name} », prévu à ${eur(p.amount ?? 0)}. Le montant réel sera gardé pour ce mois-ci.` : `Pointer « ${p.name} ».` }[p.kind];
   const mine = p.txs.length === 1 && t.a > 0 && pastAll().find(x => x.id === t.id && T.isRefund(S, x, finds().list));
+  const abo = p.txs.length === 1 && t.a < 0 && ['new', 'other'].includes(p.kind);
   const ok = { salary: 'Vérifier et enregistrer', save: 'Vérifier et enregistrer', new: 'Ajouter cet achat', other: p.c ? `Rattacher à ${p.c}` : '' }[p.kind] ?? 'Valider';
   openDlg(`<div class="shead"><button type="button" id="sBack" aria-label="Retour aux opérations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button><h2 tabindex="-1">${esc(rvName(p))}</h2><button type="button" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></div>
   ${p.txs.length ? sBox(...p.txs.map(x => `<div class="srow bk"><span>${esc(x.n)}<small>${esc(dayName(x.d, { weekday: 'long', day: 'numeric', month: 'long' }))}</small></span><b class="num">${eur(x.a)}</b></div>`)) : ''}<p class="note">${esc(why)}</p>
   ${ok ? `<button type="button" class="pink" id="rvOk">${ok}</button>` : ''}${mine ? sBox(sRow('id="rvRb"', icon('Rentrées'), RB, RBSUB)) : ''}${t && !p.refund ? sBox(...p.txs.map((x, i) => sRow(`data-to="${i}"`, '', p.txs.length > 1 ? `Rattacher celle de ${eur(Math.abs(x.a))}` : ok ? 'Rattacher à autre chose' : 'Choisir le type')), sRow('id="rvNew"', '', conso ? 'Ajouter en modifiant' : 'Ajouter en détaillant', conso ? '' : t.a > 0 ? 'Une rentrée qui n’était pas prévue' : 'Une dépense qui n’était pas prévue')) : ''}
-  ${p.txs.length === 1 ? sBox(sRow('id="rvLib"', '', t.lib ? 'Changer le libellé' : 'Mettre un libellé')) : ''}
+  ${abo ? sBox(aboRow('rvAbo')) : ''}${p.txs.length === 1 ? sBox(sRow('id="rvLib"', '', t.lib ? 'Changer le libellé' : 'Mettre un libellé')) : ''}
   ${t ? sBox(...p.txs.map((x, i) => sRow(`data-no="${i}"`, '', p.txs.length > 1 ? `Ignorer celle de ${eur(Math.abs(x.a))}` : 'Ignorer cette opération', '', '', 'danger'))) : ''}`, () => false);
   $('#sBack').onclick = reviewDlg;
+  if (abo) $('#rvAbo').onclick = () => aboDlg({ t, name: rvName(p), a, d: t.d }, { m: p.m, back: () => reviewOne(p), list: true });
   if (mine) $('#rvRb').onclick = () => rbDlg(mine, { m: p.m, back: () => reviewOne(p), list: true });
   if ($('#rvLib')) $('#rvLib').onclick = () => libDlg({ tx: t, lib: t.lib, base: p.name || R.niceName(t), a: t.a, d: t.d }, v => reviewOne({ ...p, txs: [{ ...t, lib: v }] }));
   if (ok) $('#rvOk').onclick = () => {
@@ -1046,11 +1048,12 @@ function typeDlg(t, { m, back = null, list = false }) {
   openDlg(`${shead(t.a > 0 ? 'À quoi ça correspond ?' : 'Quel type de dépense ?')}<div id="tyPage">${txBox(t)}${old ? `<p class="note">${OLD}</p>` : ''}${mine ? sBox(sRow('id="tyRb"', icon('Rentrées'), RB, RBSUB)) : ''}
   ${near.length ? `<h3 class="sh">${conso ? 'Déjà dans l’appli' : 'Les plus proches'}</h3>${sBox(...near.map(row))}` : ''}
   ${cats.length ? `<fieldset><legend>Par catégorie</legend><div class="chips pick">${cats.map(k => `<button type="button" data-cat="${esc(k)}" class="${k === now ? 'on' : ''}" aria-pressed="${k === now}">${icon(k)}${esc(k)}</button>`).join('')}</div></fieldset>${conso || old ? '' : '<p class="note">Une catégorie seule compte comme une dépense qui n’était pas prévue.</p>'}` : ''}
-  ${rest.length ? `<h3 class="sh">${conso ? 'Abonnements et achats notés' : t.a > 0 ? 'Rentrées prévues' : 'Toutes les dépenses prévues'}</h3>${sBox(...rest.map(row))}` : ''}
+  ${t.a < 0 ? sBox(aboRow('tyAbo')) : ''}${rest.length ? `<h3 class="sh">${conso ? 'Abonnements et achats notés' : t.a > 0 ? 'Rentrées prévues' : 'Toutes les dépenses prévues'}</h3>${sBox(...rest.map(row))}` : ''}
   ${t.a > 0 && !conso && !old ? sBox(sRow('id="tyGain"', icon('Rentrées'), 'Une rentrée qui n’était pas prévue')) : ''}</div>`, () => false);
   $('#sBack').onclick = back ?? (() => dlg.close());
   form.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => b.dataset.cat === now ? dlg.close() : link(t, { cat: b.dataset.cat }, m, list));
   if (mine) $('#tyRb').onclick = () => rbDlg(mine, { m, back: () => typeDlg(t, { m, back, list }), list });
+  if ($('#tyAbo')) $('#tyAbo').onclick = () => aboDlg({ t, name: t.lib || R.niceName(t), a: Math.abs(t.a), d: t.d }, { m, back: () => typeDlg(t, { m, back, list }), list });
   if ($('#tyGain')) $('#tyGain').onclick = () => link(t, { cat: 'Rentrées' }, m, list);
   form.querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
     const x = l[b.dataset.i], pre = { tx: [t.id], at: noon(t.d), key: R.labelKey(t.n), first: own.length ? () => change(T.detach(S, bankTx, t, bankCfg)) : null };
@@ -1059,6 +1062,22 @@ function typeDlg(t, { m, back = null, list = false }) {
     if (!old && x.item?.kind === 'savings' && (!x.done || x.done.tx?.length)) return saveTo(x.item, x.m, Math.abs(t.a), 0, pre);
     link(t, x.to, m, list);
   });
+}
+const ABO = 'En faire un abonnement', ABOSUB = 'Elle reviendra tous les mois', aboRow = id => sRow(`id="${id}"`, icon('Abonnements'), ABO, ABOSUB);
+/** Une dépense « pas prévue » devient un abonnement. x : { t } opération de la banque ou { ref } dépense notée à la main, avec name, a (payé) et d (jour) */
+function aboDlg(x, { m, back = null, list = false }) {
+  let ew; const { t } = x, old = !!t && isOld(t), conso = t ? isConso(t) : x.ref.k === 'buy', from = T.oneOff(S, x)?.m ?? (conso && !old ? t.d.slice(0, 7) : m), next = old ? from : C.add(from, 1);
+  openDlg(`${shead('Nouvel abonnement')}${common({ name: x.name })}${money('fA', 'Montant chaque mois', x.a)}${catGroup({ cat: 'Abonnements', day: +x.d.slice(8) })}${essBox(false)}<p class="note" id="abN"></p>${foot('Créer l’abonnement')}`, () => {
+    const c = readCommon(), a = amt('fA'); if (typeof c === 'string') return c;
+    if (!(a > 0)) return 'Indique un montant supérieur à zéro.';
+    const undo = change(T.subscribe(S, bankTx, x, { name: c.name, cat: c.cat, day: c.day, ess: ew.get(), amount: a }, { id: newId(), m: from, conso, old, cfg: bankCfg })); navigator.vibrate?.(12);
+    setTimeout(() => said(`${c.name} : abonnement créé.`, undo, list));
+  }, () => {
+    ew?.sync(); const a = amt('fA'), d = +val('fD'), when = d >= 1 && d <= 31 ? `le ${dayName(`${next}-${String(Math.min(d, C.daysIn(next))).padStart(2, '0')}`, { day: 'numeric', month: 'long' })}` : `en ${mName(next, { month: 'long' })}`;
+    $('#abN').textContent = `${old ? 'Le paiement déjà passé date d’avant le début de l’appli : il ne change aucun mois.' : x.paid === false ? '' : `Les ${eur(x.a)} déjà payés comptent pour ${mName(from, { month: 'long' })}.`} ${old ? 'Premier' : 'Prochain'} paiement prévu ${when}${a > 0 ? ` : ${eur(a)}` : ''}, sur ton compte ${conso ? 'conso' : 'courant'}.`.trim();
+  });
+  $('#lG').hidden = true; $('#sBack').onclick = back ?? (() => dlg.close());
+  ew = essWatch(() => C.isEssential(val('fN'), val('fC'), null), null); form.oninput({});
 }
 const RB = 'C’est un remboursement', RBSUB = 'Choisir la dépense concernée';
 const moveBox = x => x.tx ? txBox(x.tx) : sBox(`<div class="srow bk"><span>${esc(x.base)}<small>${esc(dayName(x.d, { weekday: 'long', day: 'numeric', month: 'long' }))}, noté à la main</small></span><b class="num">${eur(x.a)}</b></div>`);
@@ -1084,14 +1103,14 @@ function moveDlg(x) {
   if (!t && x.ref?.k === 'buy' && !x.back && !S.conso[x.ref.m]?.e?.[x.ref.id]?.sub) { cur = x.ref.m; return buyDlg(x.ref.id); }
   if (!t && !gain && !spent) return libDlg(x);
   const own = t ? T.owners(S, t.id) : [], o = own[0], old = !!t && isOld(t), can = !!t && !p && !x.rb && (t.a < 0 || !isConso(t)), first = C.firstMonth(S, C.nowMonth()), m = o?.m ?? (!t || t.d.slice(0, 7) < first ? first : t.d.slice(0, 7)), n = o?.item?.kind === 'savings' ? o.d.tx.length : 1, linked = !x.rb && (own.length || (old && x.known));
-  const what = own.length ? [x.cat, cap(mName(o.m, { month: 'long' }))].filter(y => y !== (x.type ?? x.base)).join(', ') : x.cat === (x.type ?? x.base) ? '' : x.cat;
+  const abo = spent && !p && ((!!t && !own.length && !(old && t.k?.i)) || !!T.oneOff(S, { t, ref: x.ref })), what = own.length ? [x.cat, cap(mName(o.m, { month: 'long' }))].filter(y => y !== (x.type ?? x.base)).join(', ') : x.cat === (x.type ?? x.base) ? '' : x.cat;
   const link = x.rb ? `<h3 class="sh">Rembourse</h3>${sBox(sRow('id="mvRb"', icon('Rentrées'), esc(x.rb.n), esc(`${eur(x.rb.a)}, le ${dayName(x.rb.d, { day: 'numeric', month: 'long' })}`)))}<p class="note">${old ? 'Avant le début de l’appli : le lien est noté, sans changer aucun mois.' : 'Elle est déduite de cette dépense et ne compte pas comme une rentrée en plus.'}</p>`
     : gain && x.st !== 'no' ? sBox(sRow('id="mvRb"', icon('Rentrées'), RB, RBSUB))
     : spent ? `${x.back ? `<h3 class="sh">Remboursement</h3><p class="note">${cap(backOf(x))}.</p>` : ''}${sBox(...(x.backs ?? []).map((y, i) => sRow(`data-b="${i}"`, icon('Rentrées'), esc(y.name), esc(dayName(y.d, { day: 'numeric', month: 'long' })), `<b class="num rva">+ ${eur(y.a)}</b>`)), x.back >= Math.abs(x.a) ? '' : sRow('id="mvRb"', x.back ? '' : icon('Rentrées'), x.back ? 'Lier un autre remboursement' : 'Lier un remboursement', x.back ? '' : 'Choisir la rentrée reçue'))}` : '';
   openDlg(`<div class="shead"><h2 tabindex="-1">${esc(x.name)}</h2><button type="button" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></div><div id="tyPage">${moveBox(x)}
   ${linked ? `<h3 class="sh">Rattachée à</h3>${sBox(sRow(can ? 'id="mvTo"' : 'disabled', icon(x.cat), esc(x.type ?? x.base), esc(what), can ? undefined : ''))}` : x.rb || !t ? '' : `<p class="note">${x.st === 'no' ? 'Tu as choisi d’ignorer cette opération. Elle ne compte nulle part.' : 'Cette opération n’est rattachée à rien.'}</p>`}${old && can && x.st !== 'no' ? `<p class="note">${OLD}</p>` : ''}
   ${can && x.st !== 'no' ? `<button type="button" class="${linked ? '' : 'pink'}" id="mvPick">${linked ? 'Changer le type' : 'Choisir le type'}</button>` : p ? '<button type="button" class="pink" id="mvSee">Vérifier cette opération</button>' : ''}
-  ${x.st === 'no' ? '<button type="button" class="pink" id="mvBack">Ne plus ignorer</button>' : ''}${link}
+  ${abo ? sBox(aboRow('mvAbo')) : ''}${x.st === 'no' ? '<button type="button" class="pink" id="mvBack">Ne plus ignorer</button>' : ''}${link}
   ${sBox(!t && x.ref.k === 'buy' ? sRow('id="mvBuy"', '', 'Modifier l’achat') : sRow('id="mvLib"', '', t?.lib || x.lib ? 'Changer le libellé' : 'Mettre un libellé'), x.rb ? sRow('id="mvUn"', '', 'Ne plus lier', old || (t && isConso(t)) ? '' : 'Elle redeviendra une rentrée ordinaire', '', 'danger') : '', linked && t ? sRow('id="mvOff"', '', n > 1 ? `Détacher ce versement (${n} virements)` : 'Détacher', old ? '' : 'Elle reviendra dans « À vérifier »', '', 'danger') : '', !t || x.st === 'no' ? '' : sRow('id="mvIgn"', '', 'Ignorer', 'Elle ne comptera nulle part', '', 'danger'))}</div>`, () => false);
   const on = (id, f) => { if ($(id)) $(id).onclick = f; }, again = () => moveDlg(pastAll().find(y => y.id === x.id) ?? x);
   on('#mvBack', () => said('Opération reprise.', change(T.recall(t))));
@@ -1099,6 +1118,7 @@ function moveDlg(x) {
   const pickIt = () => typeDlg(t, { m, back: again });
   on('#mvTo', pickIt); on('#mvPick', pickIt); on('#mvSee', () => reviewOne(p));
   on('#mvLib', () => libDlg(x)); on('#mvBuy', () => { cur = x.ref.m; buyDlg(x.ref.id); });
+  on('#mvAbo', () => aboDlg({ t, ref: x.ref, name: x.name, a: Math.abs(x.a), d: x.d }, { m, back: again }));
   on('#mvRb', () => rbDlg(x, { m, back: again }));
   on('#mvUn', () => said('Le lien est retiré.', change(T.unlink(S, x))));
   form.querySelectorAll('[data-b]').forEach(b => b.onclick = () => moveDlg(x.backs[b.dataset.b]));
@@ -1368,15 +1388,15 @@ function newDlg(dir = 'out', need = null, pre = null, sub = false) {
 function editDlg(id) {
   let ew;
   const l = [...C.monthLines(S, cur), ...C.consoSubs(S, cur)].find(x => x.item.id === id), i = l?.item, m = cur; if (!i) return;
-  const lock = i.kind === 'savings' && l.done, once = i.count === 1, sub = C.isSub(i), move = i.kind === 'line' && i.dir !== 'in' && !once && id !== C.consoItem(S)?.id;
+  const lock = i.kind === 'savings' && l.done, once = i.count === 1, sub = C.isSub(i), move = i.kind === 'line' && i.dir !== 'in' && !once && id !== C.consoItem(S)?.id, ends = !once && i.kind === 'line';
   // Montant propre à ce mois : saisi à part, ou réel différent du prévu sur un abonnement déjà passé
-  const own = S.months[m]?.amt?.[id] != null || (sub && !!l.done && l.done.a !== C.amountAt(i, m, null)), day = l.done && (sub ? l.done.d : C.isoDay(new Date(l.done.at)));
+  const own = S.months[m]?.amt?.[id] != null || (sub && !!l.done && l.done.a !== C.amountAt(i, m, null)), day = l.done && (sub ? l.done.d : C.isoDay(new Date(l.done.at))), abo = !!T.oneOff(S, { ref: { k: 'done', m, id } }) && id !== C.consoItem(S)?.id;
   openDlg(`<h2 tabindex="-1" autofocus>Modifier</h2>${common(i)}${l.done ? `${libField(l.done.lib, i.name)}<p class="note">Affiché à la place du nom, en ${esc(mName(m, { month: 'long' }))} seulement.</p>` : ''}${lock ? '<p class="note">Pour changer le montant, dépointe d’abord l’épargne.</p>' : money('fA', 'Montant', l.amount)}
   ${once || lock ? '' : `<fieldset><legend>Ce montant s’applique</legend><label class="opt"><input type="radio" name="sc" value="one" ${own ? 'checked' : ''}>en ${esc(mName(m))} seulement</label><label class="opt"><input type="radio" name="sc" value="all" ${own ? '' : 'checked'}>dès ${esc(mName(m))}</label></fieldset>`}
   ${l.done ? `<label>Pointé le<input type="date" id="fAt" value="${day}" ${sub ? `min="${m}-01" max="${m}-${C.daysIn(m)}"` : ''}></label>` : ''}
   ${move ? `${acctSeg(sub)}<p class="note" id="mvN" hidden></p>` : ''}
   ${catGroup(i)}${i.kind === 'line' && i.dir !== 'in' ? essBox(C.isEssential(i.name, i.cat, i.ess)) : ''}
-  <div class="act">${once ? '' : '<button type="button" id="xSkip">Pas ce mois-ci</button>'}<button type="button" id="xStop">${once ? 'Supprimer' : 'Arrêter dès ce mois'}</button></div>${foot('Enregistrer')}`, () => {
+  ${abo ? sBox(aboRow('xAbo')) : ''}<div class="act">${once ? '' : '<button type="button" id="xSkip">Pas ce mois-ci</button>'}<button type="button" id="xStop">${once || ends ? 'Supprimer' : 'Arrêter dès ce mois'}</button></div>${ends ? '<p class="note">Supprimer : ce qui est déjà payé reste compté, rien ne reviendra ensuite.</p>' : ''}${foot('Enregistrer')}`, () => {
     const c = readCommon(); if (typeof c === 'string') return c;
     if (!lock) {
       const a = amt('fA'); if (a == null || a < 0) return 'Indique un montant valide.';
@@ -1394,10 +1414,18 @@ function editDlg(id) {
   }, () => { ew?.sync(); if (!move) return; const n = $('#mvN'), go = onCb() !== sub; $('#lG').hidden = onCb(); n.hidden = !go;
     if (go) n.textContent = `Dès ${mName(l.done ? C.add(m, 1) : m)}, ${onCb() ? 'il comptera dans ton budget conso et plus sur ton compte courant' : 'il comptera sur ton compte courant et plus dans ton budget conso'}.${l.done ? ' Ce mois-ci est déjà pointé, il ne change pas.' : ''}`; });
   ew = essWatch(() => C.isEssential(val('fN'), val('fC'), null), i.ess);
+  if (abo) $('#xAbo').onclick = () => { const op = onlyTx(l.done); aboDlg({ ...(op && { t: op }), ref: { k: 'done', m, id }, name: C.lineName(l), a: l.amount, d: day || `${m}-${String(i.day ?? 1).padStart(2, '0')}`, paid: !!l.done }, { m, back: () => { cur = m; editDlg(id); } }); };
   if ($('#xSkip')) $('#xSkip').onclick = () => {
     if (sub) { saveMonth(m, { skip: { [id]: true } }); if (l.done) saveConso(m, { [id]: deleteField() }); dlg.close(); return toast(`${i.name} ignoré ce mois-ci.`, () => { saveMonth(m, { skip: { [id]: deleteField() } }); if (l.done) saveConso(m, { [id]: l.done }); }); }
     saveMonth(m, { skip: { [id]: true }, done: { [id]: deleteField() } }); dlg.close(); toast(`${i.name} ignoré ce mois-ci.`, () => saveMonth(m, { skip: { [id]: deleteField() }, ...(l.done ? { done: { [id]: l.done } } : {}) })); };
-  $('#xStop').onclick = () => { const to = i.to ?? null; patchItem(id, { to: C.add(m, -1) }); dlg.close(); toast(once ? `${i.name} supprimé.` : `${i.name} arrêté.`, () => patchItem(id, { to })); };
+  $('#xStop').onclick = () => { if (ends) return dropItem(i, m); const to = i.to ?? null; patchItem(id, { to: C.add(m, -1) }); dlg.close(); toast(once ? `${i.name} supprimé.` : `${i.name} arrêté.`, () => patchItem(id, { to })); };
+}
+
+/** Supprime une dépense qui revient, sans toucher aux mois où elle a été payée */
+function dropItem({ id, ...i }, m) {
+  const to = C.lastKept(S, { id, ...i }, m); dlg.close();
+  if (to) patchItem(id, { to }); else guard(deleteDoc(doc(db, 'items', id)));
+  toast(to >= m ? `${i.name} supprimé dès ${mName(C.add(to, 1), { month: 'long' })}. Ce qui est déjà payé reste compté.` : `${i.name} supprimé.`, () => to ? patchItem(id, { to: i.to ?? null }) : saveItem(id, i));
 }
 
 /** Change une dépense de compte à partir du mois m, ou du suivant s'il est déjà pointé. Les mois passés gardent leur compte. */
@@ -1430,7 +1458,7 @@ function buyDlg(id, pre = null) {
   ${combo('fN', 'Où ? (facultatif)', 'Derniers endroits', recentPlaces(), `maxlength="60" value="${esc(e?.n ?? pre?.n ?? '')}"`)}
   ${e || pre?.tx ? libField(e?.lib ?? pre?.lib, 'À afficher à la place du lieu') : ''}
   <label>Date<input type="date" id="fDt" min="${C.firstMonth(S, m)}-01" value="${e?.d ?? pre?.d ?? (t.startsWith(m) ? t : m < t ? `${m}-${C.daysIn(m)}` : `${m}-01`)}"></label>
-  ${essBox(e ? C.isEssential(e.n || e.c, e.c, e.s) : true)}${e ? '<div class="act"><button type="button" id="xDel">Supprimer</button></div>' : ''}${foot(e ? 'Enregistrer' : 'Ajouter')}`, () => {
+  ${essBox(e ? C.isEssential(e.n || e.c, e.c, e.s) : true)}${e && !e.sub ? sBox(aboRow('xAbo')) : ''}${e ? '<div class="act"><button type="button" id="xDel">Supprimer</button></div>' : ''}${foot(e ? 'Enregistrer' : 'Ajouter')}`, () => {
     const a = amt('fA'), d = val('fDt'), n = d.slice(0, 7);
     if (!(a > 0)) return 'Indique un montant supérieur à zéro.';
     if (!/^\d{4}-\d\d-\d\d$/.test(d) || n < C.firstMonth(S, m)) return `Choisis une date à partir de ${mName(C.firstMonth(S, m))}.`;
@@ -1445,6 +1473,7 @@ function buyDlg(id, pre = null) {
   const mark = () => { paint(); ew.sync(); }, ew = essWatch(() => C.isEssential(val('fN') || c, c, null), e?.s);
   form.querySelectorAll('[data-cat]').forEach(x => x.onclick = () => { c = x.dataset.cat; picked = true; mark(); }); mark();
   $('#fN').addEventListener('input', () => { const k = known.get(val('fN').toLowerCase()); if (k && !picked) { c = k.cat; mark(); } });
+  if ($('#xAbo')) $('#xAbo').onclick = () => { const op = onlyTx(e); aboDlg({ ...(op && { t: op }), ref: { k: 'buy', m, id }, name: C.buyName(e), a: e.a, d: e.d }, { m, back: () => { cur = m; buyDlg(id); } }); };
   if (e) $('#xDel').onclick = () => { const was = { ...e }; saveConso(m, { [id]: deleteField() }); dlg.close(); toast('Achat supprimé.', () => saveConso(m, { [id]: was })); };
 }
 
