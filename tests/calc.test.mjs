@@ -49,6 +49,8 @@ test('santé du mois et avancement', () => {
   S.months['2026-12'] = { opening: 0 }; const e = C.view(S, '2026-12').end; assert.equal(C.health(S, '2026-12', '2026-12-05').state, 'good');
   S.months['2026-12'].opening = 10 - e; assert.deepEqual([C.health(S, '2026-12', '2026-11-05').state, C.health(S, '2026-12', '2026-11-05').why], ['warn', 'thin']);
   S.items.push({ id: 'prime', name: 'Prime', cat: 'Revenus', kind: 'line', dir: 'in', from: '2026-12', to: null, count: 1, amounts: [{ from: '2026-12', amount: 500 }], order: 9 });
+  // Une prime attendue ne compte pas ; reçue, elle compte
+  assert.equal(C.health(S, '2026-12', '2026-11-05').why, 'thin'); S.months['2026-12'].done = { prime: { at: 1 } };
   assert.equal(C.health(S, '2026-12', '2026-11-05').state, 'good'); assert.equal(C.view(S, '2027-01').income, C.view(S, '2026-12').income - 500);
   S.months['2026-12'].opening = -e - 600; const h = C.health(S, '2026-12', '2026-11-05'); assert.deepEqual([h.state, h.end], ['bad', -100]);
   const l = (amount, done) => ({ amount, done }); assert.equal(C.progress([l(999, {}), l(1, null)]).pct, 99); assert.equal(C.progress([l(5, {}), l(1, {})]).pct, 100); assert.equal(C.progress([l(5, null)]).pct, 0); });
@@ -127,4 +129,11 @@ test('bouton central : solde actuel, sans projection', () => {
   S.months[m] = { opening: 0 }; S.months[m].opening = -900 - C.view(S, m).end;
   assert.equal(C.health(S, m, '2026-11-05').state, 'bad'); assert.equal(C.current(S, m, 800).state, 'good');
   assert.equal(C.current(S, m).end, C.view(S, m).balance);
+});
+test('fin de mois : hors salaire, aucune rentrée comptée avant d’être reçue', () => {
+  const S = state(), m = '2026-12', inn = (id, x = {}) => L(id, 100, { dir: 'in', count: 1, ...x }); S.months[m] = { opening: 0 }; const e = C.view(S, m).end, next = C.view(S, '2027-01').end;
+  S.items.push(inn('prime'), inn('aide', { count: null })); assert.deepEqual([C.view(S, m).end, C.view(S, '2027-01').end], [e, next]);
+  S.months[m].done = { aide: { at: 1 } }; assert.deepEqual([C.view(S, m).end, C.view(S, '2027-01').end], [C.r2(e + 100), C.r2(next + 100)]);
+  // Une prime annoncée ne cache plus un manque avant le salaire
+  const T = state(); T.months[m] = { opening: 0, done: { sal: { at: 1 } } }; T.items[1].day = 5; T.items.push(inn('prime', { day: 6 })); T.months[m].opening = -1900; assert.equal(C.upcoming(T, '2026-12-03').short, 500.1);
 });

@@ -99,10 +99,13 @@ const netSum = l => r2(l.reduce((s, x) => s + net(x), 0));
 /** Part d'une ligne déjà visible dans le solde lu à la banque. Pointée à la main trop récemment, elle n'y est pas encore ; reconnue sans être pointée, elle y est déjà. */
 const inBank = (L, m, l) => { const k = `${m}|${l.item.id}`; return l.done ? r2(l.amount - Math.min(l.amount, L.wait?.[k] ?? 0)) : Math.min(l.amount, L.seen?.[k] ?? 0); };
 const way = l => l.item.dir === 'in' ? 1 : -1;
+/** Seul le salaire se compte d'avance. Toute autre rentrée (prime, vente, remboursement) attend d'être là. */
+export const awaited = l => l.item.dir === 'in' && l.item.kind !== 'salary';
 /** Mois en cours avec le solde de la banque : la projection part de ce solde et n'ajoute que ce qui doit encore passer */
 function fromBank(S, v, first) {
   const L = S.live, m = v.m, prev = add(m, -1), flow = (l, f) => r2(l.reduce((s, x) => s + way(x) * f(x), 0));
-  const rest = flow(v.lines, l => l.amount - inBank(L, m, l));
+  // Une rentrée hors salaire est dans ce solde ou n'est pas arrivée, même pointée à la main : elle n'ajoute rien
+  const rest = flow(v.lines.filter(l => !awaited(l)), l => l.amount - inBank(L, m, l));
   // Dépenses du mois d'avant jamais passées, et paiements du mois d'après déjà sortis
   const late = prev < first ? 0 : flow(monthLines(S, prev).filter(l => !l.skip && l.item.dir !== 'in'), l => l.amount - inBank(L, prev, l));
   const early = flow(monthLines(S, add(m, 1)).filter(l => !l.skip), l => inBank(L, add(m, 1), l));
@@ -129,7 +132,7 @@ export function view(S, m) {
       gain: netSum(ins), cost: r2(netSum(outs) + (outs.some(l => l.item.id === cb) ? rf.shift[k] ?? 0 : 0)), todoSum: sum(todo), passedSum: sum(passed),
       savings: sum(outs.filter(l => l.item.kind === 'savings')),
       balance: r2(opening + sum(ins.filter(l => l.done)) - sum(passed) - moved(S, k)),
-      end: r2(opening + sum(ins) - sum(outs) - moved(S, k)),
+      end: r2(opening + sum(ins.filter(l => l.done || !awaited(l))) - sum(outs) - moved(S, k)),
     };
     if (S.live?.m === k && S.live.bal != null) v = fromBank(S, v, first);
     // Sans aucun solde saisi jusque-là, on n'invente pas de report
@@ -272,7 +275,7 @@ export function missions(S, m, today = isoDay()) {
   if (plan > 0) out.push({ id: 'save', p: Math.min(1, put / plan), put, plan, state: put >= plan ? 'done' : past ? 'lost' : 'open' });
   const q = calmDays(S, m, today).count, rest = m > today.slice(0, 7) ? daysIn(m) : past ? 0 : daysIn(m) - +today.slice(8) + 1;
   out.push({ id: 'calm', p: Math.min(1, q / CALM), days: q, state: q >= CALM ? 'done' : q + rest < CALM ? 'lost' : 'open' });
-  const known = v.openingKind !== 'missing', over = past || (v.outs.length > 0 && !v.todo.length && v.ins.every(l => l.done));
+  const known = v.openingKind !== 'missing', over = past || (v.outs.length > 0 && !v.todo.length && v.ins.every(l => l.done || awaited(l)));
   out.push({ id: 'plus', p: known && v.end >= 0 ? 1 : 0, end: v.end, known, state: over && known && v.end >= 0 ? 'done' : past ? 'lost' : 'open' });
   return out;
 }
@@ -329,7 +332,7 @@ export function upcoming(S, today = isoDay(), span = S.config.set?.span ?? 7) {
   }
   const by = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.item.order - b.item.order;
   const out = l => l.filter(e => e.item.dir !== 'in'), v = now >= first ? view(S, now) : null;
-  const all = [...out(late), ...out(soon)], need = sum(all.filter(e => !isSub(e.item))), payday = [...late, ...soon].some(e => e.item.dir === 'in');
+  const all = [...out(late), ...out(soon)], need = sum(all.filter(e => !isSub(e.item))), payday = [...late, ...soon].some(e => e.item.kind === 'salary');
   return { late: late.sort(by), soon: soon.sort(by), total: sum(all), need, short: v && v.openingKind !== 'missing' && !payday && v.balance + (S.config.set?.od ?? 0) < need ? r2(need - v.balance - (S.config.set?.od ?? 0)) : 0 };
 }
 

@@ -276,6 +276,7 @@ function row(g, last) {
   if (!many && l.nth) bits.push(`mensualité ${l.nth} sur ${l.item.count}`);
   if (done) { bits.push(`pointé le ${new Date(l.done.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`); if (l.item.kind === 'savings') bits.push(`livret ${eur(l.done.livret)}, tirelire ${eur(l.done.tirelire)}`); }
   if (!many && l.back) bits.push(backText(l));
+  if (g.ls.some(x => C.awaited(x) && (!x.done || S.live?.wait?.[`${cur}|${x.item.id}`]))) bits.push(done ? 'pas encore vue à la banque, non comptée en fin de mois' : 'comptée en fin de mois une fois reçue');
   if (!done && g.when) bits.push(`${g.when.sure ? 'prévu le' : 'vers le'} ${dayName(g.when.date, g.when.date.startsWith(cur) ? { day: 'numeric' } : { day: 'numeric', month: 'long' })}`);
   return `<div class="row ${last ? 'last' : ''} ${l.item.dir === 'in' ? 'plus' : ''}"><button class="tick ${done ? 'done' : ''} ${ex ? 'ex' : ''}" id="t-${esc(l.item.id)}" data-a="${done ? 'untick' : 'tick'}" data-id="${esc(ids)}" aria-label="${done ? 'Dépointer' : 'Pointer'} ${esc(g.name)}">${CHECK}</button>
   <div><strong>${esc(g.name)}</strong>${ex || bits.length ? `<small>${[ex && OVER, bits.length && esc(bits.join(' · '))].filter(Boolean).join(' · ')}</small>` : ''}</div><span class="num ${ex ? 'over' : ''}">${l.item.dir === 'in' ? '+ ' : ''}${eur(g.amount)}</span>${many ? '<span></span>' : more(l.item)}
@@ -1323,7 +1324,7 @@ function newDlg(dir = 'out', need = null, pre = null, sub = false) {
   <fieldset><legend>Rythme</legend><label class="opt"><input type="radio" name="ry" value="once" checked>Une seule fois</label><label class="opt"><input type="radio" name="ry" value="n">Plusieurs mois</label><label class="opt"><input type="radio" name="ry" value="fix">Tous les mois, sans fin</label></fieldset>
   <div class="two"><label>À partir de<select id="fF">${opts}</select></label><label id="lNb">Nombre de mois<input id="fNb" inputmode="numeric" value="3"></label></div>
   <p class="note" id="tot"></p><div class="sect" data-w="out">${catGroup(sub ? { cat: 'Abonnements' } : {})}${essBox(false)}</div>
-  <div class="sect" data-w="in"><label class="opt"><input type="checkbox" id="fR" checked>L’argent est déjà arrivé</label></div><div class="prev"><div><span id="p2l"></span><strong id="p2"></strong></div></div>${foot('Ajouter')}`, () => {
+  <div class="sect" data-w="in"><label class="opt"><input type="checkbox" id="fR" checked>L’argent est déjà arrivé</label><p class="note" id="inN"></p></div><div class="prev"><div><span id="p2l"></span><strong id="p2"></strong></div></div>${foot('Ajouter')}`, () => {
     const isIn = way() === 'in', c = readCommon(), a = amt('fA'), ry = form.elements.ry.value, n = +val('fNb'), from = val('fF');
     if (typeof c === 'string') return c;
     if (!(a > 0)) return 'Indique un montant supérieur à zéro.';
@@ -1344,7 +1345,12 @@ function newDlg(dir = 'out', need = null, pre = null, sub = false) {
     form.querySelectorAll('[data-w]').forEach(x => { x.hidden = x.dataset.w !== way(); });
     $('#lNb').hidden = ry !== 'n'; $('#tot').textContent = ry === 'n' && a > 0 && n > 1 ? `Total : ${eur(C.r2(a * n))}, jusqu’en ${mName(C.add(from, n - 1))}.` : '';
     const here = from === cur || (from < cur && ry !== 'once'); if (on) $('#p2').textContent = cb.free == null ? '–' : !(a > 0) || !here ? eur(cb.free) : `${eur(cb.free)} → ${eur(C.r2(cb.free - a))}`;
-    else $('#p2').textContent = !(a > 0) || !here ? eur(v.end) : `${eur(v.end)} → ${eur(C.r2(v.end + (isIn ? a : -a)))}`;
+    else {
+      // Banque reliée : une rentrée est déjà dans le solde lu, ou pas encore arrivée. Sinon elle compte dès qu'elle est pointée.
+      const adds = isIn ? !v.bank && from === cur && (pre || $('#fR').checked) : here;
+      $('#p2').textContent = !(a > 0) || !adds ? eur(v.end) : `${eur(v.end)} → ${eur(C.r2(v.end + (isIn ? a : -a)))}`;
+      $('#inN').textContent = v.bank ? 'La fin de mois la comptera quand ta banque l’aura reçue.' : 'La fin de mois ne la compte qu’une fois arrivée.';
+    }
   });
   form.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { $('#fN').value = b.dataset.g; });
   if (pre) { $('#fN').value = pre.n; $('#fR').closest('label').hidden = true; }

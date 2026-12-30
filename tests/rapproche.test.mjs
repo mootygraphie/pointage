@@ -134,3 +134,10 @@ test('salaire : reconnu à l’employeur, même bien plus haut que d’habitude,
   p = go(t('cc', '2027-01-04', 45, 'VIR SEPA SOCIETE MARTIN FRAIS')); assert.ok(!p.some(x => x.kind === 'salary'));
   assert.ok(!go(t('cc', '2027-01-04', 3000, 'VIR SEPA MARTIN PAUL')).some(x => x.kind === 'salary'));
 });
+test('solde de la banque : une rentrée hors salaire n’ajoute rien à la fin de mois', () => {
+  const S = state(), v0 = live(S, []).end; S.items.push(L('prime', 'Prime', 90, { dir: 'in', count: 1 })); assert.equal(live(S, []).end, v0);
+  // Pointée à la main, pas encore à la banque : signalée, pas comptée
+  S.months['2027-01'] = { done: { prime: { at: at('2027-01-19') } } }; assert.equal(live(S, []).end, v0); assert.equal(S.live.wait['2027-01|prime'], 90);
+  // Arrivée : elle est dans le solde, une seule fois
+  assert.equal(live(S, [t('cc', '2027-01-19', 90, 'VIR PRIME')], { bal: 1590 }).end, C.r2(v0 + 90));
+});
