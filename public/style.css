@@ -335,3 +335,9 @@ nav a,nav a[aria-current]{color:light-dark(#54436a,#d3c4e2)}nav a[aria-current]{
 @media(max-width:720px){.mvp .top .add{position:static;flex:none;width:48px;height:48px;min-height:48px;box-shadow:none}}
 .lo .lob{grid-column:2/-1;display:flex;justify-content:flex-end;gap:8px;margin-top:-4px}.lob button{position:relative;z-index:1;min-height:40px;padding:4px 16px;font-size:14px}.lob button:first-child{background:none;color:var(--soft)}.offs{display:block;margin:14px auto}
 .mv .rb{color:var(--c6)}.refs{padding:16px}.refs h3{margin:0 0 4px}.refs h3+.mv{border-top:0}
+/* Actions : crayon pour modifier, corbeille pour supprimer, et confirmation par-dessus le volet */
+.ai{width:20px;height:20px;flex:none}.more{display:grid;place-items:center}.more .ai{width:18px;height:18px}.bi{display:inline-flex;align-items:center;justify-content:center;gap:8px}.link.bi{justify-content:flex-start;gap:6px}.link.bi .ai{width:17px}.bi.rm{color:var(--bad)}.start .ai{color:var(--soft);width:18px}.srow>svg:first-child{width:22px;height:22px;flex:none}.srow:not(.danger)>.ai{color:var(--main)}
+#ask{border:1px solid var(--line);width:min(360px,calc(100vw - 40px));margin:auto;border-radius:28px;padding:24px 20px 20px;text-align:center}#ask::backdrop{background:#150a20b8}
+.askI{display:grid;place-items:center;width:56px;height:56px;margin:0 auto 14px;border-radius:50%;color:var(--bad);background:color-mix(in srgb,var(--bad) 13%,transparent)}.askI .ai{width:26px;height:26px}
+#ask h2{margin:0;font-size:18px;font-weight:300;line-height:1.35;text-wrap:balance;overflow-wrap:anywhere}#ask p{margin:8px 0 20px;font-size:15px;line-height:1.45;color:var(--soft);text-wrap:pretty}#ask>div{display:grid;grid-template-columns:1fr 1fr;gap:10px}#ask button{padding-inline:10px}#ask .del{background:#c22f5c;border-color:#c22f5c;color:#fff}
+@media(prefers-reduced-motion:no-preference){#ask[open]{animation:ask .16s ease-out}@keyframes ask{from{opacity:0;transform:scale(.95)}}}

@@ -30,6 +30,10 @@ Le code à 6 chiffres et l'empreinte (WebAuthn) verrouillent l'écran de l'appli
 
 `sw.js` affiche des notifications locales, sans serveur, sur les navigateurs qui savent réveiller une appli installée (Chrome sur Android). Ailleurs, l'agenda prend le relais.
 
+## Supprimer et modifier
+
+Toute suppression passe par `sure()` dans `app.js`, qui demande confirmation par-dessus le volet ouvert. Icônes communes dans `ACT` : crayon pour modifier, corbeille pour supprimer.
+
 ## Abonnements du compte conso
 
 Un abonnement payé avec le compte conso est une ligne de `items` avec `acc: 'conso'`. Il ne compte pas dans le compte courant. Le pointer crée l'achat `conso/{mois}.e[id de la ligne]`, marqué `sub: true` ; le dépointer le supprime.

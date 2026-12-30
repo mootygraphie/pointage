@@ -45,7 +45,7 @@ export async function bioAsk() {
   catch { return false; }
 }
 
-const FINGER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.900 11.500a9.200 9.200 0 0 1 18.300 1.500c0 1.600-.1 3-.4 4.400M5.500 18.500c.7-1.700 1-3.500 1-5.500a5.500 5.500 0 0 1 11 0c0 2.700-.4 5.200-1.300 7.500M8.700 20.800c1-2.400 1.500-5 1.500-7.800a1.800 1.800 0 0 1 3.600 0c0 3.100-.5 6-1.600 8.700"/></svg>';
+export const FINGER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.900 11.500a9.200 9.200 0 0 1 18.300 1.500c0 1.600-.1 3-.4 4.400M5.500 18.500c.7-1.700 1-3.500 1-5.500a5.500 5.500 0 0 1 11 0c0 2.700-.4 5.200-1.300 7.500M8.700 20.800c1-2.400 1.500-5 1.500-7.800a1.800 1.800 0 0 1 3.600 0c0 3.100-.5 6-1.600 8.700"/></svg>';
 /** Clavier : résout avec le code saisi. onPin renvoie null si c'est bon, sinon le message à afficher. */
 export function pad(root, { title, text = '', extra = '', onPin, len = LEN, bio = false, actions = {} }) {
   let v = '', busy = false, tick;

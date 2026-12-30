@@ -33,6 +33,7 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); window.instal
   <main id="main"></main>
 </div>
 <dialog id="dlg"><form id="form" novalidate></form></dialog>
+<dialog id="ask" role="alertdialog" aria-labelledby="askT" aria-describedby="askP"></dialog>
 <div id="toast" role="status" hidden></div>
 <noscript>Cette page a besoin de JavaScript.</noscript>
 <script type="module" src="app.js"></script>

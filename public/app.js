@@ -21,6 +21,9 @@ const field = n => n == null ? '' : n.toFixed(2).replace('.', ',');
 const mName = (m, o = { month: 'long', year: 'numeric' }) => new Date(+m.slice(0, 4), +m.slice(5) - 1, 1).toLocaleDateString('fr-FR', o);
 const cap = s => s[0].toUpperCase() + s.slice(1);
 const CATS = ['Logement', 'Vie courante', 'Voiture', 'Abonnements', 'Banque', 'Prévoyance', 'Achats', 'Dons', 'Épargne'];
+/** Icônes d'action, les mêmes partout : crayon pour modifier, corbeille pour supprimer */
+const ACT = { pen: 'M5 19l1-4.200L15.800 5a1.900 1.900 0 012.700 0l.5.5a1.900 1.900 0 010 2.700L9.200 18zM14 7l3 3', trash: 'M5 7h14M9.500 7V4.500h5V7M7 7l.8 12.500h8.400L17 7M10.200 10.500v5.500M13.800 10.500v5.500', unlink: 'M10.500 6.500L12 5a4.200 4.200 0 016 6l-1.500 1.500M13.500 17.500L12 19a4.200 4.200 0 01-6-6l1.500-1.500M5 5l14 14', hide: 'M4 12c2-3.600 4.700-5.500 8-5.500s6 1.900 8 5.500c-2 3.600-4.700 5.500-8 5.500S6 15.600 4 12zM12 9.700a2.300 2.300 0 100 4.600 2.300 2.300 0 000-4.600M5 5l14 14' };
+const ai = k => `<svg class="ai" viewBox="0 0 24 24" aria-hidden="true"><path d="${ACT[k]}"/></svg>`;
 const CHECK = '<i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4.5 4.5L18.5 7.5"/></svg></i>';
 // Chaque catégorie garde toujours sa couleur (--c1 à --c8, --c0 = neutre) et son icône
 const LOOK = {
@@ -266,7 +269,7 @@ function grouped(lines) { // une ligne par dépense, ou par groupe pointé ensem
   for (const l of lines) { const k = l.item.group || l.item.id; (g.get(k) ?? g.set(k, []).get(k)).push(l); }
   return [...g.values()].map(ls => ({ ls, name: ls.length > 1 ? ls[0].item.group : C.lineName(ls[0]), amount: C.r2(ls.reduce((s, l) => s + (l.item.dir === 'in' ? l.amount : C.net(l)), 0)), when: ls.map(l => C.habit(S, l.item, cur)).filter(Boolean).sort((a, b) => a.date < b.date ? -1 : 1)[0] }));
 }
-const more = (i) => `<button class="more" data-a="edit" data-id="${esc(i.id)}" aria-label="Modifier ${esc(i.name)}">•••</button>`;
+const more = (i) => `<button class="more" data-a="edit" data-id="${esc(i.id)}" aria-label="Modifier ${esc(i.name)}">${ai('pen')}</button>`;
 const OVER = '<span class="over">en excès</span>';
 /** Ce qu'une ligne pointée doit à un remboursement, en clair */
 const backText = l => !l.back ? '' : l.item.dir === 'in' ? (l.net ? `dont ${eur(l.back)} de remboursement` : 'remboursement, déjà déduit de la dépense') : `${eur(l.back)} remboursés sur ${eur(l.amount)}`;
@@ -322,10 +325,10 @@ function monthPage() {
   const prev = C.add(cur, -1), first = C.firstMonth(S, cur);
   const late = prev >= first && (cur <= C.nowMonth() || sal?.done) ? C.view(S, prev).todo : [];
   const cats = new Map(); for (const l of v.outs) (cats.get(l.item.cat) ?? cats.set(l.item.cat, []).get(l.item.cat)).push(l);
-  const pots = `<div class="pots">${ring([{ v: b.livret, color: 'var(--c8)' }, { v: b.tirelire, color: 'var(--c2)' }], `<strong class="num">${eur(b.livret + b.tirelire)}</strong>`, 7)}<div><p><span><i style="background:var(--c8)"></i>Livret</span><b class="num" id="livret">${eur(b.livret)}</b></p><p><span><i style="background:var(--c2)"></i>Tirelire</span><b class="num" id="tirelire">${eur(b.tirelire)}</b></p><button class="link" data-a="pots">Ajuster</button></div></div>`;
+  const pots = `<div class="pots">${ring([{ v: b.livret, color: 'var(--c8)' }, { v: b.tirelire, color: 'var(--c2)' }], `<strong class="num">${eur(b.livret + b.tirelire)}</strong>`, 7)}<div><p><span><i style="background:var(--c8)"></i>Livret</span><b class="num" id="livret">${eur(b.livret)}</b></p><p><span><i style="background:var(--c2)"></i>Tirelire</span><b class="num" id="tirelire">${eur(b.tirelire)}</b></p><button class="link bi" data-a="pots">${ai('pen')}Ajuster</button></div></div>`;
   const hasPots = v.outs.some(l => l.item.kind === 'savings'), potCat = v.outs.find(l => l.item.kind === 'savings')?.item.cat;
   const inP = C.progress(v.ins), extra = v.ins.filter(l => l !== sal);
-  const salRow = sal ? `<div class="row"><button class="tick ${sal.done ? 'done' : ''}" id="t-salaire" data-a="salary" aria-label="Salaire">${CHECK}</button><div><strong>${esc(sal.item.name)}</strong><small>${sal.done ? 'reçu' : 'attendu'}${C.excess(sal) ? `, <span class="over">dont ${eur(C.excess(sal))} en excès</span>` : ''}</small></div><span class="num">+ ${eur(sal.amount)}</span><button class="more" data-a="salary" aria-label="Modifier le salaire">•••</button></div>` : '';
+  const salRow = sal ? `<div class="row"><button class="tick ${sal.done ? 'done' : ''}" id="t-salaire" data-a="salary" aria-label="Salaire">${CHECK}</button><div><strong>${esc(sal.item.name)}</strong><small>${sal.done ? 'reçu' : 'attendu'}${C.excess(sal) ? `, <span class="over">dont ${eur(C.excess(sal))} en excès</span>` : ''}</small></div><span class="num">+ ${eur(sal.amount)}</span><button class="more" data-a="salary" aria-label="Modifier le salaire">${ai('pen')}</button></div>` : '';
   // Une section qui vient de se terminer se replie et file à la fin
   const over = new Set([...[...cats].filter(([, ls]) => C.progress(ls).full).map(([c]) => c), ...(inP.full ? ['in'] : [])]);
   const same = ended?.m === cur, fresh = new Set(same ? [...over].filter(k => !ended.over.has(k)) : []), shut = new Set(same ? ended.shut : []);
@@ -387,7 +390,7 @@ function analysisCard() {
     <ul class="leg">${part('var(--c1)', 'Essentiel', a.ess)}${part('var(--c2)', 'Non essentiel', a.non)}${a.open ? part('var(--track)', 'Budget CB non détaillé', a.open) : ''}</ul>
     <ul class="ins">${insights(a, ms).map(t => `<li>${t}</li>`).join('')}</ul></div>
     <div><h3>Tout le non-essentiel</h3>${a.list.length ? `<div class="nons">${a.list.map(x => `<div>${icon(x.cat)}<div><span>${esc(x.name)}${x.n > 1 ? `<small>${x.n} fois</small>` : ''}</span><div class="pbar" style="--k:${color(x.cat)}"><i style="width:${x.total / top * 100}%"></i></div></div><b class="num">${eur(x.total)}</b></div>`).join('')}</div>` : '<p class="note">Rien de non essentiel sur cette période.</p>'}
-    <p class="note">Tu peux changer le classement d’une dépense avec « ••• », puis « Dépense essentielle ».</p></div></div></section>`;
+    <p class="note">Tu peux changer le classement d’une dépense avec le crayon, puis « Dépense essentielle ».</p></div></div></section>`;
 }
 /** Où sont les excédents de la période : dépenses ponctuelles pointées, par catégorie, et rentrées en plus du salaire */
 function extrasCard() {
@@ -440,7 +443,7 @@ function subRow({ item: i, amount, done, nth, when }) {
 /** Abonnements payés avec le compte conso */
 function subsCard(v) {
   const add = '<div class="btns"><button data-a="newSub">Ajouter un abonnement</button></div>', ls = v.subs.filter(l => !l.skip), off = v.subs.filter(l => l.skip), p = C.progress(ls);
-  if (!v.subs.length) return `<section class="card subs">${icon('Abonnements')}<div><h3>Abonnements</h3><p class="note">Ceux qui passent sur ce compte. Pour en déplacer un depuis ton compte courant, ouvre-le avec « ••• » dans l’onglet Courant.</p>${add}</div></section>`;
+  if (!v.subs.length) return `<section class="card subs">${icon('Abonnements')}<div><h3>Abonnements</h3><p class="note">Ceux qui passent sur ce compte. Pour en déplacer un depuis ton compte courant, ouvre-le avec le crayon dans l’onglet Courant.</p>${add}</div></section>`;
   const when = ls.map(l => ({ ...l, when: C.habit(S, l.item, cur) })), body = [...when.filter(l => !l.done).sort(byDate), ...when.filter(l => l.done).sort((x, y) => x.done.d < y.done.d ? 1 : -1)].map(subRow).join('');
   return `<section class="subs">${fold('subs', icon('Abonnements'), 'Abonnements', p, p.full ? `tout est passé, ${eur(p.tot)}` : !ls.length ? 'aucun ce mois-ci' : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`,
     body + off.map(l => `<div class="cat"><span>${esc(l.item.name)}, ignoré ce mois-ci</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('') + add, color('Abonnements'))}</section>`;
@@ -456,11 +459,11 @@ function consoPage() {
     ${real || has ? `<div><span><i style="background:var(--h-todo)"></i>Dépensé</span><b class="num" id="cSpent">${eur(v.spent)}</b></div>` : ''}
     <div><span>Par jour jusqu’à la fin</span><b class="num" id="cDay">${v.perDay ? eur(v.perDay) : '–'}</b></div>
     ${pc == null ? `<div><span>Achats</span><b class="num">${buys.length}</b></div>` : `<div><span>${pc < 0 ? 'Au-dessus du rythme' : 'Sous le rythme'}</span><b class="num ${pc < 0 ? 'neg' : ''}">${eur(Math.abs(pc))}</b></div>`}</div></div>
-    ${it && has ? `<button class="start" data-a="edit" data-id="${esc(it.id)}"><span>Budget du mois, « ${esc(it.name)} »</span><strong>${eur(v.budget)}</strong></button>` : '<button class="start pink" data-a="link">Choisir mon budget</button>'}</div>
+    ${it && has ? `<button class="start" data-a="edit" data-id="${esc(it.id)}"><span>Budget du mois, « ${esc(it.name)} »</span><strong>${eur(v.budget)}</strong>${ai('pen')}</button>` : '<button class="start pink" data-a="link">Choisir mon budget</button>'}</div>
   <div class="pad cols"><div><div class="quick"><button data-a="scan">${ico(SCAN)}<span>Scanner un ticket</span></button><button data-a="wero">${ico(WERO)}<span>Préparer un Wero</span></button><button class="link" data-a="scanFile">Ticket déjà en photo ? Choisir dans mes photos</button></div>
     ${subsCard(v)}
     <section><div class="top"><h2>Achats à la CB</h2>${v.checked ? `<span class="note">${eur(v.checked)} pointés</span>` : ''}${ADD}</div>
-    ${[...days].map(([d, es]) => `<article class="card"><div class="cat"><span class="day"><b>${+d.slice(8)}</b>${esc(dayName(d, { month: 'short' }))}</span><h3>${esc(cap(dayName(d, { weekday: 'long' })))}<small>${es.length} achat${es.length > 1 ? 's' : ''}</small></h3><span class="num">${eur(C.r2(es.reduce((s, e) => s + (e.net ?? e.a), 0)))}</span></div>${es.map((e, i) => `<div class="row ${i === es.length - 1 ? 'last' : ''}"><button class="tick ${e.ok ? 'done' : ''}" id="k-${esc(e.id)}" data-a="seen" data-id="${esc(e.id)}" aria-pressed="${!!e.ok}" aria-label="Pointer sur le relevé : ${esc(C.buyName(e))}, ${eur(e.a)}">${CHECK}</button><div class="buy">${icon(e.c)}<div>${esc(C.buyName(e))}${e.lib || e.n ? `<small>${esc(e.c)}</small>` : ''}${e.back ? `<small>${eur(e.back)} remboursés sur ${eur(e.a)}</small>` : ''}</div></div><span class="num">${eur(e.net ?? e.a)}</span><button class="more" data-a="buy" data-id="${esc(e.id)}" aria-label="Modifier ${esc(C.buyName(e))}">•••</button></div>`).join('')}</article>`).join('') || '<div class="empty"><h3>Aucun achat noté ce mois-ci.</h3><p class="note">Ajoute tes courses, restos ou pleins au fil de l’eau. Coche-les quand tu les retrouves sur ton relevé.</p></div>'}${v.refs.length ? `<article class="card moves refs"><h3>Remboursements reçus</h3>${v.refs.map(e => `<div class="mv plus">${icon('Rentrées')}<button class="who" data-a="lib" data-k="${esc(e.tx[0])}">${esc(onlyTx(e)?.lib || e.n)}<small>${esc(`${dayName(e.d, { day: 'numeric', month: 'long' })} · rembourse ${e.rb.n}`)}</small></button><span class="num in">+ ${eur(e.a)}</span></div>`).join('')}</article>` : ''}</section></div>
+    ${[...days].map(([d, es]) => `<article class="card"><div class="cat"><span class="day"><b>${+d.slice(8)}</b>${esc(dayName(d, { month: 'short' }))}</span><h3>${esc(cap(dayName(d, { weekday: 'long' })))}<small>${es.length} achat${es.length > 1 ? 's' : ''}</small></h3><span class="num">${eur(C.r2(es.reduce((s, e) => s + (e.net ?? e.a), 0)))}</span></div>${es.map((e, i) => `<div class="row ${i === es.length - 1 ? 'last' : ''}"><button class="tick ${e.ok ? 'done' : ''}" id="k-${esc(e.id)}" data-a="seen" data-id="${esc(e.id)}" aria-pressed="${!!e.ok}" aria-label="Pointer sur le relevé : ${esc(C.buyName(e))}, ${eur(e.a)}">${CHECK}</button><div class="buy">${icon(e.c)}<div>${esc(C.buyName(e))}${e.lib || e.n ? `<small>${esc(e.c)}</small>` : ''}${e.back ? `<small>${eur(e.back)} remboursés sur ${eur(e.a)}</small>` : ''}</div></div><span class="num">${eur(e.net ?? e.a)}</span><button class="more" data-a="buy" data-id="${esc(e.id)}" aria-label="Modifier ${esc(C.buyName(e))}">${ai('pen')}</button></div>`).join('')}</article>`).join('') || '<div class="empty"><h3>Aucun achat noté ce mois-ci.</h3><p class="note">Ajoute tes courses, restos ou pleins au fil de l’eau. Coche-les quand tu les retrouves sur ton relevé.</p></div>'}${v.refs.length ? `<article class="card moves refs"><h3>Remboursements reçus</h3>${v.refs.map(e => `<div class="mv plus">${icon('Rentrées')}<button class="who" data-a="lib" data-k="${esc(e.tx[0])}">${esc(onlyTx(e)?.lib || e.n)}<small>${esc(`${dayName(e.d, { day: 'numeric', month: 'long' })} · rembourse ${e.rb.n}`)}</small></button><span class="num in">+ ${eur(e.a)}</span></div>`).join('')}</article>` : ''}</section></div>
     <div>${v.cats.length ? `<section class="panel"><h2>Où part l’argent</h2>${pie('pConso', v.cats, v.real)}</section>` : ''}<p class="note foot">Ces achats ne changent pas ton solde principal : le virement vers ce compte y est déjà compté.</p></div></div>`;
 }
 
@@ -592,7 +595,7 @@ function gamePage() {
   return `<div class="hero pad game"><canvas id="space" aria-hidden="true"></canvas>${gearBtn}<div class="hud"><h1 class="num">Niveau ${lv.k + 1} · ${euro(g.total)}</h1><div class="pbar" style="--k:#f58abb"><i style="width:${lv.p * 100}%"></i></div><p>${lv.next ? `Prochain palier dans ${euro(C.r2(lv.next[0] - Math.max(0, g.total)))} : ${lv.next[1]}` : 'Fusée au complet, tous les paliers sont atteints'}</p></div>
     ${rocket(lv.k, to, `Fusée au niveau ${lv.k + 1} sur ${C.LEVELS.length}, dernier équipement : ${C.LEVELS[lv.k][1]}`, up)}
     <div class="dest"><h2>${g.goal ? esc(g.goal.name) : 'Ton voyage'}</h2><p>${g.goal ? (g.pct >= 1 ? `Objectif de ${eur0(g.goal.amount)} atteint, bravo !` : `${Math.floor(g.pct * 100)} % de ${eur0(g.goal.amount)}${g.eta ? `, arrivée en ${esc(mName(g.eta))}` : ''}`) : 'Choisis une destination pour ton épargne'}</p></div>
-    <div class="btns"><button data-a="goal" class="${g.goal ? '' : 'pink'}">${g.goal ? 'Changer d’objectif' : 'Choisir un objectif'}</button><button data-a="pots">Ajuster l’épargne</button></div>
+    <div class="btns"><button data-a="goal" class="bi ${g.goal ? '' : 'pink'}">${g.goal ? `${ai('pen')}Changer d’objectif` : 'Choisir un objectif'}</button><button data-a="pots" class="bi">${ai('pen')}Ajuster l’épargne</button></div>
     <div class="key two"><div><span>Livret</span><b class="num">${eur(b.livret)}</b><small>mis à jour à la main</small></div><div><span>Tirelire</span><b class="num">${eur(b.tirelire)}</b><small>${pot ? readAt(pot.seen ?? Date.now()) : 'mise à jour à la main'}</small></div></div></div>
   <div class="pad cols"><div><section><div class="top"><h2>Défis du mois</h2><span class="note">${esc(cap(mName(cur)))} · ${n} sur ${ms.length}</span></div>
     <div class="mis">${ms.map(x => { const [t, d, c] = T[x.id](x); return `<article class="card ${x.state}">${icon(c)}<div><h3>${esc(t)}</h3><p class="note">${esc(d)}</p><div class="pbar" style="--k:${x.state === 'lost' ? 'var(--c0)' : color(c)}"><i style="width:${x.p * 100}%"></i></div></div><span role="img" aria-label="${{ done: 'Étoile gagnée', open: 'En cours', lost: 'Manqué' }[x.state]}">${star(x.state === 'done')}</span></article>`; }).join('')}</div>${future ? '<p class="note foot">Ce mois n’a pas encore commencé : les étoiles comptent à partir du 1er.</p>' : ''}</section></div>
@@ -655,11 +658,11 @@ function recapDlg() {
 }
 function remindDlg() {
   const { list, undated } = C.reminders(S);
-  if (!list.length) return openDlg(`<h2>Rappels de paiement</h2><p>L’appli ne connaît pas encore le jour de tes paiements. Elle l’apprend quand tu pointes, ou tu peux le saisir avec « ••• » puis « Jour du mois ».</p><div class="act"><button class="pink">Compris</button></div>`, () => {});
+  if (!list.length) return openDlg(`<h2>Rappels de paiement</h2><p>L’appli ne connaît pas encore le jour de tes paiements. Elle l’apprend quand tu pointes, ou tu peux le saisir avec le crayon puis « Jour du mois ».</p><div class="act"><button class="pink">Compris</button></div>`, () => {});
   const ev = () => list.map(e => ({ ...e, title: `${e.name}${$('#rM').checked ? `, ${eur(e.amount).replace(/\s/g, ' ')}` : ''}` }));
   openDlg(`<h2>Rappels de paiement</h2><p>${list.length > 1 ? `${list.length} paiements ont` : 'Un paiement a'} une date connue. Ton téléphone te préviendra ${WHEN[rem().days].toLowerCase()} à ${rem().hour} h.</p><label class="opt"><input type="checkbox" id="rM" ${rem().amounts ? 'checked' : ''}>Afficher les montants</label>
   <div class="rem">${list.map((e, i) => `<div><span class="day"><b>${+e.date.slice(8)}</b>${esc(dayName(e.date, { month: 'short' }))}</span><span>${esc(e.name)}<small>${eur(e.amount)}${e.count === 1 ? '' : e.count ? `, encore ${e.count} mois` : ', chaque mois'}</small></span><a data-i="${i}" target="_blank" rel="noopener" aria-label="Ajouter ${esc(e.name)} à Google Agenda">Google</a></div>`).join('')}</div>
-  ${undated.length ? `<p class="note">Sans date pour l’instant : ${esc(undated.join(', '))}. Pointe-les, ou saisis leur jour avec « ••• ».</p>` : ''}<p class="note">Sur iPhone, le bouton ajoute tout d’un coup. Sur Android, si l’agenda n’ouvre pas le fichier, utilise les liens « Google », un par paiement ; l’heure du rappel est alors celle réglée dans Google Agenda.</p>${foot('Tout ajouter')}`, () => { download('rappels-mooty-money.ics', G.ics(ev(), rem()), 'text/calendar'); }, () => { ev().forEach((e, i) => { const a = form.querySelector(`[data-i="${i}"]`); if (a) a.href = G.google(e); }); });
+  ${undated.length ? `<p class="note">Sans date pour l’instant : ${esc(undated.join(', '))}. Pointe-les, ou saisis leur jour avec le crayon.</p>` : ''}<p class="note">Sur iPhone, le bouton ajoute tout d’un coup. Sur Android, si l’agenda n’ouvre pas le fichier, utilise les liens « Google », un par paiement ; l’heure du rappel est alors celle réglée dans Google Agenda.</p>${foot('Tout ajouter')}`, () => { download('rappels-mooty-money.ics', G.ics(ev(), rem()), 'text/calendar'); }, () => { ev().forEach((e, i) => { const a = form.querySelector(`[data-i="${i}"]`); if (a) a.href = G.google(e); }); });
 }
 
 /* ---------- Réglages ---------- */
@@ -759,7 +762,7 @@ function setDlg(page = '') {
       ${on ? `<h3 class="sh">Pointage</h3>${sBox(sSw('bkA', autoOn(), 'Pointer tout seul', 'Seulement ce qui est sûr. Le reste t’est demandé.'))}${autoRow()}<div class="sbox" id="bkRead">${readRow()}<div id="bkSt" role="status">${readState()}</div></div>${canPush ? sBox(sSw('bkP', pushOn(), 'Me prévenir d’une déconnexion', 'Sur cet appareil, même appli fermée')) : ''}` : ''}`);
       if (old) $('#setMsg').textContent = old;
       form.querySelectorAll('[data-bk]').forEach(b => b.onclick = () => bankLink(b.dataset.bk));
-      form.querySelectorAll('[data-bkoff]').forEach(b => b.onclick = () => { if (b.dataset.sure) return bankOff(b.dataset.bkoff); b.dataset.sure = 1; b.querySelector('span').textContent = 'Toucher encore pour déconnecter'; });
+      form.querySelectorAll('[data-bkoff]').forEach(b => b.onclick = () => sure(`Déconnecter ${B.BANKS[b.dataset.bkoff]} ?`, 'L’appli ne lira plus tes comptes dans cette banque. Pour la relier, il faudra redonner ton accord.', 'Déconnecter', () => bankOff(b.dataset.bkoff), 'unlink'));
       if (on) $('#bkNow').onclick = bankRead;
       form.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => pickDlg(b.dataset.pick));
       if ($('#rvAuto')) $('#rvAuto').onclick = () => autoDlg(() => setDlg('bank'));
@@ -767,7 +770,7 @@ function setDlg(page = '') {
         // Un seul compte courant : l'ancien prend le rôle laissé par le nouveau
         const id = e.target.dataset.role, all = R.roles(bank, bankCfg.roles), old = e.target.value === 'courant' && Object.keys(all).find(k => k !== id && all[k] === 'courant'); saveRoles({ [id]: e.target.value, ...(old && { [old]: all[id] === 'courant' ? 'tirelire' : all[id] }) }); } if (e.target.id === 'bkA') guard(setDoc(doc(db, 'config', 'bank'), { hand: !e.target.checked }, { merge: true })); if (e.target.dataset.pot) { guard(setDoc(doc(db, 'config', 'bank'), { names: { [e.target.dataset.pot]: e.target.value.trim() } }, { merge: true })); $('#setMsg').textContent = 'Libellé enregistré.'; } if (e.target.id === 'bkP') { if (e.target.checked) await pushStart(); else await pushOff(); if ($('#bkP')) $('#bkP').checked = pushOn(); } };
     },
-    sec: () => show('Sécurité', lock ? `<p class="note">Ton code est demandé à chaque ouverture, et après 4 minutes sans activité. Actualiser la page ne le redemande pas.</p>${sBox(sRow('data-a="lockNow"', sico('sec', 'var(--c6)'), 'Verrouiller maintenant', '', ''))}${sBox(sRow('data-a="pinNew"', '', 'Changer le code', K.size(lock) < K.LEN ? 'Passe à 6 chiffres, plus sûr' : ''), bioOk && sRow('data-a="bio"', '', 'Face ID ou empreinte', 'Sur cet appareil', `<span class="sw ${bio ? 'on' : ''}" aria-hidden="true"></span>`).replace('<button', `<button role="switch" aria-checked="${!!bio}"`))}${sBox(sRow('data-a="pinOff"', '', 'Supprimer le code', '', '', 'danger'))}`
+    sec: () => show('Sécurité', lock ? `<p class="note">Ton code est demandé à chaque ouverture, et après 4 minutes sans activité. Actualiser la page ne le redemande pas.</p>${sBox(sRow('data-a="lockNow"', sico('sec', 'var(--c6)'), 'Verrouiller maintenant', '', ''))}${sBox(sRow('data-a="pinNew"', ai('pen'), 'Changer le code', K.size(lock) < K.LEN ? 'Passe à 6 chiffres, plus sûr' : ''), bioOk && sRow('data-a="bio"', K.FINGER, 'Face ID ou empreinte', 'Sur cet appareil', `<span class="sw ${bio ? 'on' : ''}" aria-hidden="true"></span>`).replace('<button', `<button role="switch" aria-checked="${!!bio}"`))}${sBox(sRow('data-a="pinOff"', ai('trash'), 'Supprimer le code', '', '', 'danger'))}`
       : `<p class="note">Un code à 6 chiffres protège l’appli, même si quelqu’un a ton téléphone en main.</p>${sBox(sRow('data-a="pinNew"', sico('sec', 'var(--c6)'), 'Créer un code'))}`),
   };
   P[page]();
@@ -991,8 +994,8 @@ function reviewOne(p) {
   openDlg(`<div class="shead"><button type="button" id="sBack" aria-label="Retour aux opérations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button><h2 tabindex="-1">${esc(rvName(p))}</h2><button type="button" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></div>
   ${p.txs.length ? sBox(...p.txs.map(x => `<div class="srow bk"><span>${esc(x.n)}<small>${esc(dayName(x.d, { weekday: 'long', day: 'numeric', month: 'long' }))}</small></span><b class="num">${eur(x.a)}</b></div>`)) : ''}<p class="note">${esc(why)}</p>
   ${ok ? `<button type="button" class="pink" id="rvOk">${ok}</button>` : ''}${mine ? sBox(sRow('id="rvRb"', icon('Rentrées'), RB, RBSUB)) : ''}${t && !p.refund ? sBox(...p.txs.map((x, i) => sRow(`data-to="${i}"`, '', p.txs.length > 1 ? `Rattacher celle de ${eur(Math.abs(x.a))}` : ok ? 'Rattacher à autre chose' : 'Choisir le type')), sRow('id="rvNew"', '', conso ? 'Ajouter en modifiant' : 'Ajouter en détaillant', conso ? '' : t.a > 0 ? 'Une rentrée qui n’était pas prévue' : 'Une dépense qui n’était pas prévue')) : ''}
-  ${abo ? sBox(aboRow('rvAbo')) : ''}${p.txs.length === 1 ? sBox(sRow('id="rvLib"', '', t.lib ? 'Changer le libellé' : 'Mettre un libellé')) : ''}
-  ${t ? sBox(...p.txs.map((x, i) => sRow(`data-no="${i}"`, '', p.txs.length > 1 ? `Ignorer celle de ${eur(Math.abs(x.a))}` : 'Ignorer cette opération', '', '', 'danger'))) : ''}`, () => false);
+  ${abo ? sBox(aboRow('rvAbo')) : ''}${p.txs.length === 1 ? sBox(sRow('id="rvLib"', ai('pen'), t.lib ? 'Changer le libellé' : 'Mettre un libellé')) : ''}
+  ${t ? sBox(...p.txs.map((x, i) => sRow(`data-no="${i}"`, ai('hide'), p.txs.length > 1 ? `Ignorer celle de ${eur(Math.abs(x.a))}` : 'Ignorer cette opération', '', '', 'danger'))) : ''}`, () => false);
   $('#sBack').onclick = reviewDlg;
   if (abo) $('#rvAbo').onclick = () => aboDlg({ t, name: rvName(p), a, d: t.d }, { m: p.m, back: () => reviewOne(p), list: true });
   if (mine) $('#rvRb').onclick = () => rbDlg(mine, { m: p.m, back: () => reviewOne(p), list: true });
@@ -1109,20 +1112,22 @@ function moveDlg(x) {
     : spent ? `${x.back ? `<h3 class="sh">Remboursement</h3><p class="note">${cap(backOf(x))}.</p>` : ''}${sBox(...(x.backs ?? []).map((y, i) => sRow(`data-b="${i}"`, icon('Rentrées'), esc(y.name), esc(dayName(y.d, { day: 'numeric', month: 'long' })), `<b class="num rva">+ ${eur(y.a)}</b>`)), x.back >= Math.abs(x.a) ? '' : sRow('id="mvRb"', x.back ? '' : icon('Rentrées'), x.back ? 'Lier un autre remboursement' : 'Lier un remboursement', x.back ? '' : 'Choisir la rentrée reçue'))}` : '';
   openDlg(`<div class="shead"><h2 tabindex="-1">${esc(x.name)}</h2><button type="button" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></div><div id="tyPage">${moveBox(x)}
   ${linked ? `<h3 class="sh">Rattachée à</h3>${sBox(sRow(can ? 'id="mvTo"' : 'disabled', icon(x.cat), esc(x.type ?? x.base), esc(what), can ? undefined : ''))}` : x.rb || !t ? '' : `<p class="note">${x.st === 'no' ? 'Tu as choisi d’ignorer cette opération. Elle ne compte nulle part.' : 'Cette opération n’est rattachée à rien.'}</p>`}${old && can && x.st !== 'no' ? `<p class="note">${OLD}</p>` : ''}
-  ${can && x.st !== 'no' ? `<button type="button" class="${linked ? '' : 'pink'}" id="mvPick">${linked ? 'Changer le type' : 'Choisir le type'}</button>` : p ? '<button type="button" class="pink" id="mvSee">Vérifier cette opération</button>' : ''}
+  ${can && x.st !== 'no' ? `<button type="button" class="bi ${linked ? '' : 'pink'}" id="mvPick">${linked ? `${ai('pen')}Changer le type` : 'Choisir le type'}</button>` : p ? '<button type="button" class="pink" id="mvSee">Vérifier cette opération</button>' : ''}
   ${abo ? sBox(aboRow('mvAbo')) : ''}${x.st === 'no' ? '<button type="button" class="pink" id="mvBack">Ne plus ignorer</button>' : ''}${link}
-  ${sBox(!t && x.ref.k === 'buy' ? sRow('id="mvBuy"', '', 'Modifier l’achat') : sRow('id="mvLib"', '', t?.lib || x.lib ? 'Changer le libellé' : 'Mettre un libellé'), x.rb ? sRow('id="mvUn"', '', 'Ne plus lier', old || (t && isConso(t)) ? '' : 'Elle redeviendra une rentrée ordinaire', '', 'danger') : '', linked && t ? sRow('id="mvOff"', '', n > 1 ? `Détacher ce versement (${n} virements)` : 'Détacher', old ? '' : 'Elle reviendra dans « À vérifier »', '', 'danger') : '', !t || x.st === 'no' ? '' : sRow('id="mvIgn"', '', 'Ignorer', 'Elle ne comptera nulle part', '', 'danger'))}</div>`, () => false);
+  ${sBox(!t && x.ref.k === 'buy' ? sRow('id="mvBuy"', ai('pen'), 'Modifier l’achat') : sRow('id="mvLib"', ai('pen'), t?.lib || x.lib ? 'Changer le libellé' : 'Mettre un libellé'), x.rb ? sRow('id="mvUn"', ai('unlink'), 'Ne plus lier', old || (t && isConso(t)) ? '' : 'Elle redeviendra une rentrée ordinaire', '', 'danger') : '', linked && t ? sRow('id="mvOff"', ai('unlink'), n > 1 ? `Détacher ce versement (${n} virements)` : 'Détacher', old ? '' : 'Elle reviendra dans « À vérifier »', '', 'danger') : '', !t || x.st === 'no' ? '' : sRow('id="mvIgn"', ai('hide'), 'Ignorer', 'Elle ne comptera nulle part', '', 'danger'))}</div>`, () => false);
   const on = (id, f) => { if ($(id)) $(id).onclick = f; }, again = () => moveDlg(pastAll().find(y => y.id === x.id) ?? x);
   on('#mvBack', () => said('Opération reprise.', change(T.recall(t))));
-  on('#mvIgn', () => said(`${x.name} : ignorée.`, change(T.ignore(S, bankTx, t, bankCfg))));
+  const to = x.type ?? x.base, ignore = () => said(`${x.name} : ignorée.`, change(T.ignore(S, bankTx, t, bankCfg)));
+  // Rattachée, l'ignorer retire aussi son lien, et parfois son paiement : on demande. Sinon rien n'est perdu.
+  on('#mvIgn', () => own.length ? sure('Ignorer cette opération ?', `Le lien avec « ${to} » sera retiré, et elle ne comptera nulle part.`, 'Ignorer', ignore, 'hide') : ignore());
   const pickIt = () => typeDlg(t, { m, back: again });
   on('#mvTo', pickIt); on('#mvPick', pickIt); on('#mvSee', () => reviewOne(p));
   on('#mvLib', () => libDlg(x)); on('#mvBuy', () => { cur = x.ref.m; buyDlg(x.ref.id); });
   on('#mvAbo', () => aboDlg({ t, ref: x.ref, name: x.name, a: Math.abs(x.a), d: x.d }, { m, back: again }));
   on('#mvRb', () => rbDlg(x, { m, back: again }));
-  on('#mvUn', () => said('Le lien est retiré.', change(T.unlink(S, x))));
+  on('#mvUn', () => sure('Retirer ce lien ?', `Le remboursement ne sera plus déduit de « ${x.rb.n} ».`, 'Retirer', () => said('Le lien est retiré.', change(T.unlink(S, x))), 'unlink'));
   form.querySelectorAll('[data-b]').forEach(b => b.onclick = () => moveDlg(x.backs[b.dataset.b]));
-  on('#mvOff', () => said('Opération détachée.', change(old ? T.classify(S, t, null, bankCfg) : T.detach(S, bankTx, t, bankCfg))));
+  on('#mvOff', () => sure('Détacher cette opération ?', old ? `Elle ne sera plus rangée dans « ${to} ».` : `Le lien avec « ${to} » sera retiré. Elle reviendra dans « À vérifier ».`, 'Détacher', () => said('Opération détachée.', change(old ? T.classify(S, t, null, bankCfg) : T.detach(S, bankTx, t, bankCfg))), 'unlink'));
 }
 
 /* Alerte de déconnexion, envoyée par le serveur même quand l'appli est fermée */
@@ -1185,6 +1190,16 @@ function openDlg(html, save, live) {
   const t = form.querySelector('h2')?.textContent, i = trail.findIndex(x => x.t === t); if (i < 0) trail.push({ t, y: 0 }); else trail.length = i + 1;
   dlg.scrollTop = trail.at(-1).y;
 }
+/** Toujours demander avant de supprimer. Posée par-dessus le volet : si on renonce, on le retrouve tel quel, saisie comprise. */
+const askBox = $('#ask');
+function sure(title, text, ok, act, ic = 'trash') {
+  document.activeElement?.blur();
+  askBox.innerHTML = `<span class="askI">${ai(ic)}</span><h2 id="askT">${esc(title)}</h2><p id="askP">${esc(text)}</p><div><button type="button" id="askNo" autofocus>Annuler</button><button type="button" id="askOk" class="bi del">${ai(ic)}${ok}</button></div>`;
+  $('#askNo').onclick = () => askBox.close(); $('#askOk').onclick = () => { askBox.close(); act(); };
+  askBox.showModal();
+}
+askBox.onclick = e => { if (e.target === askBox) askBox.close(); };
+dlg.addEventListener('close', () => { if (!dlg.open && askBox.open) askBox.close(); });
 /** Clavier du téléphone : le volet se pose juste au-dessus et le champ en cours reste visible */
 const vv = window.visualViewport;
 function aboveKeyboard() {
@@ -1396,7 +1411,7 @@ function editDlg(id) {
   ${l.done ? `<label>Pointé le<input type="date" id="fAt" value="${day}" ${sub ? `min="${m}-01" max="${m}-${C.daysIn(m)}"` : ''}></label>` : ''}
   ${move ? `${acctSeg(sub)}<p class="note" id="mvN" hidden></p>` : ''}
   ${catGroup(i)}${i.kind === 'line' && i.dir !== 'in' ? essBox(C.isEssential(i.name, i.cat, i.ess)) : ''}
-  ${abo ? sBox(aboRow('xAbo')) : ''}<div class="act">${once ? '' : '<button type="button" id="xSkip">Pas ce mois-ci</button>'}<button type="button" id="xStop">${once || ends ? 'Supprimer' : 'Arrêter dès ce mois'}</button></div>${ends ? '<p class="note">Supprimer : ce qui est déjà payé reste compté, rien ne reviendra ensuite.</p>' : ''}${foot('Enregistrer')}`, () => {
+  ${abo ? sBox(aboRow('xAbo')) : ''}<div class="act">${once ? '' : '<button type="button" id="xSkip">Pas ce mois-ci</button>'}<button type="button" id="xStop" class="bi rm">${ai('trash')}${once || ends ? 'Supprimer' : 'Arrêter dès ce mois'}</button></div>${foot('Enregistrer')}`, () => {
     const c = readCommon(); if (typeof c === 'string') return c;
     if (!lock) {
       const a = amt('fA'); if (a == null || a < 0) return 'Indique un montant valide.';
@@ -1415,10 +1430,13 @@ function editDlg(id) {
     if (go) n.textContent = `Dès ${mName(l.done ? C.add(m, 1) : m)}, ${onCb() ? 'il comptera dans ton budget conso et plus sur ton compte courant' : 'il comptera sur ton compte courant et plus dans ton budget conso'}.${l.done ? ' Ce mois-ci est déjà pointé, il ne change pas.' : ''}`; });
   ew = essWatch(() => C.isEssential(val('fN'), val('fC'), null), i.ess);
   if (abo) $('#xAbo').onclick = () => { const op = onlyTx(l.done); aboDlg({ ...(op && { t: op }), ref: { k: 'done', m, id }, name: C.lineName(l), a: l.amount, d: day || `${m}-${String(i.day ?? 1).padStart(2, '0')}`, paid: !!l.done }, { m, back: () => { cur = m; editDlg(id); } }); };
-  if ($('#xSkip')) $('#xSkip').onclick = () => {
+  const skip = () => {
     if (sub) { saveMonth(m, { skip: { [id]: true } }); if (l.done) saveConso(m, { [id]: deleteField() }); dlg.close(); return toast(`${i.name} ignoré ce mois-ci.`, () => { saveMonth(m, { skip: { [id]: deleteField() } }); if (l.done) saveConso(m, { [id]: l.done }); }); }
     saveMonth(m, { skip: { [id]: true }, done: { [id]: deleteField() } }); dlg.close(); toast(`${i.name} ignoré ce mois-ci.`, () => saveMonth(m, { skip: { [id]: deleteField() }, ...(l.done ? { done: { [id]: l.done } } : {}) })); };
-  $('#xStop').onclick = () => { if (ends) return dropItem(i, m); const to = i.to ?? null; patchItem(id, { to: C.add(m, -1) }); dlg.close(); toast(once ? `${i.name} supprimé.` : `${i.name} arrêté.`, () => patchItem(id, { to })); };
+  if ($('#xSkip')) $('#xSkip').onclick = () => l.done ? sure('Retirer ce paiement ?', `« ${i.name} » est déjà pointé en ${mName(m, { month: 'long' })}. Son paiement de ${eur(l.amount)} sera effacé pour ce mois-ci.`, 'Retirer', skip) : skip();
+  const stop = () => { if (ends) return dropItem(i, m); const to = i.to ?? null; patchItem(id, { to: C.add(m, -1) }); dlg.close(); toast(once ? `${i.name} supprimé.` : `${i.name} arrêté.`, () => patchItem(id, { to })); };
+  $('#xStop').onclick = () => once || ends ? sure(`Supprimer « ${i.name} » ?`, once ? `${eur(l.amount)} en ${mName(m, { month: 'long' })}. Ce montant ne sera plus compté.` : C.lastKept(S, i, m) ? 'Ce qui est déjà payé reste compté. Rien ne reviendra ensuite.' : 'Rien n’a encore été payé : la dépense disparaît de l’appli.', 'Supprimer', stop)
+    : sure(`Arrêter « ${i.name} » ?`, `Plus rien ne sera prévu dès ${mName(m, { month: 'long' })}. Les mois d’avant ne changent pas.`, 'Arrêter', stop);
 }
 
 /** Supprime une dépense qui revient, sans toucher aux mois où elle a été payée */
@@ -1458,7 +1476,7 @@ function buyDlg(id, pre = null) {
   ${combo('fN', 'Où ? (facultatif)', 'Derniers endroits', recentPlaces(), `maxlength="60" value="${esc(e?.n ?? pre?.n ?? '')}"`)}
   ${e || pre?.tx ? libField(e?.lib ?? pre?.lib, 'À afficher à la place du lieu') : ''}
   <label>Date<input type="date" id="fDt" min="${C.firstMonth(S, m)}-01" value="${e?.d ?? pre?.d ?? (t.startsWith(m) ? t : m < t ? `${m}-${C.daysIn(m)}` : `${m}-01`)}"></label>
-  ${essBox(e ? C.isEssential(e.n || e.c, e.c, e.s) : true)}${e && !e.sub ? sBox(aboRow('xAbo')) : ''}${e ? '<div class="act"><button type="button" id="xDel">Supprimer</button></div>' : ''}${foot(e ? 'Enregistrer' : 'Ajouter')}`, () => {
+  ${essBox(e ? C.isEssential(e.n || e.c, e.c, e.s) : true)}${e && !e.sub ? sBox(aboRow('xAbo')) : ''}${e ? `<div class="act"><button type="button" id="xDel" class="bi rm">${ai('trash')}Supprimer</button></div>` : ''}${foot(e ? 'Enregistrer' : 'Ajouter')}`, () => {
     const a = amt('fA'), d = val('fDt'), n = d.slice(0, 7);
     if (!(a > 0)) return 'Indique un montant supérieur à zéro.';
     if (!/^\d{4}-\d\d-\d\d$/.test(d) || n < C.firstMonth(S, m)) return `Choisis une date à partir de ${mName(C.firstMonth(S, m))}.`;
@@ -1474,7 +1492,7 @@ function buyDlg(id, pre = null) {
   form.querySelectorAll('[data-cat]').forEach(x => x.onclick = () => { c = x.dataset.cat; picked = true; mark(); }); mark();
   $('#fN').addEventListener('input', () => { const k = known.get(val('fN').toLowerCase()); if (k && !picked) { c = k.cat; mark(); } });
   if ($('#xAbo')) $('#xAbo').onclick = () => { const op = onlyTx(e); aboDlg({ ...(op && { t: op }), ref: { k: 'buy', m, id }, name: C.buyName(e), a: e.a, d: e.d }, { m, back: () => { cur = m; buyDlg(id); } }); };
-  if (e) $('#xDel').onclick = () => { const was = { ...e }; saveConso(m, { [id]: deleteField() }); dlg.close(); toast('Achat supprimé.', () => saveConso(m, { [id]: was })); };
+  if (e) $('#xDel').onclick = () => sure(`Supprimer « ${C.buyName(e)} » ?`, `${eur(e.a)}, le ${dayName(e.d, { day: 'numeric', month: 'long' })}. Cet achat ne sera plus compté.`, 'Supprimer', () => { const was = { ...e }; saveConso(m, { [id]: deleteField() }); dlg.close(); toast('Achat supprimé.', () => saveConso(m, { [id]: was })); });
 }
 
 /* ---------- Scan de ticket : lu sur l'appareil ---------- */
@@ -1533,7 +1551,7 @@ let bioOk = false; K.bioReady().then(x => { bioOk = x; });
 const A = {
   lockNow: () => { open = false; askPin(); },
   pinNew: () => { const go = () => newPin(() => { unlock(); toast('Code enregistré.'); }); S.config.lock ? confirmPin(go) : go(); },
-  pinOff: () => confirmPin(() => { K.bioOff(); K.store.set('pinLater', Date.now() + 3650 * 864e5); guard(updateDoc(doc(db, 'config', 'main'), { lock: deleteField() })); unlock(); toast('Code supprimé.'); }),
+  pinOff: () => sure('Supprimer le code ?', 'L’appli s’ouvrira sans rien demander. Ton code actuel t’est demandé juste après.', 'Supprimer', () => confirmPin(() => { K.bioOff(); K.store.set('pinLater', Date.now() + 3650 * 864e5); guard(updateDoc(doc(db, 'config', 'main'), { lock: deleteField() })); unlock(); toast('Code supprimé.'); })),
   bio: () => { if (K.bioOn(S.config.lock)) { K.bioOff(); render(); if (dlg.open) setDlg('sec'); toast('Désactivé sur cet appareil.'); } else confirmPin(async () => { try { await K.bioAdd(S.config.lock); unlock(); toast('Activé sur cet appareil.'); } catch { unlock(); toast('L’activation n’a pas abouti.'); } }); },
   logout, install,
   slice: (d, b) => { const p = b.closest('.pie'); sel[p.id] = sel[p.id] === d.key ? '' : d.key; center(p, sel[p.id]); },
