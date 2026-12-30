@@ -20,7 +20,7 @@ const eur = n => nf.format(n).replace('-', '−');
 const field = n => n == null ? '' : n.toFixed(2).replace('.', ',');
 const mName = (m, o = { month: 'long', year: 'numeric' }) => new Date(+m.slice(0, 4), +m.slice(5) - 1, 1).toLocaleDateString('fr-FR', o);
 const cap = s => s[0].toUpperCase() + s.slice(1);
-const CATS = ['Logement', 'Vie courante', 'Voiture', 'Abonnements', 'Banque', 'Prévoyance', 'Achats', 'Dons', 'Épargne'];
+const CATS = ['Logement', 'Vie courante', 'Voiture', 'Abonnements', 'Banque', 'Prévoyance', 'Loisirs', 'Achats', 'Dons', 'Épargne'];
 /** Icônes d'action, les mêmes partout : crayon pour modifier, corbeille pour supprimer */
 const ACT = { back: 'M8.500 5L4.500 9l4 4M4.500 9H14a5 5 0 010 10H9', skip: 'M6.500 6.500l7 5.500-7 5.500zM17.500 6.500v11', set: 'M4 7.500h8M17 7.500h3M4 16.500h3M12 16.500h8M14.500 5a2.500 2.500 0 100 5 2.500 2.500 0 000-5zM9.500 14a2.500 2.500 0 100 5 2.500 2.500 0 000-5z', card: 'M4 6.500h16v11H4zM4 10.500h16M7 14.500h3', cal: 'M5 6h14v13H5zM5 10h14M9 4v4M15 4v4', star: 'M12 4l2.400 5.100 5.600.700-4.100 3.900 1.100 5.500L12 16.500l-5 2.700 1.100-5.500L4 9.800l5.600-.700z', link: 'M10 14l4-4M8.500 11L6 13.500a3.200 3.200 0 004.500 4.500L13 15.500M11 8.500L13.500 6A3.200 3.200 0 0118 10.500L15.500 13', loop: 'M5 12a7 7 0 0112-5l2 2M19 5v4h-4M19 12a7 7 0 01-12 5l-2-2M5 19v-4h4', bank: 'M4 10l8-5 8 5zM6 10v7M10 10v7M14 10v7M18 10v7M4 19.500h16', pen: 'M5 19l1-4.200L15.800 5a1.900 1.900 0 012.700 0l.5.5a1.900 1.900 0 010 2.700L9.200 18zM14 7l3 3', trash: 'M5 7h14M9.500 7V4.500h5V7M7 7l.8 12.500h8.400L17 7M10.200 10.500v5.500M13.800 10.500v5.500', unlink: 'M10.500 6.500L12 5a4.200 4.200 0 016 6l-1.500 1.500M13.500 17.500L12 19a4.200 4.200 0 01-6-6l1.500-1.500M5 5l14 14', hide: 'M4 12c2-3.600 4.700-5.500 8-5.500s6 1.900 8 5.500c-2 3.600-4.700 5.500-8 5.500S6 15.600 4 12zM12 9.700a2.300 2.300 0 100 4.600 2.300 2.300 0 000-4.600M5 5l14 14' };
 const ai = k => `<svg class="ai" viewBox="0 0 24 24" aria-hidden="true"><path d="${ACT[k]}"/></svg>`;
@@ -36,15 +36,15 @@ const LOOK = {
 };
 Object.assign(LOOK, {
   'Virement': [0, 'M5 8h13l-3-3M19 16H6l3 3'],
-  'Loisirs': [1, 'M4 8h16v3a1.500 1.500 0 000 3v3H4v-3a1.500 1.500 0 000-3zM14 8v9'], 'Shopping': [2, 'M9 5l3 2 3-2 5 3-2 4-2-1v8H8v-8l-2 1-2-4z'],
+  'Loisirs': [16, 'M4 8h16v3a1.500 1.500 0 000 3v3H4v-3a1.500 1.500 0 000-3zM14 8v9'], 'Shopping': [2, 'M9 5l3 2 3-2 5 3-2 4-2-1v8H8v-8l-2 1-2-4z'],
   'Essence': [3, 'M5 20V6a2 2 0 012-2h5a2 2 0 012 2v14M4 20h11M7.500 8h4v3h-4zM14 11h2a1.500 1.500 0 011.500 1.500V16a1.500 1.500 0 003 0V9l-3-3'], 'Cadeaux': [4, 'M4 9h16v4H4zM5.500 13v7h13v-7M12 9v11M12 9C8 9 7.500 4.500 10 4.500S12 9 12 9s-.500-4.500 2-4.500S16 9 12 9z'],
   'Santé': [5, 'M9.500 4.500h5v5h5v5h-5v5h-5v-5h-5v-5h5z'], 'Courses': [6, 'M4 9h16l-1.500 10h-13zM8 9l3-5M16 9l-3-5M9.500 13v2.500M14.500 13v2.500'],
   'Restos': [7, 'M7 4v6a2 2 0 002 2 2 2 0 002-2V4M9 4v16M16.500 20v-7M16.500 13c-2 0-2.500-2-2.500-4.500S15 4 16.500 4z'], 'Autre': [0, 'M6 12h.01M12 12h.01M18 12h.01'], 'À catégoriser': [0, 'M9 9.500a3 3 0 114.500 2.600c-1 .6-1.500 1.200-1.500 2.400M12 18h.01'],
 });
 const CONSO = ['Courses', 'Restos', 'Essence', 'Loisirs', 'Shopping', 'Santé', 'Cadeaux', 'Autre'];
-/** Couleurs des catégories ajoutées à la main, différentes de celles de l'appli : chacune garde celle tirée de son nom */
-const MORE = ['#7f9a35', '#b5533f', '#5b80a3', '#9a6f4e', '#4f9d57', '#8f6bb0', '#c2843f'];
-const look = c => LOOK[c] ?? [[...String(c)].reduce((n, x) => (n * 31 + x.codePointAt(0)) % MORE.length, 3) + 9, 'M12 4.500l7.500 7.500-7.500 7.500L4.500 12z'];
+/** Couleurs 9 à 15 : catégories ajoutées à la main, chacune garde celle tirée de son nom. 16 : Loisirs */
+const MORE = ['#7f9a35', '#b5533f', '#5b80a3', '#9a6f4e', '#4f9d57', '#8f6bb0', '#c2843f', '#6fae2e'];
+const look = c => LOOK[c] ?? [[...String(c)].reduce((n, x) => (n * 31 + x.codePointAt(0)) % 7, 3) + 9, 'M12 4.500l7.500 7.500-7.500 7.500L4.500 12z'];
 const color = c => MORE[look(c)[0] - 9] ?? `var(--c${look(c)[0]})`;
 const icon = (c, p) => `<span class="ic ${p == null ? '' : 'prog'}" style="--k:${color(c)};--p:${p ?? 0}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${look(c)[1]}"/></svg></span>`;
 
@@ -1101,11 +1101,11 @@ function typeDlg(t, { m, back = null, list = false, off = null }) {
   const row = x => sRow(`data-i="${l.indexOf(x)}"`, icon(x.cat), esc(x.name), esc([x.e ? `Achat noté le ${dayName(x.d, { day: 'numeric', month: 'long' })}` : old ? '' : cap(mName(x.m, { month: 'long' })), eur(x.amount), x.done && !old ? (x.done.tx?.length ? 'déjà pointé, s’y ajoute' : 'déjà pointé') : ''].filter(Boolean).join(', ')));
   openDlg(`${shead(t.a > 0 ? 'À quoi ça correspond ?' : 'Quel type de dépense ?')}<div id="tyPage">${txBox(t)}${old ? `<p class="note">${OLD}</p>` : ''}${mine ? sBox(sRow('id="tyRb"', icon('Rentrées'), RB, RBSUB)) : ''}
   ${near.length ? `<h3 class="sh">${conso ? 'Déjà dans l’appli' : 'Les plus proches'}</h3>${sBox(...near.map(row))}` : ''}
-  ${cats.length ? `<fieldset><legend>Par catégorie</legend><div class="chips pick">${cats.map(k => `<button type="button" data-cat="${esc(k)}" class="${k === now ? 'on' : ''}" aria-pressed="${k === now}">${icon(k)}${esc(k)}</button>`).join('')}${conso ? NEWCAT : ''}</div>${conso ? newCatF('<button type="button" class="pink" id="ncOk">Ajouter</button>') : ''}</fieldset>${conso || old ? '' : '<p class="note">Une catégorie seule compte comme une dépense qui n’était pas prévue.</p>'}` : ''}
+  ${cats.length ? `<fieldset><legend>Par catégorie</legend><div class="chips pick">${cats.map(k => `<button type="button" data-cat="${esc(k)}" class="${k === now ? 'on' : ''}" aria-pressed="${k === now}">${icon(k)}${esc(k)}</button>`).join('')}${NEWCAT}</div>${newCatF('<button type="button" class="pink" id="ncOk">Ajouter</button>')}</fieldset>${conso || old ? '' : '<p class="note">Une catégorie seule compte comme une dépense qui n’était pas prévue.</p>'}` : ''}
   ${t.a < 0 ? sBox(aboRow('tyAbo')) : ''}${rest.length ? `<h3 class="sh">${conso ? 'Abonnements et achats notés' : t.a > 0 ? 'Rentrées prévues' : 'Toutes les dépenses prévues'}</h3>${sBox(...rest.map(row))}` : ''}${off ? sBox(sRow('id="tyOff"', ai('unlink'), off.text, off.sub, '', 'danger')) : ''}
   ${t.a > 0 && !conso && !old ? sBox(sRow('id="tyGain"', icon('Rentrées'), 'Une rentrée qui n’était pas prévue')) : ''}</div>`, () => false);
   $('#sBack').onclick = back ?? (() => dlg.close());
-  if (conso && cats.length) { newCatOn(); $('#ncOk').onclick = () => { const c = newCat(); if (c) link(t, { cat: c }, m, list); else $('#fNc').focus(); }; }
+  if (cats.length) { newCatOn(); $('#ncOk').onclick = () => { const c = newCat(); if (c) link(t, { cat: c }, m, list); else $('#fNc').focus(); }; }
   form.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => b.dataset.cat === now ? dlg.close() : link(t, { cat: b.dataset.cat }, m, list));
   if (mine) $('#tyRb').onclick = () => rbDlg(mine, { m, back: () => typeDlg(t, { m, back, list }), list });
   if ($('#tyAbo')) $('#tyAbo').onclick = () => aboDlg({ t, name: t.lib || R.niceName(t), a: Math.abs(t.a), d: t.d }, { m, back: () => typeDlg(t, { m, back, list }), list });
@@ -1132,7 +1132,7 @@ function aboDlg(x, { m, back = null, list = false }) {
     ew?.sync(); const a = amt('fA'), d = +val('fD'), when = d >= 1 && d <= 31 ? `le ${dayName(`${next}-${String(Math.min(d, C.daysIn(next))).padStart(2, '0')}`, { day: 'numeric', month: 'long' })}` : `en ${mName(next, { month: 'long' })}`;
     $('#abN').textContent = `${old ? 'Le paiement déjà passé date d’avant le début de l’appli : il ne change aucun mois.' : x.paid === false ? '' : `Les ${eur(x.a)} déjà payés comptent pour ${mName(from, { month: 'long' })}.`} ${old ? 'Premier' : 'Prochain'} paiement prévu ${when}${a > 0 ? ` : ${eur(a)}` : ''}, sur ton compte ${conso ? 'conso' : 'courant'}.`.trim();
   });
-  $('#lG').hidden = true; $('#sBack').onclick = back ?? (() => dlg.close());
+  catOn(); $('#lG').hidden = true; $('#sBack').onclick = back ?? (() => dlg.close());
   ew = essWatch(() => C.isEssential(val('fN'), val('fC'), null), null); form.oninput({});
 }
 const RB = 'C’est un remboursement', RBSUB = 'Choisir la dépense concernée';
@@ -1441,12 +1441,21 @@ function potsDlg() {
   });
 }
 
-const allCats = () => [...new Set([...CATS, ...S.items.map(i => i.cat).filter(Boolean)])];
+/** Catégories du compte courant : celles de l'appli, plus celles ajoutées, tant qu'elles servent */
+const allCats = () => [...new Set([...CATS, ...S.items.map(i => i.cat), ...bankTx.filter(t => t.a < 0 && !isConso(t)).map(t => t.k?.c)].filter(Boolean))];
 const common = (i = {}) => `<label>Nom<input id="fN" maxlength="60" autocomplete="off" value="${esc(i.name ?? '')}"></label>`;
-const catF = i => combo('fC', 'Catégorie', 'Catégories', allCats().sort((a, b) => a.localeCompare(b, 'fr')).map(v => ({ v, ic: icon(v) })), `maxlength="40" value="${esc(i.cat ?? 'Achats')}"`);
+const catF = i => { const now = i.cat ?? 'Achats', l = [...new Set([...allCats().filter(c => c !== 'Revenus'), now])].sort((a, b) => a.localeCompare(b, 'fr'));
+  return `<fieldset><legend>Catégorie</legend><input type="hidden" id="fC" value="${esc(now)}"><div class="chips pick">${l.map(k => `<button type="button" data-fc="${esc(k)}">${icon(k)}${esc(k)}</button>`).join('')}${NEWCAT}</div>${newCatF()}</fieldset>`; };
+/** Branche les boutons de catF : la catégorie choisie ou saisie est gardée dans #fC */
+function catOn() {
+  const f = $('#fC'), paint = () => form.querySelectorAll('[data-fc]').forEach(b => { const on = b.dataset.fc === f.value; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  const set = c => { f.value = c; paint(); f.dispatchEvent(new Event('input', { bubbles: true })); };
+  form.querySelectorAll('[data-fc]').forEach(b => b.onclick = () => { newCatOff(); set(b.dataset.fc); });
+  newCatOn(() => set(newCat())); $('#fNc').oninput = () => { f.value = newCat(); paint(); }; paint();
+}
 const dayF = i => `<label>Jour du mois (facultatif)<input id="fD" inputmode="numeric" value="${esc(i.day ?? '')}" placeholder="${(h => h ? `Appris : le ${+h.date.slice(8)}` : 'Appris tout seul')(i.id && C.habit(S, { ...i, day: null }, C.add(cur, 1)))}"></label>`;
 const grpF = i => combo('fG', 'Pointer en même temps que (facultatif)', 'Groupes', [...new Set(S.items.map(x => x.group).filter(Boolean))].map(v => ({ v })), `maxlength="40" placeholder="Nom du groupe" value="${esc(i.group ?? '')}"`);
-const catGroup = (i = {}) => `<div class="two">${catF(i)}${dayF(i)}</div>
+const catGroup = (i = {}) => `${catF(i)}${dayF(i)}
   <div id="lG">${grpF(i)}</div>`;
 const acctSeg = sub => `<fieldset><legend>Payé avec</legend><div class="seg" role="radiogroup" aria-label="Payé avec">${[['main', 'Compte courant'], ['conso', 'Compte conso']].map(([k, t]) => `<label><input type="radio" name="ac" value="${k}" ${(k === 'conso') === sub ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>`;
 const onCb = () => form.elements.ac?.value === 'conso';
@@ -1461,6 +1470,7 @@ function readCommon() {
   const d = val('fD'), day = d ? +d : null;
   if (!val('fN')) return 'Donne un nom.';
   if (d && !(Number.isInteger(day) && day >= 1 && day <= 31)) return 'Le jour doit être entre 1 et 31.';
+  if (!val('fC') && $('#fNc')?.offsetParent) return 'Donne un nom à la nouvelle catégorie.';
   return { name: val('fN'), cat: val('fC') || 'Achats', group: val('fG') || null, day };
 }
 
@@ -1502,7 +1512,7 @@ function newDlg(dir = 'out', need = null, pre = null, sub = false) {
       $('#inN').textContent = v.bank ? 'La fin de mois la comptera quand ta banque l’aura reçue.' : 'La fin de mois ne la compte qu’une fois arrivée.';
     }
   });
-  form.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { $('#fN').value = b.dataset.g; });
+  catOn(); form.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { $('#fN').value = b.dataset.g; });
   if (pre) { $('#fN').value = pre.n; $('#fR').closest('label').hidden = true; }
   ew = essWatch(() => C.isEssential(val('fN'), val('fC'), null), null); ew.sync();
 }
@@ -1540,7 +1550,7 @@ function editDlg(id, part = 'main', m = cur, back = null) {
     if (!once) { const a = amt('fA'), named = val('fN') !== name; $('#scB').hidden = !(own || (!lock && a !== l.amount) || (named && l.done)); $('#scN').hidden = !named || (l.done && one()); }
     if (!move) return; const n = $('#mvN'), go = onCb() !== sub; n.hidden = !go;
     if (go) n.textContent = `Dès ${mName(l.done ? C.add(m, 1) : m)}, ${onCb() ? 'il comptera dans ton budget conso et plus sur ton compte courant' : 'il comptera sur ton compte courant et plus dans ton budget conso'}.${l.done ? ' Ce mois-ci est déjà pointé, il ne change pas.' : ''}`; });
-  $('#eBack').onclick = back ?? (() => dlg.close());
+  catOn(); $('#eBack').onclick = back ?? (() => dlg.close());
 }
 /** Retire la dépense de ce mois-ci seulement */
 function skipLine(l, m) {
@@ -1596,7 +1606,7 @@ const NEWCAT = '<button type="button" data-newcat aria-expanded="false"><span cl
 const newCatF = (end = '') => `<div class="newcat" hidden><input id="fNc" maxlength="24" autocomplete="off" aria-label="Nom de la nouvelle catégorie" placeholder="Nom de la catégorie">${end}</div>`;
 const newCatOff = () => { form.querySelector('.newcat').hidden = true; $('#fNc').value = ''; form.querySelector('[data-newcat]').setAttribute('aria-expanded', false); };
 /** Le nom saisi, ou la catégorie qui le porte déjà */
-const newCat = () => { const v = val('fNc').replace(/\s+/g, ' '); return v && (consoCats().find(c => c.localeCompare(v, 'fr', { sensitivity: 'base' }) === 0) ?? cap(v)); };
+const newCat = () => { const v = val('fNc').replace(/\s+/g, ' '); return v && ([...consoCats(), ...allCats()].find(c => c.localeCompare(v, 'fr', { sensitivity: 'base' }) === 0) ?? cap(v)); };
 const newCatOn = then => { form.querySelector('[data-newcat]').onclick = ev => { form.querySelector('.newcat').hidden = false; ev.currentTarget.setAttribute('aria-expanded', true); then?.(); $('#fNc').focus(); }; $('#fNc').onkeydown = ev => { const ok = $('#ncOk'); if (ev.key === 'Enter' && ok) { ev.preventDefault(); ok.click(); } }; };
 function buyDlg(id, pre = null, m = cur, back = null) {
   const e = id ? S.conso[m]?.e?.[id] : null, t = C.isoDay(), known = C.places(S); let c = e?.q ? '' : e?.c ?? pre?.c ?? lastCat, picked = e ? !e.q : !!pre?.c;

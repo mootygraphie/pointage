@@ -40,7 +40,7 @@ Un abonnement payé avec le compte conso est une ligne de `items` avec `acc: 'co
 
 ## Compte conso par catégorie
 
-L'écran Conso range les dépenses du mois par catégorie, avec la part de chacune, abonnements compris. Une opération de la banque est comptée dès sa lecture. Si son nom n'a pas encore de catégorie retenue (`config/bank.rules`), elle attend dans « À catégoriser » (`conso.e.q`), avec une proposition à valider d'un appui. Une catégorie ajoutée existe tant qu'une dépense la porte.
+L'écran Conso range les dépenses du mois par catégorie, avec la part de chacune, abonnements compris. Une opération de la banque est comptée dès sa lecture. Si son nom n'a pas encore de catégorie retenue (`config/bank.rules`), elle attend dans « À catégoriser » (`conso.e.q`), avec une proposition à valider d'un appui. Une catégorie ajoutée existe tant qu'une dépense la porte. Le compte courant suit la même règle : « Loisirs » y est toujours proposée, et « Nouvelle » crée une catégorie partout où l'on en choisit une.
 
 Le salaire fait passer au mois suivant, sur les deux comptes (`monthly` dans `rapproche.js`) : une dépense faite dès son arrivée compte dans ce mois. La date est celle de l'achat quand la banque la donne. Avant le premier mois de l'appli, Conso montre les opérations de la banque sans toucher à aucun budget (`oldMonth` dans `mouvements.js`). Elles se catégorisent à la main : seul un choix marqué `ok` dans `bankTx.k` compte, un choix plus ancien devient une proposition. `bankTx.pm` garde le mois d'avant l'appli choisi à la main.
 
