@@ -488,9 +488,9 @@ function waitCard(real) {
 }
 function consoPage() {
   if (cur < C.firstMonth(S, cur)) return consoOld();
-  const v = C.conso(S, cur), it = C.consoItem(S), pc = C.pace(S, cur), mine = new Set(v.subs.map(l => l.item.id)), ask = v.list.filter(e => e.q), buys = v.list.filter(e => !e.q && !(e.sub && mine.has(e.id)));
+  const v = C.conso(S, cur), it = C.consoItem(S), mine = new Set(v.subs.map(l => l.item.id)), ask = v.list.filter(e => e.q), buys = v.list.filter(e => !e.q && !(e.sub && mine.has(e.id)));
   const has = v.budget != null, linked = !!V.account(bank, R.roles(bank, rolesNow()), 'conso');
-  const real = cur === startMonth() ? lead('conso') : null, wk = real ? C.weekly(real.bal, v.due, cur) : null;
+  const real = cur === startMonth() ? lead('conso') : null, wk = real ? C.weekly(S, real.bal, cur) : null, count = plural(buys.length + ask.length, 'achat', 'achats');
   const all = pastAll(), at = payM(), first = C.firstMonth(S, cur); shown = new Map(all.map(x => [x.id, x]));
   const here = all.filter(x => x.acc === 'conso' && V.monthOf(x, at) === cur), un = here.filter(loose), gone = here.filter(x => x.st === 'no');
   // Le mois d'avant l'appli reste à portée de main
@@ -503,10 +503,9 @@ function consoPage() {
     const more = c !== 'Abonnements' ? '' : v.subs.filter(l => l.skip).map(l => `<div class="cat"><span>${esc(l.item.name)}, ignoré ce mois-ci</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('') + '<div class="btns"><button data-a="newSub">Ajouter un abonnement</button></div>';
     return { c, n: paid.length, sum: C.r2(paid.reduce((s, x) => s + (o => o.net ?? o.a)(x.e ?? x.l.done), 0)), due: C.r2(due.reduce((s, x) => s + x.l.amount, 0)), body: due.map(x => x.l).sort(byDate).map(subRow).join('') + paid.map(x => x.e ? buyRow(x.e, linked) : subRow(x.l)).join('') + more };
   });
-  return `<div class="hero pad">${acctBar('Compte Conso', 'conso')}<div class="acct">${real ? bigSum(real) : `<p>Dépensé</p><strong class="num" id="cSpent">${eur(v.spent)}</strong>`}</div>
-    <div class="side"><div class="key">${real ? `<div><span><i style="background:var(--h-todo)"></i>Dépensé</span><b class="num" id="cSpent">${eur(v.spent)}</b></div>` : ''}
-    ${pc == null ? `<div><span>Achats</span><b class="num">${buys.length + ask.length}</b></div>` : `<div><span>${pc < 0 ? 'Au-dessus du rythme' : 'Sous le rythme'}</span><b class="num ${pc < 0 ? 'neg' : ''}">${eur(Math.abs(pc))}</b></div>`}
-    ${wk ? `<div class="wide"><span>${wk.short ? `D’ici le ${dayShort(`${cur}-${C.daysIn(cur)}`)}` : `Par semaine jusqu’au ${dayShort(`${cur}-${C.daysIn(cur)}`)}`}</span><b class="num" id="cWeek">${eur(wk.sum)}</b>${v.due ? `<small>${eur(v.due)} d’abonnements mis de côté</small>` : ''}</div>` : ''}</div></div>
+  return `<div class="hero pad">${acctBar('Compte Conso', 'conso')}<div class="acct">${real ? bigSum(real) : `<p>Dépensé</p><strong class="num" id="cSpent">${eur(v.spent)}</strong><p>${count}</p>`}</div>
+    <div class="side">${real ? `<div class="key"><div><span><i style="background:var(--h-todo)"></i>Dépensé</span><b class="num" id="cSpent">${eur(v.spent)}</b><small>${count}</small></div>
+    ${wk ? `<div><span>${wk.short ? 'À dépenser' : 'Par semaine'}</span><b class="num" id="cWeek">${eur(wk.sum)}</b><small>${wk.late ? 'en attendant ta paie' : `jusqu’au ${dayShort(wk.end)}`}</small>${wk.due ? `<small>${eur(wk.due)} d’abonnements mis de côté</small>` : ''}</div>` : ''}</div>` : ''}</div>
     ${it && has ? `<button class="start" data-a="edit" data-id="${esc(it.id)}"><span>Budget du mois, « ${esc(it.name)} »</span><strong>${eur(v.budget)}</strong>${ai('pen')}</button>` : '<button class="start pink" data-a="link">Choisir mon budget</button>'}</div>
   <div class="pad home"><div class="quick"><button data-a="scan">${ico(SCAN)}<span>Scanner un ticket</span></button><button data-a="wero">${ico(WERO)}<span>Préparer un Wero</span></button><button class="link" data-a="scanFile">Ticket déjà en photo ? Choisir dans mes photos</button></div>
     ${back?.outs.length ? `<div class="warn"><span>${wait ? `${plural(wait, ...ASK)} en ${esc(mName(prev, { month: 'long' }))}` : `Tes dépenses de ${esc(mName(prev, { month: 'long' }))}`}</span><button data-a="go" data-n="-1">Voir</button></div>` : ''}

@@ -142,9 +142,13 @@ test('« Crédits » est lu « Banque »', () => {
   assert.deepEqual(C.recatAll({ x: 1, rules: { A: { c: 'Crédits' }, B: { i: 'eau' } } }, 'rules'), { x: 1, rules: { A: { c: 'Banque' }, B: { i: 'eau' } } }); assert.deepEqual(C.recatAll({}, 'e'), {});
   assert.equal(C.isEssential('Prêt', 'Banque'), true); });
 
-test('compte conso : montant par semaine, sur le vrai solde', () => {
-  const w = (...a) => { const x = C.weekly(...a); return x && [x.days, x.short, x.sum]; };
-  assert.deepEqual(w(330, 0, '2027-01', '2026-12-30'), [33, false, 70]); assert.deepEqual(w(330, 33, '2027-01', '2026-12-30'), [33, false, 63]);
-  assert.deepEqual(w(70, 0, '2027-01', '2027-01-25'), [7, false, 70]); assert.deepEqual(w(50, 10, '2027-01', '2027-01-26'), [6, true, 40]); assert.deepEqual(w(50, 0, '2027-01', '2027-01-31'), [1, true, 50]);
-  assert.deepEqual(w(-20, 0, '2027-01', '2027-01-05'), [27, false, 0]); assert.equal(w(50, 0, '2026-12', '2027-01-01'), null);
+test('compte conso : montant par semaine jusqu’à la paie, sur le vrai solde', () => {
+  const sub = (id, amount, day) => ({ id, name: id, kind: 'line', dir: 'out', acc: 'conso', from: '2027-01', day, amounts: [{ from: '2027-01', amount }] });
+  const S = { items: [], months: {}, conso: {}, config: {} }, T = { ...S, items: [sub('a', 10, 15), sub('b', 5, 29), sub('c', 14, null)] };
+  const w = (...a) => { const x = C.weekly(...a); return x && [x.days, x.due, x.short, x.late, x.sum]; };
+  assert.deepEqual(w(S, 290, '2027-01', '2026-12-30'), [29, 0, false, false, 70]);
+  assert.deepEqual(w(T, 314, '2027-01', '2026-12-30'), [29, 24, false, false, 70]);
+  assert.deepEqual(w(S, 70, '2027-01', '2027-01-21'), [7, 0, false, false, 70]); assert.deepEqual(w(S, 50, '2027-01', '2027-01-27'), [1, 0, true, false, 50]);
+  assert.deepEqual(w(T, 50, '2027-01', '2027-01-28'), [0, 24, true, true, 26]); assert.deepEqual(w(T, 50, '2027-01', '2027-01-30'), [0, 29, true, true, 21]);
+  assert.deepEqual(w(S, -20, '2027-01', '2027-01-05'), [23, 0, false, false, 0]); assert.equal(w(S, 50, '2026-12', '2027-01-01'), null);
 });

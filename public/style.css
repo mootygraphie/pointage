@@ -356,4 +356,4 @@ nav a,nav a[aria-current]{color:light-dark(#54436a,#d3c4e2)}nav a[aria-current]{
 .newcat{display:flex;gap:8px;margin-top:10px}.newcat input{flex:1}.plusc{--k:var(--main);font-size:20px;line-height:1}.pick button:has(.plusc){border-style:dashed}
 .lob .hint{display:flex;align-items:center;gap:7px}.lob .hint svg{width:18px;flex:none}.lob .hint span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lob button{flex:none}.lob .hint{flex:0 1 auto}
 .sort .lob{grid-column:1/-1}.sort .lob button{padding-inline:12px}
-.key .wide{grid-column:1/-1}.key .wide small{display:block;margin-top:2px}
+.key>div>small{display:block;margin-top:2px}

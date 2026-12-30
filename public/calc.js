@@ -248,11 +248,15 @@ export function conso(S, m, today = isoDay()) {
     checked: sum(list.filter(e => e.ok).map(e => ({ amount: e.a }))),
     cats: Object.entries(cats).map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total) };
 }
-/** Ce qu'on peut dépenser par semaine jusqu'à la fin du mois m, aujourd'hui compris, d'après le vrai solde. due : abonnements encore à passer, mis de côté.
-    Moins de 7 jours : tout ce qui reste. null : mois fini. */
-export function weekly(bal, due, m, today = isoDay()) {
-  const days = daysBetween(today, `${m}-${daysIn(m)}`) + 1, free = Math.max(0, r2(bal - due)); if (days < 1) return null;
-  return { days, short: days < 7, sum: days < 7 ? free : Math.floor(r2(free / days * 7 * 100)) / 100 };
+/** La paie arrive entre le 25 et le 28 : on compte jusqu'au 27 */
+export const PAYDAY = 27;
+/** Ce qu'on peut dépenser par semaine jusqu'à la paie du mois m, aujourd'hui compris, d'après le vrai solde. due : abonnements prévus d'ici là, ou sans jour connu, mis de côté.
+    Moins de 7 jours : tout ce qui reste. late : le 27 est passé, la paie se fait attendre. null : mois fini. */
+export function weekly(S, bal, m, today = isoDay()) {
+  if (today > `${m}-${daysIn(m)}`) return null;
+  const end = `${m}-${PAYDAY}`, late = today > end, by = late ? today : end, days = late ? 0 : daysBetween(today, end) + 1;
+  const due = sum(consoSubs(S, m).filter(x => !x.done && !x.skip && (habit(S, x.item, m)?.date ?? '') <= by)), free = Math.max(0, r2(bal - due));
+  return { end, late, days, due, short: days < 7, sum: days < 7 ? free : Math.floor(r2(free / days * 7 * 100)) / 100 };
 }
 export function consoRange(S, months) {
   const all = months.map(m => conso(S, m)), cats = {};
