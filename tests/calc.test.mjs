@@ -137,3 +137,7 @@ test('fin de mois : hors salaire, aucune rentrée comptée avant d’être reçu
   // Une prime annoncée ne cache plus un manque avant le salaire
   const T = state(); T.months[m] = { opening: 0, done: { sal: { at: 1 } } }; T.items[1].day = 5; T.items.push(inn('prime', { day: 6 })); T.months[m].opening = -1900; assert.equal(C.upcoming(T, '2026-12-03').short, 500.1);
 });
+test('« Crédits » est lu « Banque »', () => {
+  assert.deepEqual(C.recat({ id: 'a', cat: 'Crédits', group: 'Crédits' }, 'cat'), { id: 'a', cat: 'Banque', group: 'Crédits' }); assert.equal(C.recat({ cat: 'Dons' }, 'cat').cat, 'Dons');
+  assert.deepEqual(C.recatAll({ x: 1, rules: { A: { c: 'Crédits' }, B: { i: 'eau' } } }, 'rules'), { x: 1, rules: { A: { c: 'Banque' }, B: { i: 'eau' } } }); assert.deepEqual(C.recatAll({}, 'e'), {});
+  assert.equal(C.isEssential('Prêt', 'Banque'), true); });

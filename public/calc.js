@@ -347,7 +347,11 @@ export function places(S) {
 }
 
 /* ---------- Essentiel ou non ---------- */
-const NEEDS = new Set(['Logement', 'Vie courante', 'Voiture', 'Crédits', 'Prévoyance', 'Courses', 'Essence', 'Santé']);
+/** « Crédits » s'appelle « Banque » depuis le 30/12/2026 : ce qui est enregistré sous l'ancien nom est lu sous le nouveau. x[k] = catégorie */
+export const recat = (x, k = 'c') => x?.[k] === 'Crédits' ? { ...x, [k]: 'Banque' } : x;
+/** Même chose pour chaque entrée de o[f] */
+export const recatAll = (o, f) => o[f] ? { ...o, [f]: Object.fromEntries(Object.entries(o[f]).map(([id, x]) => [id, recat(x)])) } : o;
+const NEEDS = new Set(['Logement', 'Vie courante', 'Voiture', 'Banque', 'Prévoyance', 'Courses', 'Essence', 'Santé']);
 /** Choix fait à la main (flag), sinon déduit de la catégorie. Téléphone et internet comptent comme essentiels. */
 export const isEssential = (name, cat, flag) => flag ?? (NEEDS.has(cat) || (cat === 'Abonnements' && /mobile|t[ée]l[ée]phone|forfait|\bbox\b|internet|fibre/i.test(name)));
 

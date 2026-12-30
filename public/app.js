@@ -20,14 +20,14 @@ const eur = n => nf.format(n).replace('-', '−');
 const field = n => n == null ? '' : n.toFixed(2).replace('.', ',');
 const mName = (m, o = { month: 'long', year: 'numeric' }) => new Date(+m.slice(0, 4), +m.slice(5) - 1, 1).toLocaleDateString('fr-FR', o);
 const cap = s => s[0].toUpperCase() + s.slice(1);
-const CATS = ['Logement', 'Vie courante', 'Voiture', 'Abonnements', 'Crédits', 'Prévoyance', 'Achats', 'Dons', 'Épargne'];
+const CATS = ['Logement', 'Vie courante', 'Voiture', 'Abonnements', 'Banque', 'Prévoyance', 'Achats', 'Dons', 'Épargne'];
 const CHECK = '<i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4.5 4.5L18.5 7.5"/></svg></i>';
 // Chaque catégorie garde toujours sa couleur (--c1 à --c8, --c0 = neutre) et son icône
 const LOOK = {
   'Rentrées': [6, 'M12 4v11M7.500 10.500L12 15l4.500-4.500M5 19.500h14'],
   'Logement': [1, 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6'], 'Vie courante': [2, 'M4 5h2l2.2 10.5h9.3L20 8H7M9.5 19.5h.01M16.5 19.5h.01'],
   'Voiture': [3, 'M4 16v-4l2-6h12l2 6v4zM4 12h16M7 16v2.5M17 16v2.5M7.5 14h.01M16.5 14h.01'], 'Abonnements': [4, 'M4 6h16v10H4zM9 20h6M12 16v4'],
-  'Crédits': [5, 'M4 10l8-5 8 5zM6 10v7M10 10v7M14 10v7M18 10v7M4 19.5h16'], 'Prévoyance': [6, 'M12 4l7 2.5v5c0 4.500-3 7-7 8.500-4-1.500-7-4-7-8.500v-5z'],
+  'Banque': [5, 'M4 10l8-5 8 5zM6 10v7M10 10v7M14 10v7M18 10v7M4 19.5h16'], 'Prévoyance': [6, 'M12 4l7 2.5v5c0 4.500-3 7-7 8.500-4-1.500-7-4-7-8.500v-5z'],
   'Achats': [7, 'M5.500 8h13l1 12h-15zM9 10V7a3 3 0 016 0v3'], 'Épargne': [8, 'M5 9c0-1.700 3.100-3 7-3s7 1.300 7 3-3.100 3-7 3-7-1.300-7-3zM5 9v6c0 1.700 3.100 3 7 3s7-1.300 7-3V9M5 12c0 1.700 3.100 3 7 3s7-1.300 7-3'],
   'Dons': [0, 'M12 19.500S4.500 15 4.500 9.500A3.800 3.800 0 0112 8a3.800 3.800 0 017.500 1.500C19.500 15 12 19.500 12 19.500z'],
 };
@@ -155,13 +155,13 @@ function listenData() {
   // Un résultat vide venu du cache ne prouve pas que la base est vide : on attend le serveur.
   const fresh = s => !(s.metadata.fromCache && s.empty);
   unsubs.push(
-    onSnapshot(collection(db, 'items'), { includeMetadataChanges: true }, s => { if (!fresh(s) && !loaded.i) return; S.items = s.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => a.order - b.order); got('i'); }, fail),
+    onSnapshot(collection(db, 'items'), { includeMetadataChanges: true }, s => { if (!fresh(s) && !loaded.i) return; S.items = s.docs.map(d => C.recat({ ...d.data(), id: d.id }, 'cat')).sort((a, b) => a.order - b.order); got('i'); }, fail),
     onSnapshot(collection(db, 'months'), s => { S.months = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); got('m'); }, fail),
-    onSnapshot(collection(db, 'conso'), s => { S.conso = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); got('x'); }, fail),
+    onSnapshot(collection(db, 'conso'), s => { S.conso = Object.fromEntries(s.docs.map(d => [d.id, C.recatAll(d.data(), 'e')])); got('x'); }, fail),
     // La liaison bancaire est facultative : une erreur ici ne ferme pas l'appli
     onSnapshot(collection(db, 'bank'), s => { bank = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); if (open && loaded.i) { bankShow(); } }, e => console.warn(e)),
-    onSnapshot(collection(db, 'bankTx'), s => { bankTx = s.docs.flatMap(d => Object.entries(d.data().t ?? {}).map(([id, t]) => ({ id, ...t }))); loaded.t = true; if (open && loaded.i) bankShow(); }, e => console.warn(e)),
-    onSnapshot(doc(db, 'config', 'bank'), s => { bankCfg = s.data() ?? {}; loaded.g = true; if (open && loaded.i) bankShow(); }, e => console.warn(e)),
+    onSnapshot(collection(db, 'bankTx'), s => { bankTx = s.docs.flatMap(d => Object.entries(d.data().t ?? {}).map(([id, t]) => ({ id, ...t, ...(t.k && { k: C.recat(t.k) }) }))); loaded.t = true; if (open && loaded.i) bankShow(); }, e => console.warn(e)),
+    onSnapshot(doc(db, 'config', 'bank'), s => { bankCfg = C.recatAll(s.data() ?? {}, 'rules'); loaded.g = true; if (open && loaded.i) bankShow(); }, e => console.warn(e)),
   );
   bankBack();
 }
@@ -215,7 +215,7 @@ let before = 'mois', here = tab();
 addEventListener('hashchange', () => { if (tab() !== here) { before = here; here = tab(); } render(); scrollTo(0, 0); });
 
 /** Sections de l'accueil : fermées par défaut, l'appareil retient celles qu'on ouvre ('*' = toutes) */
-let opened = new Set(K.store.get('open') ?? []);
+let opened = new Set((K.store.get('open') ?? []).map(k => k === 'm:Crédits' ? 'm:Banque' : k));
 const isOpen = k => opened.has('*') || opened.has(k);
 document.addEventListener('toggle', e => {
   if (!e.target.dataset?.k?.startsWith('m:')) return;
@@ -582,7 +582,7 @@ function gamePage() {
     budget: x => ['Rester sous le budget CB', x.state === 'lost' ? (x.left < 0 ? `Dépassé de ${eur(-x.left)}` : 'Aucun achat noté ce mois-là') : x.state === 'done' ? `${eur(x.left)} non dépensés` : `Encore ${eur(x.left)} disponibles. Étoile en fin de mois.`, 'Vie courante'],
     save: x => ['Mettre de côté', x.state === 'done' ? `${eur(x.put)} versés` : `${eur(x.put)} versés sur ${eur(x.plan)}`, 'Épargne'],
     calm: x => [`${C.CALM} jours sans achat`, `${x.days} jour${x.days > 1 ? 's' : ''} sans achat noté`, 'Loisirs'],
-    plus: x => ['Finir le mois en positif', !x.known ? 'Renseigne d’abord ton salaire et ton solde' : `Solde prévu : ${eur(x.end)}`, 'Crédits'],
+    plus: x => ['Finir le mois en positif', !x.known ? 'Renseigne d’abord ton salaire et ton solde' : `Solde prévu : ${eur(x.end)}`, 'Banque'],
   };
   const won = Object.values(g.badges).filter(Boolean).length;
   const lv = C.level(g.total), to = g.goal ? g.pct : Math.min(1, Math.max(0, g.total) / C.LEVELS.at(-1)[0]), was = K.store.get('lvl'), gain = was != null && lv.k > was, euro = n => Number.isInteger(n) ? eur0(n) : eur(n); K.store.set('lvl', lv.k);
