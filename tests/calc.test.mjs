@@ -9,8 +9,8 @@ test('découvert, solde et projection', () => { const S = state(); S.months['202
 test('changer un montant ne réécrit pas le passé', () => { const S = state(); S.items[1].amounts.push({ from: '2027-02', amount: 650 }); assert.equal(C.amountAt(S.items[1], '2027-01'), 600.1); assert.equal(C.amountAt(S.items[1], '2027-03'), 650); });
 test('épargne', () => { const S = state(), b = C.savingsBalances(S); assert.deepEqual(['prop', 'half', 'level'].map(k => C.split(300, k, b)), [200, 150, 0]); S.months['2026-12'] = { done: { ep: { at: 1, livret: 200, tirelire: 100 } } }; assert.deepEqual(C.savingsBalances(S), { livret: 1200, tirelire: 600 }); });
 test('compte consommation', () => { const S = state(); S.items.push(L('cb', 310, { name: 'Compte dépenses' })); S.conso = { '2026-12': { e: { a: { d: '2026-12-02', a: 50.5, c: 'Courses', at: 1, ok: true }, b: { d: '2026-12-10', a: 9.5, c: 'Restos', at: 2 } } } };
-  const v = C.conso(S, '2026-12', '2026-12-22'); assert.deepEqual([v.spent, v.left, v.days, v.perDay, v.checked, v.list[0].id], [60, 250, 10, 25, 50.5, 'b']);
-  assert.equal(C.conso(S, '2027-01', '2026-12-22').perDay, 10); assert.equal(C.conso(S, '2026-12', '2027-01-03').perDay, null); assert.equal(C.view(S, '2026-12').end, 789.9); });
+  const v = C.conso(S, '2026-12', '2026-12-22'); assert.deepEqual([v.spent, v.left, v.checked, v.list[0].id], [60, 250, 50.5, 'b']);
+  assert.equal(C.view(S, '2026-12').end, 789.9); });
 test('défis, étoiles et badges', () => {
   const S = state(); S.items.push(L('cb', 310, { name: 'Compte dépenses' })); S.config.goal = { name: 'Voyage', amount: 3000 };
   S.conso = { '2026-12': { e: { a: { d: '2026-12-01', a: 200, c: 'Courses', at: 1 } } } };
@@ -141,3 +141,10 @@ test('« Crédits » est lu « Banque »', () => {
   assert.deepEqual(C.recat({ id: 'a', cat: 'Crédits', group: 'Crédits' }, 'cat'), { id: 'a', cat: 'Banque', group: 'Crédits' }); assert.equal(C.recat({ cat: 'Dons' }, 'cat').cat, 'Dons');
   assert.deepEqual(C.recatAll({ x: 1, rules: { A: { c: 'Crédits' }, B: { i: 'eau' } } }, 'rules'), { x: 1, rules: { A: { c: 'Banque' }, B: { i: 'eau' } } }); assert.deepEqual(C.recatAll({}, 'e'), {});
   assert.equal(C.isEssential('Prêt', 'Banque'), true); });
+
+test('compte conso : montant par semaine, sur le vrai solde', () => {
+  const w = (...a) => { const x = C.weekly(...a); return x && [x.days, x.short, x.sum]; };
+  assert.deepEqual(w(330, 0, '2027-01', '2026-12-30'), [33, false, 70]); assert.deepEqual(w(330, 33, '2027-01', '2026-12-30'), [33, false, 63]);
+  assert.deepEqual(w(70, 0, '2027-01', '2027-01-25'), [7, false, 70]); assert.deepEqual(w(50, 10, '2027-01', '2027-01-26'), [6, true, 40]); assert.deepEqual(w(50, 0, '2027-01', '2027-01-31'), [1, true, 50]);
+  assert.deepEqual(w(-20, 0, '2027-01', '2027-01-05'), [27, false, 0]); assert.equal(w(50, 0, '2026-12', '2027-01-01'), null);
+});

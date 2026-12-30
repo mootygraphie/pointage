@@ -242,13 +242,17 @@ export function conso(S, m, today = isoDay()) {
   const refs = Object.entries(S.conso?.[m]?.r ?? {}).map(([id, e]) => ({ id, ...e })).sort((a, b) => a.d < b.d ? 1 : -1);
   const budget = l ? l.amount : null, spent = r2(list.reduce((s, e) => s + e.a, 0) - refs.reduce((s, e) => s + e.a, 0)), real = r2(list.reduce((s, e) => s + (e.net ?? e.a), 0)), cats = {};
   for (const e of list) if (e.net !== 0) cats[e.c] = r2((cats[e.c] ?? 0) + (e.net ?? e.a));
-  const now = today.slice(0, 7), days = m > now ? daysIn(m) : m === now ? daysIn(m) - +today.slice(8) + 1 : 0;
   const left = budget == null ? null : r2(budget - spent);
-  // Les abonnements encore à passer sont mis de côté avant de dire ce qu'on peut dépenser par jour
   const subs = consoSubs(S, m), due = sum(subs.filter(x => !x.done && !x.skip)), free = left == null ? null : r2(left - due);
-  return { list, refs, budget, spent, real, left, days, subs, due, free, perDay: free > 0 && days ? Math.floor(free / days * 100) / 100 : null,
+  return { list, refs, budget, spent, real, left, subs, due, free,
     checked: sum(list.filter(e => e.ok).map(e => ({ amount: e.a }))),
     cats: Object.entries(cats).map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total) };
+}
+/** Ce qu'on peut dépenser par semaine jusqu'à la fin du mois m, aujourd'hui compris, d'après le vrai solde. due : abonnements encore à passer, mis de côté.
+    Moins de 7 jours : tout ce qui reste. null : mois fini. */
+export function weekly(bal, due, m, today = isoDay()) {
+  const days = daysBetween(today, `${m}-${daysIn(m)}`) + 1, free = Math.max(0, r2(bal - due)); if (days < 1) return null;
+  return { days, short: days < 7, sum: days < 7 ? free : Math.floor(r2(free / days * 7 * 100)) / 100 };
 }
 export function consoRange(S, months) {
   const all = months.map(m => conso(S, m)), cats = {};

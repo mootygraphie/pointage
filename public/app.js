@@ -489,8 +489,8 @@ function waitCard(real) {
 function consoPage() {
   if (cur < C.firstMonth(S, cur)) return consoOld();
   const v = C.conso(S, cur), it = C.consoItem(S), pc = C.pace(S, cur), mine = new Set(v.subs.map(l => l.item.id)), ask = v.list.filter(e => e.q), buys = v.list.filter(e => !e.q && !(e.sub && mine.has(e.id)));
-  const has = v.budget != null, over = has && v.left < 0, linked = !!V.account(bank, R.roles(bank, rolesNow()), 'conso');
-  const real = cur === startMonth() ? lead('conso') : null, left = `<strong class="num ${over ? 'neg' : ''}" id="cLeft">${eur(has ? Math.abs(v.left) : v.spent)}</strong>`, name = has ? `${over ? 'Dépassement' : 'Il te reste'} sur ${eur(v.budget)}` : 'Dépensé';
+  const has = v.budget != null, linked = !!V.account(bank, R.roles(bank, rolesNow()), 'conso');
+  const real = cur === startMonth() ? lead('conso') : null, wk = real ? C.weekly(real.bal, v.due, cur) : null;
   const all = pastAll(), at = payM(), first = C.firstMonth(S, cur); shown = new Map(all.map(x => [x.id, x]));
   const here = all.filter(x => x.acc === 'conso' && V.monthOf(x, at) === cur), un = here.filter(loose), gone = here.filter(x => x.st === 'no');
   // Le mois d'avant l'appli reste à portée de main
@@ -503,11 +503,10 @@ function consoPage() {
     const more = c !== 'Abonnements' ? '' : v.subs.filter(l => l.skip).map(l => `<div class="cat"><span>${esc(l.item.name)}, ignoré ce mois-ci</span><button class="link" data-a="unskip" data-id="${esc(l.item.id)}">Rétablir</button></div>`).join('') + '<div class="btns"><button data-a="newSub">Ajouter un abonnement</button></div>';
     return { c, n: paid.length, sum: C.r2(paid.reduce((s, x) => s + (o => o.net ?? o.a)(x.e ?? x.l.done), 0)), due: C.r2(due.reduce((s, x) => s + x.l.amount, 0)), body: due.map(x => x.l).sort(byDate).map(subRow).join('') + paid.map(x => x.e ? buyRow(x.e, linked) : subRow(x.l)).join('') + more };
   });
-  return `<div class="hero pad">${acctBar('Compte Conso', 'conso')}<div class="acct">${real ? bigSum(real) : `<p>${name}</p>${left}`}</div>
-    <div class="side"><div class="key">${real && has ? `<div><span>${name}</span>${left.replaceAll('strong', 'b')}</div>` : ''}
-    ${real || has ? `<div><span><i style="background:var(--h-todo)"></i>Dépensé</span><b class="num" id="cSpent">${eur(v.spent)}</b></div>` : ''}
-    <div><span>Par jour jusqu’à la fin</span><b class="num" id="cDay">${v.perDay ? eur(v.perDay) : '–'}</b></div>
-    ${pc == null ? `<div><span>Achats</span><b class="num">${buys.length + ask.length}</b></div>` : `<div><span>${pc < 0 ? 'Au-dessus du rythme' : 'Sous le rythme'}</span><b class="num ${pc < 0 ? 'neg' : ''}">${eur(Math.abs(pc))}</b></div>`}</div></div>
+  return `<div class="hero pad">${acctBar('Compte Conso', 'conso')}<div class="acct">${real ? bigSum(real) : `<p>Dépensé</p><strong class="num" id="cSpent">${eur(v.spent)}</strong>`}</div>
+    <div class="side"><div class="key">${real ? `<div><span><i style="background:var(--h-todo)"></i>Dépensé</span><b class="num" id="cSpent">${eur(v.spent)}</b></div>` : ''}
+    ${pc == null ? `<div><span>Achats</span><b class="num">${buys.length + ask.length}</b></div>` : `<div><span>${pc < 0 ? 'Au-dessus du rythme' : 'Sous le rythme'}</span><b class="num ${pc < 0 ? 'neg' : ''}">${eur(Math.abs(pc))}</b></div>`}
+    ${wk ? `<div class="wide"><span>${wk.short ? `D’ici le ${dayShort(`${cur}-${C.daysIn(cur)}`)}` : `Par semaine jusqu’au ${dayShort(`${cur}-${C.daysIn(cur)}`)}`}</span><b class="num" id="cWeek">${eur(wk.sum)}</b>${v.due ? `<small>${eur(v.due)} d’abonnements mis de côté</small>` : ''}</div>` : ''}</div></div>
     ${it && has ? `<button class="start" data-a="edit" data-id="${esc(it.id)}"><span>Budget du mois, « ${esc(it.name)} »</span><strong>${eur(v.budget)}</strong>${ai('pen')}</button>` : '<button class="start pink" data-a="link">Choisir mon budget</button>'}</div>
   <div class="pad home"><div class="quick"><button data-a="scan">${ico(SCAN)}<span>Scanner un ticket</span></button><button data-a="wero">${ico(WERO)}<span>Préparer un Wero</span></button><button class="link" data-a="scanFile">Ticket déjà en photo ? Choisir dans mes photos</button></div>
     ${back?.outs.length ? `<div class="warn"><span>${wait ? `${plural(wait, ...ASK)} en ${esc(mName(prev, { month: 'long' }))}` : `Tes dépenses de ${esc(mName(prev, { month: 'long' }))}`}</span><button data-a="go" data-n="-1">Voir</button></div>` : ''}
@@ -634,7 +633,7 @@ let fresh = 0;
 function gamePage() {
   const g = C.game(S), ms = C.missions(S, cur), n = ms.filter(x => x.state === 'done').length, future = cur > C.nowMonth();
   const T = {
-    budget: x => ['Rester sous le budget CB', x.state === 'lost' ? (x.left < 0 ? `Dépassé de ${eur(-x.left)}` : 'Aucun achat noté ce mois-là') : x.state === 'done' ? `${eur(x.left)} non dépensés` : `Encore ${eur(x.left)} disponibles. Étoile en fin de mois.`, 'Vie courante'],
+    budget: x => ['Rester sous le budget CB', x.state === 'lost' ? (x.left < 0 ? `Dépassé de ${eur(-x.left)}` : 'Aucun achat noté ce mois-là') : x.state === 'done' ? `${eur(x.left)} non dépensés` : `${eur(C.r2(x.budget - x.left))} dépensés sur ${eur(x.budget)}. Étoile en fin de mois.`, 'Vie courante'],
     save: x => ['Mettre de côté', x.state === 'done' ? `${eur(x.put)} versés` : `${eur(x.put)} versés sur ${eur(x.plan)}`, 'Épargne'],
     calm: x => [`${C.CALM} jours sans achat`, `${x.days} jour${x.days > 1 ? 's' : ''} sans achat noté`, 'Loisirs'],
     plus: x => ['Finir le mois en positif', !x.known ? 'Renseigne d’abord ton salaire et ton solde' : `Solde prévu : ${eur(x.end)}`, 'Banque'],
