@@ -247,10 +247,11 @@ export function propose(S, txs, { bank, chosen, rules = {}, names }, today = C.i
 const LAG = 5; // jours pendant lesquels une opération pointée à la main peut manquer à la banque
 /**
  * Ce que la banque dit du mois en cours, à poser dans S.live avant les calculs : { m, bal, at, seen, wait, pot: { bal, wait, at } }, ou null.
+ * seenBal : solde affiché de chaque compte ({ id: montant }), quand il diffère du solde comptable. Les paiements en attente qu'il déduit doivent alors être dans txs et props (voir projection dans mouvements.js).
  * seen : déjà passé à la banque, pas encore pointé. wait : pointé à la main, pas encore passé à la banque. Clés « mois|ligne », valeurs en euros.
  */
-export function live(S, txs, { bank, chosen, rules = {}, names }, props = [], today = C.isoDay()) {
-  const role = roles(bank, chosen), accs = Object.values(bank).filter(b => b.state !== 'off').flatMap(b => (b.accounts ?? []).filter(a => a.bal != null).map(a => ({ ...a, at: a.balAt ?? b.lastOk ?? null })));
+export function live(S, txs, { bank, chosen, rules = {}, names, seenBal = {} }, props = [], today = C.isoDay()) {
+  const role = roles(bank, chosen), accs = Object.values(bank).filter(b => b.state !== 'off').flatMap(b => (b.accounts ?? []).filter(a => a.bal != null).map(a => ({ ...a, bal: seenBal[a.id] ?? a.bal, at: a.balAt ?? b.lastOk ?? null })));
   const of = r => { const l = accs.filter(a => role[a.id] === r); return l.length ? { bal: C.r2(l.reduce((s, a) => s + a.bal, 0)), at: l.map(a => a.at).sort((x, y) => x - y)[0] } : null; };
   const main = of('courant'), pot = of('tirelire'); if (!main && !pot) return null;
   const now = today.slice(0, 7), first = C.firstMonth(S, now), n = now < first ? first : now, nx = C.add(n, 1), sal = S.items.find(i => i.kind === 'salary'), m = sal && S.months[nx]?.done?.[sal.id] ? nx : n;

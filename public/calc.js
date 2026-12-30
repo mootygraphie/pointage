@@ -101,7 +101,8 @@ const inBank = (L, m, l) => { const k = `${m}|${l.item.id}`; return l.done ? r2(
 const way = l => l.item.dir === 'in' ? 1 : -1;
 /** Seul le salaire se compte d'avance. Toute autre rentrée (prime, vente, remboursement) attend d'être là. */
 export const awaited = l => l.item.dir === 'in' && l.item.kind !== 'salary';
-/** Mois en cours avec le solde de la banque : la projection part de ce solde et n'ajoute que ce qui doit encore passer */
+/** Mois en cours avec le solde de la banque : la projection part de ce solde, celui qui est affiché, et n'ajoute que ce qui doit encore passer.
+    gap : ce qui sépare end de « solde moins à passer », à dire à l'écran : [{ k, a }], de somme end - (bal - todoSum). */
 function fromBank(S, v, first) {
   const L = S.live, m = v.m, prev = add(m, -1), flow = (l, f) => r2(l.reduce((s, x) => s + way(x) * f(x), 0));
   // Une rentrée hors salaire est dans ce solde ou n'est pas arrivée, même pointée à la main : elle n'ajoute rien
@@ -110,7 +111,9 @@ function fromBank(S, v, first) {
   const late = prev < first ? 0 : flow(monthLines(S, prev).filter(l => !l.skip && l.item.dir !== 'in'), l => l.amount - inBank(L, prev, l));
   const early = flow(monthLines(S, add(m, 1)).filter(l => !l.skip), l => inBank(L, add(m, 1), l));
   const typed = v.openingKind === 'typed', gone = flow(v.lines, l => l.done ? inBank(L, m, l) : 0);
-  return { ...v, balance: L.bal, end: r2(L.bal + rest + late - early), bank: { at: L.at }, ...(!typed && { openingKind: 'bank', opening: r2(L.bal - gone - early + moved(S, m)) }) };
+  const part = f => r2(v.lines.filter(l => !awaited(l)).reduce((s, l) => s + f(l), 0)), out = l => l.item.dir !== 'in';
+  const gap = [['out', part(l => out(l) && !l.done ? inBank(L, m, l) : 0)], ['wait', -part(l => out(l) && l.done ? l.amount - inBank(L, m, l) : 0)], ['pay', part(l => out(l) ? 0 : l.amount - inBank(L, m, l))], ['late', late], ['early', -early]].filter(x => x[1]).map(([k, a]) => ({ k, a }));
+  return { ...v, gap, balance: L.bal, end: r2(L.bal + rest + late - early), bank: { at: L.at }, ...(!typed && { openingKind: 'bank', opening: r2(L.bal - gone - early + moved(S, m)) }) };
 }
 
 /** opening : solde juste avant le salaire. S'il n'est pas saisi, on reprend la fin estimée du mois précédent.

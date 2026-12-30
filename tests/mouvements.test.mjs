@@ -1,6 +1,6 @@
 // Montants et libellés fictifs
 import test from 'node:test'; import assert from 'node:assert/strict';
-import * as V from '../public/mouvements.js'; import * as R from '../public/rapproche.js';
+import * as V from '../public/mouvements.js'; import * as R from '../public/rapproche.js'; import * as C from '../public/calc.js';
 const L = (id, name, amount, x = {}) => ({ id, name, cat: 'A', kind: 'line', dir: 'out', from: '2027-01', to: null, count: null, day: null, group: null, order: 1, amounts: [{ from: '2027-01', amount }], ...x });
 const state = () => ({ config: { livret: 0, tirelire: 0 }, conso: {}, months: {}, items: [L('loyer', 'Loyer', 600, { day: 5 }), L('box', 'Box internet', 30, { day: 16 }), L('cb', 'Compte conso', 400, { day: 12 }), L('mus', 'Musique', 11, { acc: 'conso', day: 18, cat: 'Abonnements' }), L('div', 'Divers', 20)] });
 const bank = (next = {}) => ({ bp: { state: 'ok', lastOk: 1, accounts: [{ id: 'cc', type: 'CACC', name: '', bal: 900 }, { id: 'ti', type: 'SVGS', name: 'Tirelire', bal: 50 }], next: next.bp }, boursorama: { state: 'ok', lastOk: 2, accounts: [{ id: 'bo', type: 'CACC', name: '', bal: 250 }], next: next.bo } });
@@ -66,4 +66,25 @@ test('solde désigné par l’utilisateur : suivi d’une lecture à l’autre, 
   assert.equal(see({ ...st, next: [] }, a, txs), 100); assert.equal(see(st, a, []), 110); assert.equal(see({ ...st, next: [] }, a, []), 120);
   assert.equal(see(st, { ...a, all: [{ k: 'XPCD', n: '', v: 7, d: null }] }, txs), 120);
   assert.equal(V.account({ boursorama: { ...st, accounts: [a] } }, { bo: 'conso' }, 'conso', { picks: { bo: pick }, txs }).bal, 90);
+});
+test('fin de mois : part du solde affiché, un paiement en attente compte une seule fois', () => {
+  const at = d => new Date(d + 'T12:00').getTime(), L = (id, name, amount, x = {}) => ({ id, name, cat: 'A', kind: 'line', dir: 'out', from: '2027-01', to: null, count: null, day: null, group: null, order: 1, amounts: [{ from: '2027-01', amount }], ...x });
+  const go = ({ done = {}, next = [], txs = [], now = 1000, bal = 990, pick } = {}) => {
+    const S = { config: {}, conso: {}, months: { '2027-01': { done: { sal: { at: at('2027-01-01') }, ...done } } }, items: [L('sal', 'Salaire', 2000, { kind: 'salary', dir: 'in' }), L('loyer', 'Loyer', 600), L('ess', 'Essence', 50)] };
+    const bank = { bp: { state: 'ok', lastOk: at('2027-01-20'), accounts: [{ id: 'cc', type: 'CACC', name: '', bal, now, all: [{ k: 'OTHR', n: '', v: now, d: null }] }], next } }, role = R.roles(bank), p = V.projection(bank, role, txs, pick && { cc: pick }), o = { bank, seenBal: p.seenBal };
+    S.live = R.live(S, p.txs, o, R.propose(S, p.txs, o, '2027-01-20'), '2027-01-20'); const v = C.view(S, '2027-01');
+    // Les chiffres de l'écran se recoupent toujours
+    assert.equal(v.end, C.r2(v.balance - v.todoSum + v.gap.reduce((s, g) => s + g.a, 0))); assert.equal(v.balance, V.account(bank, role, 'courant', { picks: pick && { cc: pick } }).bal);
+    return [v.balance, v.todoSum, v.end, v.gap.map(g => g.k).join()];
+  }, w = (a, n) => ({ id: `w${n}`, c: 'cc', d: '2027-01-20', b: '2027-01-20', a, n, p: 1 });
+  assert.deepEqual(go(), [1000, 650, 350, '']);
+  // Imprévu : il baisse la fin de mois. Prévu, pointé ou non : elle ne bouge pas.
+  assert.deepEqual(go({ next: [w(-82, 'CB GARAGE')] }), [918, 650, 268, '']);
+  assert.deepEqual(go({ next: [w(-50, 'CB ESSENCE')] }), [950, 650, 350, 'out']);
+  assert.deepEqual(go({ next: [w(-50, 'CB ESSENCE')], done: { ess: { at: at('2027-01-20') } } }), [950, 600, 350, '']);
+  assert.deepEqual(go({ done: { ess: { at: at('2027-01-20') } } }), [1000, 600, 350, 'wait']);
+  // Solde comptable en retard sur l'instantané : sans effet
+  assert.deepEqual(go({ now: 400, bal: 1000, txs: [{ ...w(-600, 'PRLV LOYER'), p: undefined }] }), [400, 650, 350, 'out']);
+  // Montant désigné sans déduction : la fin de mois part de ce montant
+  assert.deepEqual(go({ next: [w(-82, 'CB GARAGE')], pick: 'OTHR||00' }), [1000, 650, 350, '']);
 });

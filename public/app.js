@@ -239,7 +239,7 @@ document.querySelector('nav').addEventListener('click', e => { const a = e.targe
 
 let lastStars = null, lastView = '';
 function render() {
-  if (turning) return; found = null; S.live = null; S.live = Object.keys(bank).length ? R.live(S, bankTx, bankOpts(), finds().list) : null;
+  if (turning) return; found = null; S.live = null; S.live = Object.keys(bank).length ? liveNow() : null;
   if (!S.items.length) { $('#main').innerHTML = welcome(); return; }
   cur ??= startMonth(); core(); fillBox();
   const [n] = doneCount(cur); if (lastStars?.m === cur && n > lastStars.n && lastStars.k === S.items.length) burst(); lastStars = { m: cur, n, k: S.items.length };
@@ -342,12 +342,12 @@ function monthPage() {
   secs.sort((x, y) => !!x.p?.full - !!y.p?.full || x.c.localeCompare(y.c, 'fr'));
   const real = cur === startMonth() ? lead('courant') : null;
   return `<div class="hero pad">${acctBar('Compte Courant', 'courant')}<div class="acct">
-    ${real ? bigSum(real, v.openingKind !== 'missing' && Math.abs((real.book ?? real.bal) - v.balance) > .004 ? `D’après l’appli : <span class="num" id="bal">${eur(v.balance)}</span>` : '') : `<p>Sur le compte, d’après l’appli</p><strong class="num ${v.balance < 0 ? 'neg' : ''}" id="bal">${eur(v.balance)}</strong>`}</div>
+    ${real ? bigSum(real, v.openingKind !== 'missing' && Math.abs(real.bal - v.balance) > .004 ? `D’après l’appli : <span class="num" id="bal">${eur(v.balance)}</span>` : '') : `<p>Sur le compte, d’après l’appli</p><strong class="num ${v.balance < 0 ? 'neg' : ''}" id="bal">${eur(v.balance)}</strong>`}</div>
     <div class="side"><div class="key three">
       <div><span>Fin de mois</span><b class="num ${v.end < 0 ? 'neg' : ''}" id="end">${eur(v.end)}</b></div>
       <div><span><i style="background:var(--h-todo)"></i>À passer</span><b class="num" id="todo">${eur(v.todoSum)}</b></div>
       <div><span><i style="background:var(--h-pass)"></i>Passé</span><b class="num">${eur(v.passedSum)}</b></div>
-    </div>${moodCard(v)}${typed ? '' : openBtn}</div></div>
+    </div>${real ? gapNote(v) : ''}${moodCard(v)}${typed ? '' : openBtn}</div></div>
   <div class="pad home">
     ${installCard()}${bankCard()}
     ${late.length ? `<div class="warn"><span>${late.length} ${late.length > 1 ? 'paiements ne sont pas passés' : 'paiement n’est pas passé'} en ${esc(mName(prev, { month: 'long' }))}.</span><span><button data-a="go" data-n="-1">Voir</button> <button data-a="carry">Reporter ici</button></span></div>` : ''}
@@ -491,6 +491,14 @@ const ACC = { courant: '--c3', conso: '--c2' };
 const accTag = x => x.acc === 'both' ? `<i style="--k:var(--c3)"></i><i style="--k:var(--c2)"></i>Entre tes comptes` : `<i style="--k:var(${ACC[x.acc]})"></i>${x.acc === 'conso' ? 'Conso' : 'Courant'}`;
 const nearDay = d => { const n = C.daysBetween(C.isoDay(), d); return { '-1': 'Hier', 0: 'Aujourd’hui', 1: 'Demain' }[n] ?? cap(dayName(d, { weekday: 'long', day: 'numeric', month: 'long' })); };
 let shown = new Map();
+/** Situation du compte courant pour les calculs, à partir du solde affiché */
+function liveNow() {
+  const { txs, seenBal } = V.projection(bank, R.roles(bank, rolesNow()), bankTx, bankCfg.pick), o = bankOpts();
+  return R.live(S, txs, { ...o, seenBal }, txs === bankTx ? finds().list : R.propose(S, txs, o));
+}
+const GAP = { out: a => [a, 'déjà déduits du solde, à pointer'], wait: a => [a, 'pointés, pas encore sortis'], pay: a => [a, 'de salaire attendu'], late: a => [a, 'du mois dernier, jamais passés'], early: a => [a, `déjà ${a > 0 ? 'sortis' : 'arrivés'} pour le mois prochain`] };
+/** Dit pourquoi la fin de mois n'est pas exactement le solde moins « À passer » */
+const gapNote = v => !v.gap?.length ? '' : `<p class="note" id="gap">Fin de mois : solde moins à passer, ${v.gap.map(({ k, a }) => GAP[k](a)).map(([a, t]) => `${a > 0 ? 'plus' : 'moins'} ${eur(Math.abs(a))} ${t}`).join(', ')}.</p>`;
 const pastAll = () => V.past(S, bankTx, bankOpts(), finds().list);
 const backOf = x => x.back >= Math.abs(x.a) ? 'entièrement remboursée' : `${eur(x.back)} remboursés, reste ${eur(C.r2(Math.abs(x.a) - x.back))}`;
 function moveRow(x) {

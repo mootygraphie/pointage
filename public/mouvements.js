@@ -7,10 +7,11 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
 const at = x => C.isoDay(new Date(x.at));
 
 /** Paiements déjà faits que la banque n'a pas encore enregistrés, en positif. Pas les prélèvements annoncés pour plus tard. Lecture ratée : 0, la liste daterait d'une lecture plus ancienne que le solde. */
-export function pending(st, a) {
-  if (st.state !== 'ok') return 0;
+export const pending = (st, a) => C.r2(-waiting(st, a).reduce((s, t) => s + t.a, 0));
+function waiting(st, a) {
+  if (st.state !== 'ok') return [];
   const day = C.isoDay(new Date(a.balAt ?? st.lastOk));
-  return C.r2(-(st.next ?? []).filter(t => t.c === a.id && t.a < 0 && (t.p || t.d <= day)).reduce((s, t) => s + t.a, 0));
+  return (st.next ?? []).filter(t => t.c === a.id && t.a < 0 && (t.p || t.d <= day));
 }
 const KIND = { CLBD: 'Solde comptable', OTHR: 'Solde instantané', XPCD: 'Solde instantané', ITBD: 'Solde du jour', VALU: 'Solde en valeur', CLAV: 'Solde disponible', ITAV: 'Solde disponible' }, SKIP = ['PRCD', 'OPBD', 'OPAV', 'FWAV'];
 /** Montants possibles pour un compte, d'après tout ce que sa banque envoie : [{ key, bal, wait, text }], sans doublon. key vaut d'une lecture à l'autre.
@@ -32,11 +33,22 @@ export function shown(k, st, a, pick, txs) {
   return { bal: b == null ? null : C.r2(b - wait), wait, text: `${a.now != null ? 'Solde instantané' : 'Solde comptable'}${wait ? ', paiements en attente déduits' : ''}` };
 }
 
-/** Compte de la banque qui tient ce rôle : { bank, id, bal, seen } ou null. bal : solde instantané s'il est connu ; book est alors le solde comptable, celui des calculs. seen : heure de lecture de ce solde */
+/** Compte de la banque qui tient ce rôle : { bank, id, bal, seen } ou null. bal : solde instantané s'il est connu ; book est alors le solde comptable. seen : heure de lecture de ce solde */
 export function account(bank, role, want, { picks = {}, txs = [] } = {}) {
   const look = (k, st, a) => { const x = shown(k, st, a, picks[a.id], txs); return { bal: x.bal, ...((x.picked || a.now != null) && { book: a.bal ?? null, wait: x.wait }) }; };
   const l = Object.entries(bank).filter(([, st]) => st.state !== 'off').flatMap(([k, st]) => (st.accounts ?? []).filter(a => role[a.id] === want).map(a => ({ bank: k, id: a.id, ...look(k, st, a), seen: a.balAt ?? st.lastOk ?? null })));
   return l.find(a => a.bal != null) ?? l[0] ?? null;
+}
+
+/** Ce qu'il faut à R.live pour partir du solde affiché sur le compte courant : { txs, seenBal }.
+    Un paiement en attente déjà déduit de ce solde est traité comme une opération passée : prévu, il n'est pas retiré une deuxième fois ; imprévu, il baisse la fin de mois. */
+export function projection(bank, role, txs, picks = {}) {
+  const seenBal = {}, had = new Set(txs.map(t => t.id)), more = [];
+  for (const [k, st] of Object.entries(bank)) if (st.state !== 'off') for (const a of st.accounts ?? []) if (role[a.id] === 'courant') {
+    const x = shown(k, st, a, picks[a.id], txs); if (x.bal == null) continue;
+    seenBal[a.id] = x.bal; if (x.wait) more.push(...waiting(st, a).filter(t => !had.has(t.id)));
+  }
+  return { txs: more.length ? [...txs, ...more] : txs, seenBal };
 }
 
 /** Ce que chaque opération reliée a pointé : id d'opération -> { name, cat, ref, lib }. ref : la ligne ou l'achat qu'elle est seule à pointer, et qui porte donc le même libellé. */

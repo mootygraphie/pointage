@@ -43,7 +43,7 @@ Un abonnement payé avec le compte conso est une ligne de `items` avec `acc: 'co
 
 `public/rattache.js` rattache à la main une opération passée à une dépense prévue, une catégorie, un abonnement ou un achat, change ce choix ou le détache. Une catégorie seule crée une dépense isolée (`items.bk` = l'opération) ou un achat ; `bk` dit qu'ils n'existent que par elle, donc détacher les retire. Le choix est retenu par nom (`config/bank.rules`). Avant le premier mois de l'appli, seul le type est noté (`bankTx.k`), aucun mois ne change. Ignorer (`bankTx.l = 'no'`) défait aussi le lien : l'opération ne compte plus nulle part. Tests : `tests/rattache.test.mjs`.
 
-Fin de mois : seul le salaire est compté d'avance (`awaited` dans `calc.js`). Toute autre rentrée attend d'être arrivée : pointée si aucune banque n'est reliée, visible dans le solde lu sinon.
+Fin de mois : seul le salaire est compté d'avance (`awaited` dans `calc.js`). Toute autre rentrée attend d'être arrivée : pointée si aucune banque n'est reliée, visible dans le solde lu sinon. Banque reliée, le calcul part du solde affiché (`projection` dans `mouvements.js`) : un paiement en attente déjà déduit y est traité comme passé. `gap` donne ce qui sépare la fin de mois de « solde moins à passer », et l'écran le dit.
 
 Une rentrée peut être liée à la dépense qu'elle rembourse (`rb`, dans `months.done` ; `conso.r` si elle arrive sur le compte conso ; `bankTx` avant le premier mois). `refunds` dans `calc.js` : la dépense compte pour son montant net, dans son mois, et la rentrée n'est plus un gain, sauf ce qui dépasse la dépense. Les soldes et le budget conso suivent l'argent là et quand il arrive.
 
