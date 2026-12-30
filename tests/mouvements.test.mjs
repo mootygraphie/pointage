@@ -88,3 +88,14 @@ test('fin de mois : part du solde affiché, un paiement en attente compte une se
   // Montant désigné sans déduction : la fin de mois part de ce montant
   assert.deepEqual(go({ next: [w(-82, 'CB GARAGE')], pick: 'OTHR||00' }), [1000, 650, 350, '']);
 });
+
+test('compte conso avant l’appli : tout le dernier mois est à catégoriser, rien n’est perdu ni compté deux fois', () => {
+  const bank = { boursorama: { state: 'ok', accounts: [{ id: 'bo', type: 'CACC', name: 'Compte' }] } }, rules = { CARREFOUR: { c: 'Courses', n: 'Carrefour' } };
+  const S = { items: [], months: {}, config: {}, conso: { '2026-12': { e: { h: { d: '2026-12-10', a: 30, c: 'Restos', n: 'Pizzeria', at: 1 }, g: { d: '2026-12-12', a: 7, c: 'Autre', n: 'Marché', at: 1 } } } } };
+  const T = (id, d, a, n, x = {}) => ({ id, c: 'bo', d, b: d, a, n, ...x });
+  const txs = [T('1', '2026-12-05', -20, 'CB CARREFOUR'), T('2', '2026-12-06', -5, 'CB KIOSQUE'), T('3', '2026-12-11', -30, 'CB PIZZERIA'), T('4', '2026-12-13', -9, 'CB KFC', { k: { c: 'Restos' } }), T('5', '2026-12-14', -11, 'CB JARDIN', { k: { c: 'Jardin', ok: 1 } }), T('6', '2026-12-15', -99, 'CB IGNOREE', { l: 'no' }), T('7', '2026-11-05', -20, 'CB CARREFOUR'), T('8', '2026-12-16', 12, 'AVOIR SPORT')];
+  const all = V.past(S, txs, { bank, rules }, [], '2026-12-30'), v = V.oldMonth(all, '2026-12'), of = id => all.find(x => x.id === id);
+  assert.deepEqual(v.outs.filter(x => x.ask).map(x => [x.id, x.hint?.name ?? null]).sort(), [['1', 'Courses'], ['2', null], ['3', 'Restos'], ['4', 'Restos']]);
+  assert.deepEqual([v.spent, v.outs.length, v.off.length, v.ins.length], [82, 6, 1, 1]);
+  assert.deepEqual([of('5').cat, of('5').ask, of('7').cat, of('7').ask], ['Jardin', undefined, 'Courses', undefined]);
+});

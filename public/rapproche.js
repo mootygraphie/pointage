@@ -42,7 +42,7 @@ export function used(S) {
 }
 
 const MCC = { 5411: 'Courses', 5499: 'Courses', 5451: 'Courses', 5462: 'Courses', 5541: 'Essence', 5542: 'Essence', 5812: 'Restos', 5813: 'Restos', 5814: 'Restos', 5912: 'Santé', 8011: 'Santé', 8021: 'Santé', 7832: 'Loisirs', 5651: 'Shopping', 5732: 'Shopping' };
-const WORDS = [['Courses', /CARREFOUR|LECLERC|AUCHAN|LIDL|ALDI|INTERMARCHE|MONOPRIX|FRANPRIX|CASINO|SUPER U|HYPER U|PICARD|BIOCOOP|BOULANGER(IE|Y)/], ['Essence', /TOTAL ?ENERGIES|\bESSO\b|\bSHELL\b|\bAVIA\b|STATION|CARBURANT/], ['Restos', /MCDO|MC DONALD|BURGER|KFC|PIZZA|SUSHI|RESTAURANT|BRASSERIE|UBER ?EATS|DELIVEROO/], ['Santé', /PHARMA|DOCTEUR|MEDECIN|DENTISTE|LABORATOIRE/], ['Loisirs', /CINEMA|\bUGC\b|PATHE|STEAM|FNAC|CULTURA/], ['Shopping', /AMAZON|ZALANDO|DECATHLON|\bIKEA\b|\bZARA\b|\bACTION\b|VINTED/]];
+const WORDS = [['Courses', /CARREFOUR|LECLERC|AUCHAN|LIDL|ALDI|INTERMARCHE|MONOPRIX|FRANPRIX|CASINO|SUPER U|HYPER U|PICARD|BIOCOOP|BOULANGER(IE|Y)/], ['Essence', /TOTAL ?ENERGIES|\bESSO\b|\bSHELL\b|\bAVIA\b|STATION|CARBURANT/], ['Restos', /MCDO|MC DONALD|BURGER|KFC|PIZZA|PIZZERIA|SUSHI|RESTAURANT|BRASSERIE|UBER ?EATS|DELIVEROO/], ['Santé', /PHARMA|DOCTEUR|MEDECIN|DENTISTE|LABORATOIRE/], ['Loisirs', /CINEMA|\bUGC\b|PATHE|STEAM|FNAC|CULTURA/], ['Shopping', /AMAZON|ZALANDO|DECATHLON|\bIKEA\b|\bZARA\b|\bACTION\b|VINTED/]];
 export function guessCat(t, S, rules = {}) {
   const r = rules[labelKey(t.n)]; if (r?.c) return { c: r.c, n: r.n, known: true };
   const n = plain(t.n); for (const [k, p] of C.places(S)) if (k.length > 2 && n.includes(plain(k))) return { c: p.cat, n: p.name, known: true };
@@ -236,8 +236,9 @@ export function propose(S, txs, { bank, chosen, rules = {}, names }, today = C.i
   takeSubs(false);
   for (const t of cons) if (!taken.has(t.id)) { if (t.a > 0) take({ kind: 'other', txs: [t], m: ym(t.d), refund: true, sure: false }); else {
     const g = guessCat(t, S, rules), twin = [ym(C.addDays(t.d, -4)), ym(C.addDays(t.d, 4))].some(m => Object.values(S.conso?.[m]?.e ?? {}).some(e => !e.tx && !e.sub && gap(e.d, t.d) <= 4 && Math.abs(e.a + t.a) <= Math.max(1, e.a * .2)));
-    // Un achat saisi à la main lui ressemble : c'est peut-être le même, au montant près
-    take({ kind: 'new', txs: [t], m: ym(t.d), c: g.c, name: g.n || niceName(t), amount: -t.a, sure: (g.known || g.c !== 'Autre') && !twin });
+    // Un achat saisi à la main lui ressemble : c'est peut-être le même, au montant près.
+    // Sinon c'est une vraie dépense, comptée même si sa catégorie reste à choisir (q). Un virement inconnu se vérifie : il peut aller vers un autre compte.
+    take({ kind: 'new', txs: [t], m: ym(t.d), c: g.c, ...(!g.known && { q: true }), name: g.n || niceName(t), amount: -t.a, sure: (g.known || g.c !== 'Autre' || !/^VIR(EMENT)?\b/.test(plain(t.n))) && !twin });
   } }
 
   for (const p of out) if (p.txs.some(t => t.l === 'a')) p.sure = false;

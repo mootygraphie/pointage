@@ -79,6 +79,7 @@ function pairUp(S, list) {
  * Mouvements passés, le plus récent d'abord : [{ id, d, a, acc, name, cat, st, lib, base, tx, ref }].
  * name : le libellé personnalisé (lib) s'il y en a un, sinon base. tx : l'opération de la banque ; ref : la ligne ou l'achat qui porte aussi le libellé.
  * rb : dépense que cette rentrée rembourse { n, a, d, id }, id étant son mouvement s'il est dans la liste ; back : reçu pour cette dépense, backs : les rentrées qui la remboursent.
+ * ask : dépense du compte conso dont la catégorie reste à choisir ; hint : { cat, to }, celle que l'appli propose, d'après un choix d'avant ou le nom. Le dernier mois avant l'appli se catégorise entièrement à la main : un choix d'avant (k sans ok) n'y est qu'une proposition.
  * known : rattaché à un type ; type : ce type en clair. extra : en excès, dépense ponctuelle ou rentrée hors salaire. acc : courant | conso | both (virement de l'un à l'autre, compté une fois) ; st : ok | todo (à vérifier) | no (ignoré) | old (avant l'appli) | hand (noté à la main, pas encore vu à la banque).
  */
 export function past(S, txs, { bank, chosen, rules = {} }, props = [], today = C.isoDay()) {
@@ -90,8 +91,10 @@ export function past(S, txs, { bank, chosen, rules = {} }, props = [], today = C
   for (const t of all) {
     if (!SHOWN.includes(role[t.c]) || t.d > today) continue;
     const o = pair.get(t.id), inner = o && SHOWN.includes(role[o.c]); if (inner && role[t.c] === 'conso') continue;
-    const l = link.get(t.id), p = todo.get(t.id), old = !l && !p && t.l !== 'no' && t.d.slice(0, 7) < first, k = old ? t.k ?? kept(t) : null, it = k?.i && S.items.find(i => i.id === k.i), type = it ? { name: it.name, cat: it.dir === 'in' ? 'Rentrées' : it.cat } : k?.c ? { cat: k.c } : null;
-    out.push({ id: t.id, d: t.d, a: t.a, acc: inner ? 'both' : role[t.c], ...named(t.lib || l?.lib, l?.name ?? type?.name ?? (p?.name || R.niceName(t))), tx: t, ref: l?.ref ?? null, known: !!(l || type), type: l?.type ?? type?.name ?? type?.cat ?? null, cat: l?.cat ?? type?.cat ?? (p?.kind === 'move' ? 'Épargne' : inner ? 'Virement' : p?.c ?? p?.e?.c ?? S.items.find(i => i.id === (p?.item?.id ?? p?.ids?.[0]))?.cat ?? (t.a > 0 ? 'Rentrées' : R.guessCat(t, S, rules).c)),
+    const l = link.get(t.id), p = todo.get(t.id), old = !l && !p && t.l !== 'no' && t.d.slice(0, 7) < first, mine = old && t.a < 0 && role[t.c] === 'conso' && !inner && C.add(t.d.slice(0, 7), 1) === first, was = old ? t.k ?? kept(t) : null, k = mine && !t.k?.ok ? null : was, it = k?.i && S.items.find(i => i.id === k.i), type = it ? { name: it.name, cat: it.dir === 'in' ? 'Rentrées' : it.cat } : k?.c ? { cat: k.c } : null;
+    const ask = (mine && !k) || !!(l?.ref?.k === 'buy' && S.conso[l.ref.m].e[l.ref.id].q), hi = ask && was?.i ? S.items.find(i => i.id === was.i) : null, hc = !ask ? null : was?.c ?? R.guessCat(t, S, rules).c;
+    const hint = hi ? { cat: hi.cat, name: hi.name, to: { id: hi.id } } : hc && (hc !== 'Autre' || was?.c) ? { cat: hc, name: hc, to: { cat: hc } } : null;
+    out.push({ id: t.id, d: t.d, a: t.a, ...(ask && { ask, hint }), acc: inner ? 'both' : role[t.c], ...named(t.lib || l?.lib, l?.name ?? type?.name ?? (p?.name || R.niceName(t))), tx: t, ref: l?.ref ?? null, known: !ask && !!(l || type), type: l?.type ?? type?.name ?? type?.cat ?? null, cat: ask ? 'Autre' : l?.cat ?? type?.cat ?? (p?.kind === 'move' ? 'Épargne' : inner ? 'Virement' : p?.c ?? p?.e?.c ?? S.items.find(i => i.id === (p?.item?.id ?? p?.ids?.[0]))?.cat ?? (t.a > 0 ? 'Rentrées' : R.guessCat(t, S, rules).c)),
       rb: l ? l.rb : t.l === 'no' ? null : t.rb, st: l ? 'ok' : t.l === 'no' ? 'no' : p ? 'todo' : inner && link.has(o.id) ? 'ok' : old ? 'old' : 'ok', extra: !!l?.extra });
   }
   // Pointé ou noté dans l'appli, sans opération connue. S'il y a déjà une proposition pour le relier, on ne le montre pas deux fois.
@@ -129,6 +132,18 @@ export function next(S, txs, { bank, chosen, rules = {}, props = [] }, today = C
 
 /** Dépenses du mois encore à passer dont l'appli ne connaît pas le jour */
 export const undated = (S, m) => [...C.monthLines(S, m), ...C.consoSubs(S, m)].filter(l => !l.done && !l.skip && l.item.dir !== 'in' && l.amount && !C.habit(S, l.item, m));
+
+/**
+ * Dépenses du compte conso d'un mois d'avant l'appli, telles que la banque les donne. list : mouvements passés (past).
+ * Un achat noté à la main et la même opération à la banque ne comptent qu'une fois. off : ignorées, ins : argent reçu, aucun des deux n'est compté.
+ */
+export function oldMonth(list, m) {
+  const mine = list.filter(x => x.acc === 'conso' && x.d.slice(0, 7) === m), off = mine.filter(x => x.st === 'no'), on = mine.filter(x => x.st !== 'no'), used = new Set();
+  // La banque peut dater l'achat du mois suivant : on cherche dans toute la liste, ignorées comprises
+  const twin = h => { const b = list.find(x => x.tx && x.acc === 'conso' && !used.has(x.id) && near(x.a, h.a, .005) && C.daysBetween(h.d, x.d) >= -3 && C.daysBetween(h.d, x.d) <= 7); if (b) used.add(b.id); return !!b; };
+  const outs = on.filter(x => x.a < 0).filter(x => x.tx || !twin(x)).map(x => ({ ...x, net: C.r2(-x.a - (x.back ?? 0)) }));
+  return { outs, off, ins: on.filter(x => x.a > 0), spent: C.r2(outs.reduce((s, x) => s + x.net, 0)) };
+}
 
 export const inAcc = (x, f) => f === 'all' || x.acc === f || x.acc === 'both';
 /** Montant vu du compte choisi : un virement vers Conso y arrive en plus */

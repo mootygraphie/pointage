@@ -350,3 +350,9 @@ nav a,nav a[aria-current]{color:light-dark(#54436a,#d3c4e2)}nav a[aria-current]{
 .fpick,.fpick>div,.ep{display:grid;gap:10px}.fpick>div{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}.fpick button{min-height:48px;border-radius:24px}.fpick>div button{border:0}.ep{gap:16px}
 .fset{margin-bottom:calc(18px + env(safe-area-inset-bottom))}.fset .srow+.srow{box-shadow:inset 0 1px var(--line)}.fset summary .go{transition:rotate .2s}.fset[open] summary{box-shadow:inset 0 -1px var(--line)}.fset[open] summary .go{rotate:180deg}.fset .srow>.ai:first-child{color:var(--main)}.fset .fv{flex:none;max-width:48%;font-weight:400;font-size:15px;color:var(--soft);text-align:right;overflow-wrap:anywhere}.srow.fbk{cursor:default}.fbk small{overflow-wrap:anywhere}
 .ep fieldset:has(.seg) legend{display:none}
+
+/* ---------- Conso par catégorie ---------- */
+.cv{text-align:right}.cv small{display:block}.due strong,.due>.num{color:var(--soft)}.share .ring.mid-r{margin:4px auto}.home>.panel.share{padding:22px 18px}
+.newcat{display:flex;gap:8px;margin-top:10px}.newcat input{flex:1}.plusc{--k:var(--main);font-size:20px;line-height:1}.pick button:has(.plusc){border-style:dashed}
+.lob .hint{display:flex;align-items:center;gap:7px}.lob .hint svg{width:18px;flex:none}.lob .hint span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lob button{flex:none}.lob .hint{flex:0 1 auto}
+.sort .lob{grid-column:1/-1}.sort .lob button{padding-inline:12px}

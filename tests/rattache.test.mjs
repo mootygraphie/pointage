@@ -67,7 +67,7 @@ test('la catégorie choisie est proposée la fois suivante', () => {
 });
 test('avant l’appli : le type est noté, aucun mois ne change, le même nom est reconnu', () => {
   const x = t('1', 'cc', '2026-12-06', -42, 'PRLV XYZ'), y = t('2', 'cc', '2026-11-06', -42, 'PRLV XYZ'), z = t('3', 'bo', '2026-12-06', -5, 'CB BAR'); let S = go(state(), T.classify(state(), x, { id: 'eau' }, {}));
-  assert.deepEqual([S.months, S.conso, S.bankTx['2026-12'].t['1'].k], [{}, {}, { i: 'eau' }]);
+  assert.deepEqual([S.months, S.conso, S.bankTx['2026-12'].t['1'].k], [{}, {}, { i: 'eau', ok: 1 }]);
   const see = S => V.past(S, [{ ...x, ...S.bankTx['2026-12']?.t['1'] }, y, z], { bank, rules: S.cfg.rules }, [], D).map(q => [q.id, q.st, q.known, q.name]); assert.deepEqual(see(S), [['1', 'old', true, 'Eau'], ['3', 'old', false, 'Bar'], ['2', 'old', true, 'Eau']]);
   const x2 = { ...x, k: { i: 'eau' } }; S = go(run(state(), []), T.classify(state(), x, { cat: 'Dons' }, {})); assert.equal(S.cfg.rules.XYZ.c, 'Dons'); assert.deepEqual(T.classify(S, x2, null, S.cfg).map(c => c.v), [undefined, undefined]);
 });
@@ -165,7 +165,7 @@ test('abonnement : achat du compte conso, de la banque ou noté à la main', () 
 });
 test('abonnement : opération d’avant l’appli, il commence en janvier sans être pointé', () => {
   const x = t('5', 'bo', '2026-12-20', -12, 'CB PRESSE'), S = sub(state(), [x], { t: x }, abo(), { conso: true, old: true });
-  assert.deepEqual([S.items.at(-1).from, S.conso, S.months, S.bankTx['2026-12'].t['5'].k, S.cfg.rules.PRESSE], [M, {}, {}, { i: 'n' }, { i: 'n' }]);
+  assert.deepEqual([S.items.at(-1).from, S.conso, S.months, S.bankTx['2026-12'].t['5'].k, S.cfg.rules.PRESSE], [M, {}, {}, { i: 'n', ok: 1 }, { i: 'n' }]);
 });
 test('supprimer un abonnement garde les paiements passés', () => {
   const S = state(), eau = S.items.find(i => i.id === 'eau'), mus = S.items.find(i => i.id === 'mus');
@@ -173,4 +173,10 @@ test('supprimer un abonnement garde les paiements passés', () => {
   S.months[M] = { done: { eau: { at: at(D) } } }; S.conso['2027-02'] = { e: { mus: { d: '2027-02-03', a: 11, c: 'Abonnements', sub: true } } };
   assert.equal(C.lastKept(S, eau, M), M); assert.equal(C.lastKept(S, mus, M), '2027-02');
   const end = C.view(S, M).end; eau.to = C.lastKept(S, eau, M); assert.equal(C.view(S, M).end, end); assert.ok(!C.monthLines(S, '2027-02').some(l => l.item.id === 'eau'));
+});
+
+test('compte conso : choisir une catégorie enlève « à catégoriser », et se défait', () => {
+  const t = { id: '1', c: 'bo', d: '2027-01-08', b: '2027-01-08', a: -5, n: 'CB KIOSQUE' }, S = { items: [], months: {}, config: {}, conso: { '2027-01': { e: { b1: { d: t.d, a: 5, c: 'Autre', q: true, n: 'Kiosque', tx: ['1'], ok: true } } } } };
+  const l = T.attach(S, [t], t, { cat: 'Journaux' }, { m: '2027-01', conso: true, cfg: {} });
+  assert.deepEqual(l.map(c => [c.at.at(-1), c.v, c.old]), [['c', 'Journaux', 'Autre'], ['q', undefined, true], ['KIOSQUE', { c: 'Journaux', n: 'Kiosque' }, undefined]]);
 });

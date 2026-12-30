@@ -62,7 +62,7 @@ export function detach(S, txs, t, cfg = {}) {
 export function attach(S, txs, t, to, { m, conso, cfg = {} }) {
   const a = Math.abs(t.a), own = owners(S, t.id), out = [], lib = t.lib ? { lib: t.lib } : {}, unhide = t.l === 'no' ? [mark(t, 'l')] : [], log = forget(S, t, cfg.auto), one = own.length === 1 ? own[0] : null;
   // Seule la catégorie change : l'achat ou la dépense isolée reste en place
-  if (to.cat && conso && one?.k === 'buy' && !one.e.sub) return [buy(S, one.m, one.id, to.cat, 'c'), ...log, ...rule(t, cfg, { c: to.cat, n: one.e.n || R.niceName(t) })];
+  if (to.cat && conso && one?.k === 'buy' && !one.e.sub) return [buy(S, one.m, one.id, to.cat, 'c'), ...(one.e.q ? [buy(S, one.m, one.id, undefined, 'q')] : []), ...log, ...rule(t, cfg, { c: to.cat, n: R.niceName(t) })];
   if (to.cat && !conso && one && born(one, t)) return [{ doc: ['items', one.id], at: ['cat'], v: to.cat, old: one.item.cat }, ...log, ...rule(t, cfg, { c: to.cat })];
   out.push(...free(S, t, new Map(txs.map(x => [x.id, x]))), ...unhide, ...log);
   const at = noon(t.d), id = `b${t.id}`;
@@ -97,7 +97,7 @@ export function subscribe(S, txs, { t, ref }, { amount, ...it }, { id, m, conso,
   // Notée à la main, ou reliée après coup : elle garde sa place, un remboursement peut s'y rapporter
   if (o && !(t && o.id === `b${t.id}`)) {
     const learn = t ? rule(t, cfg, { i: o.id }) : [];
-    if (o.k === 'buy') return [{ doc: ['items', o.id], at: [], v: line(o.m, { acc: 'conso' }) }, buy(S, o.m, o.id, { ...without(o.e, 'lib'), n: it.name, c: it.cat, s: it.ess ?? null, sub: true }), ...named, ...learn];
+    if (o.k === 'buy') return [{ doc: ['items', o.id], at: [], v: line(o.m, { acc: 'conso' }) }, buy(S, o.m, o.id, { ...without(o.e, 'lib', 'q'), n: it.name, c: it.cat, s: it.ess ?? null, sub: true }), ...named, ...learn];
     const real = C.amountAt(o.item, o.m, S.months[o.m]), own = S.months[o.m]?.amt?.[o.id], keep = o.d && !same(real, amount) ? real : undefined;
     return [{ doc: ['items', o.id], at: [], v: line(o.m, { order: o.item.order ?? Date.now() }), old: without(o.item, 'id') }, ...(keep !== own ? [put(S, o.m, ['amt', o.id], keep)] : []), ...(o.d?.lib ? [put(S, o.m, ['done', o.id, 'lib'])] : []), ...named, ...learn];
   }
@@ -115,10 +115,13 @@ export const ignore = (S, txs, t, cfg = {}) => [...(owners(S, t.id).length ? det
 /** Remise dans la liste, elle n'est jamais pointée toute seule */
 export const recall = t => [mark(t, 'l', 'a')];
 
-/** Opération d'avant le premier mois : on note seulement son type. Aucun mois ne change, mais l'appli reconnaîtra les suivantes. to absent : on efface. */
+/** Achat d'avant le premier mois : son nom et sa catégorie, sans changer aucun mois. cat ou lib absent : inchangé. */
+export const retouch = (S, t, { cat, lib }, cfg = {}) => [...(cat ? classify(S, t, { cat }, cfg) : []), ...(lib == null ? [] : [mark(t, 'lib', lib || undefined)])];
+
+/** Opération d'avant le premier mois : on note seulement son type. ok : choisi depuis que le dernier mois avant l'appli est à catégoriser à la main (voir past). Aucun mois ne change, mais l'appli reconnaîtra les suivantes. to absent : on efface. */
 export function classify(S, t, to, cfg = {}) {
   const it = to?.id && S.items.find(i => i.id === to.id), learn = to?.cat ? { c: to.cat, n: R.niceName(t) } : it && it.kind !== 'savings' && it.id !== C.consoItem(S)?.id ? { i: it.id } : undefined;
-  return [mark(t, 'k', to ? (to.cat ? { c: to.cat } : { i: to.id }) : undefined), ...(t.l === 'no' ? [mark(t, 'l')] : []), ...(learn || !to ? rule(t, cfg, learn) : [])];
+  return [mark(t, 'k', to ? { ...(to.cat ? { c: to.cat } : { i: to.id }), ok: 1 } : undefined), ...(t.l === 'no' ? [mark(t, 'l')] : []), ...(learn || !to ? rule(t, cfg, learn) : [])];
 }
 
 /** Choix possibles, les plus proches d'abord : [{ to, name, cat, amount, m, done, item, s }]. m absent : opération d'avant l'appli. */

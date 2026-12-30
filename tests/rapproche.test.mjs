@@ -141,3 +141,10 @@ test('solde de la banque : une rentrée hors salaire n’ajoute rien à la fin d
   // Arrivée : elle est dans le solde, une seule fois
   assert.equal(live(S, [t('cc', '2027-01-19', 90, 'VIR PRIME')], { bal: 1590 }).end, C.r2(v0 + 90));
 });
+
+test('compte conso : une vraie dépense est comptée même sans catégorie connue, un virement inconnu se vérifie', () => {
+  const bank = { boursorama: { state: 'ok', accounts: [{ id: 'bo', type: 'CACC', name: 'Compte' }] } }, S = { items: [], months: {}, config: {}, conso: { '2027-01': { e: { h: { d: '2027-01-08', a: 10, c: 'Restos', n: '', at: 1 } } } } };
+  const T = (id, a, n, d = '2027-01-08') => ({ id, c: 'bo', d, b: d, a, n });
+  const l = R.propose(S, [T('1', -5, 'CB KIOSQUE', '2027-01-20'), T('2', -20, 'CB CARREFOUR'), T('3', -50, 'VIR INCONNU', '2027-01-20'), T('4', -10.5, 'CB BISTROT'), T('5', -80, 'CB JARDIN')], { bank, rules: { JARDIN: { c: 'Jardin', n: 'Jardin' } } }, '2027-01-21');
+  assert.deepEqual(l.map(p => [p.txs[0].id, p.kind, p.sure, !!p.q]).sort(), [['1', 'new', true, true], ['2', 'new', true, true], ['3', 'new', false, true], ['4', 'new', false, true], ['5', 'new', true, false]]);
+});
