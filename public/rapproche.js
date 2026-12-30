@@ -106,7 +106,7 @@ export function followed(txs, role) {
  */
 export function propose(S, txs, { bank, chosen, rules = {}, names }, today = C.isoDay()) {
   const role = roles(bank, chosen), done = used(S), first = C.firstMonth(S, today.slice(0, 7)), last = C.add(today.slice(0, 7), 1), out = [];
-  const all = followed(txs, role), pair = pairs(all, role), free = t => !done.has(t.id) && t.l !== 'no', of = (t, r) => role[t.c] === r;
+  const all = followed(txs, role), pair = pairs(all, role), free = t => !done.has(t.id) && t.l !== 'no' && !(t.pm < first), of = (t, r) => role[t.c] === r;
   const other = t => pair.has(t.id) ? role[pair.get(t.id).c] : null;
   const taken = new Set(), take = p => { p.txs.forEach(t => taken.add(t.id)); out.push(p); };
   const at = x => C.isoDay(new Date(x.at)), byId = new Map(txs.map(t => [t.id, t])), potOf = potFinder(pair, role, rules, names);
@@ -201,19 +201,19 @@ export function propose(S, txs, { bank, chosen, rules = {}, names }, today = C.i
   }
 
   /* Compte conso : abonnements, puis achats déjà saisis, puis achats à créer */
-  const buys = [], cons = all.filter(t => of(t, 'conso') && free(t) && ym(t.d) >= first && !other(t));
+  const buys = [], cons = all.filter(t => of(t, 'conso') && free(t) && cyc(t.d) >= first && !other(t));
   const subs = [], sTaken = new Set();
-  for (const t of cons.filter(t => t.a < 0)) for (const m of [ym(t.d), C.add(ym(t.d), -1), C.add(ym(t.d), 1)]) {
+  for (const t of cons.filter(t => t.a < 0)) for (const [m, c0] of [0, -1, 1].map(n => [C.add(cyc(t.d), n), cyc(t.d)])) {
     if (m < first) continue;
     for (const l of C.consoSubs(S, m)) {
       if (l.skip || l.done?.tx) continue;
       const a = -t.a, rule = rules[labelKey(t.n)]?.i === l.item.id, name = nameFit(l.item.name, t.n), exact = same(a, l.amount), near = Math.abs(a - l.amount) <= Math.max(2, l.amount * .35);
       const h = C.habit(S, l.item, m), far = l.done ? gap(l.done.d, t.d) : h ? gap(h.date, t.d) : null, known = rule || name > 0;
       // Déjà pointé, ou d'un autre mois : seulement si les dates sont proches
-      if (l.done ? far > 10 : m !== ym(t.d) && !(far != null && far <= 6)) continue;
+      if (l.done ? far > 10 : m !== c0 && !(far != null && far <= 6)) continue;
       // Sans nom reconnu, il faut le montant exact, et une date qui ne dit pas le contraire
       if (!(known ? near : exact && (far == null || far <= 4))) continue;
-      subs.push({ t, m, l, known, k: `${m}|${l.item.id}`, s: (rule ? 6 : 0) + name * 3 + (exact ? 3 : 0) + (l.done ? 2 : 0) + (far == null ? 0 : far <= 4 ? 2 : -far / 10) + (m === ym(t.d) ? 1 : 0), sure: rule || (exact && (name > 0 || !!l.done)) });
+      subs.push({ t, m, l, known, k: `${m}|${l.item.id}`, s: (rule ? 6 : 0) + name * 3 + (exact ? 3 : 0) + (l.done ? 2 : 0) + (far == null ? 0 : far <= 4 ? 2 : -far / 10) + (m === c0 ? 1 : 0), sure: rule || (exact && (name > 0 || !!l.done)) });
     }
   }
   subs.sort((x, y) => y.s - x.s);
@@ -223,7 +223,7 @@ export function propose(S, txs, { bank, chosen, rules = {}, names }, today = C.i
     sTaken.add(c.k); take({ kind: 'sub', txs: [c.t], m: c.m, item: c.l.item, name: c.l.item.name, amount: c.l.amount, real: -c.t.a, done: c.l.done, sure: c.sure && !rival });
   } };
   takeSubs(true);
-  for (const t of cons.filter(t => t.a < 0)) for (const m of new Set([ym(C.addDays(t.d, -7)), ym(t.d), ym(C.addDays(t.d, 3))])) for (const [id, e] of Object.entries(S.conso?.[m]?.e ?? {})) {
+  for (const t of cons.filter(t => t.a < 0)) for (const m of [-1, 0, 1].map(n => C.add(ym(t.d), n))) for (const [id, e] of Object.entries(S.conso?.[m]?.e ?? {})) {
     const n = C.daysBetween(e.d, t.d); if (e.tx || e.sub || taken.has(t.id) || !same(e.a, -t.a) || n < -3 || n > 7) continue;
     buys.push({ t, m, id, e, s: (e.n && nameHit(e.n, t.n) ? 5 : 0) - Math.abs(n) / 2 });
   }
@@ -234,15 +234,24 @@ export function propose(S, txs, { bank, chosen, rules = {}, names }, today = C.i
     eTaken.add(b.id); take({ kind: 'buy', txs: [b.t], m: b.m, id: b.id, e: b.e, name: b.e.n || b.e.c, amount: b.e.a, sure: !rival });
   }
   takeSubs(false);
-  for (const t of cons) if (!taken.has(t.id)) { if (t.a > 0) take({ kind: 'other', txs: [t], m: ym(t.d), refund: true, sure: false }); else {
-    const g = guessCat(t, S, rules), twin = [ym(C.addDays(t.d, -4)), ym(C.addDays(t.d, 4))].some(m => Object.values(S.conso?.[m]?.e ?? {}).some(e => !e.tx && !e.sub && gap(e.d, t.d) <= 4 && Math.abs(e.a + t.a) <= Math.max(1, e.a * .2)));
+  for (const t of cons) if (!taken.has(t.id)) { if (t.a > 0) take({ kind: 'other', txs: [t], m: cyc(t.d), refund: true, sure: false }); else {
+    // Une opération datée d'avant l'appli se catégorise à la main, même si son nom est connu
+    const mine = t.k?.ok && t.k.c, g0 = guessCat(t, S, rules), g = mine ? { ...g0, c: mine, known: true } : ym(t.d) < first ? { ...g0, known: false } : g0, twin = [-1, 0, 1].map(n => C.add(ym(t.d), n)).some(m => Object.values(S.conso?.[m]?.e ?? {}).some(e => !e.tx && !e.sub && gap(e.d, t.d) <= 4 && Math.abs(e.a + t.a) <= Math.max(1, e.a * .2)));
     // Un achat saisi à la main lui ressemble : c'est peut-être le même, au montant près.
     // Sinon c'est une vraie dépense, comptée même si sa catégorie reste à choisir (q). Un virement inconnu se vérifie : il peut aller vers un autre compte.
-    take({ kind: 'new', txs: [t], m: ym(t.d), c: g.c, ...(!g.known && { q: true }), name: g.n || niceName(t), amount: -t.a, sure: (g.known || g.c !== 'Autre' || !/^VIR(EMENT)?\b/.test(plain(t.n))) && !twin });
+    take({ kind: 'new', txs: [t], m: cyc(t.d), c: g.c, ...(!g.known && { q: true }), name: g.n || niceName(t), amount: -t.a, sure: (g.known || g.c !== 'Autre' || !/^VIR(EMENT)?\b/.test(plain(t.n))) && !twin });
   } }
 
   for (const p of out) if (p.txs.some(t => t.l === 'a')) p.sure = false;
   return out.sort((x, y) => (x.txs[0]?.d ?? '9') < (y.txs[0]?.d ?? '9') ? -1 : 1);
+}
+
+/** Mois où compte une dépense, sur les deux comptes : dès que le salaire du mois suivant est arrivé, c'est ce mois-là. Rend une fonction d'une opération ou d'une date.
+    pm, noté avec l'opération : mois d'avant l'appli choisi à la main. */
+export function monthly(S, txs) {
+  const sal = S.items.find(i => i.kind === 'salary'), by = new Map(txs.map(t => [t.id, t])), start = {};
+  if (sal) for (const [m, mo] of Object.entries(S.months)) { const d = mo.done?.[sal.id]; if (d) start[m] = by.get(d.tx?.[0])?.d ?? C.isoDay(new Date(d.at)); }
+  return x => { if (x.pm) return x.pm; const d = x.d ?? x, n = C.add(ym(d), 1); return start[n] && d >= start[n] ? n : ym(d); };
 }
 
 const LAG = 5; // jours pendant lesquels une opération pointée à la main peut manquer à la banque

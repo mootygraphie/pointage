@@ -133,12 +133,14 @@ export function next(S, txs, { bank, chosen, rules = {}, props = [] }, today = C
 /** Dépenses du mois encore à passer dont l'appli ne connaît pas le jour */
 export const undated = (S, m) => [...C.monthLines(S, m), ...C.consoSubs(S, m)].filter(l => !l.done && !l.skip && l.item.dir !== 'in' && l.amount && !C.habit(S, l.item, m));
 
+/** Mois où un mouvement du compte conso est compté : celui de l'achat qui le porte, sinon celui que donne la règle du salaire (monthly) */
+export const monthOf = (x, at = y => y.d.slice(0, 7)) => ['buy', 'back'].includes(x.ref?.k) ? x.ref.m : at(x.tx ?? x);
 /**
  * Dépenses du compte conso d'un mois d'avant l'appli, telles que la banque les donne. list : mouvements passés (past).
  * Un achat noté à la main et la même opération à la banque ne comptent qu'une fois. off : ignorées, ins : argent reçu, aucun des deux n'est compté.
  */
-export function oldMonth(list, m) {
-  const mine = list.filter(x => x.acc === 'conso' && x.d.slice(0, 7) === m), off = mine.filter(x => x.st === 'no'), on = mine.filter(x => x.st !== 'no'), used = new Set();
+export function oldMonth(list, m, at) {
+  const mine = list.filter(x => x.acc === 'conso' && monthOf(x, at) === m), off = mine.filter(x => x.st === 'no'), on = mine.filter(x => x.st !== 'no'), used = new Set();
   // La banque peut dater l'achat du mois suivant : on cherche dans toute la liste, ignorées comprises
   const twin = h => { const b = list.find(x => x.tx && x.acc === 'conso' && !used.has(x.id) && near(x.a, h.a, .005) && C.daysBetween(h.d, x.d) >= -3 && C.daysBetween(h.d, x.d) <= 7); if (b) used.add(b.id); return !!b; };
   const outs = on.filter(x => x.a < 0).filter(x => x.tx || !twin(x)).map(x => ({ ...x, net: C.r2(-x.a - (x.back ?? 0)) }));

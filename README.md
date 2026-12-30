@@ -42,7 +42,9 @@ Un abonnement payé avec le compte conso est une ligne de `items` avec `acc: 'co
 
 L'écran Conso range les dépenses du mois par catégorie, avec la part de chacune, abonnements compris. Une opération de la banque est comptée dès sa lecture. Si son nom n'a pas encore de catégorie retenue (`config/bank.rules`), elle attend dans « À catégoriser » (`conso.e.q`), avec une proposition à valider d'un appui. Une catégorie ajoutée existe tant qu'une dépense la porte.
 
-Conso suit le mois du calendrier (`homeOf`). Avant le premier mois de l'appli, il montre les opérations de la banque sans toucher à aucun budget (`oldMonth` dans `mouvements.js`). Le dernier de ces mois se catégorise entièrement à la main : seul un choix marqué `ok` dans `bankTx.k` y compte, un choix plus ancien devient une proposition.
+Le salaire fait passer au mois suivant, sur les deux comptes (`monthly` dans `rapproche.js`) : une dépense faite dès son arrivée compte dans ce mois. La date est celle de l'achat quand la banque la donne. Avant le premier mois de l'appli, Conso montre les opérations de la banque sans toucher à aucun budget (`oldMonth` dans `mouvements.js`). Elles se catégorisent à la main : seul un choix marqué `ok` dans `bankTx.k` compte, un choix plus ancien devient une proposition. `bankTx.pm` garde le mois d'avant l'appli choisi à la main.
+
+Une dépense payée peut compter le mois d'avant ou d'après sa date (`spots` et `shift` dans `rattache.js`) : elle change de mois sans être copiée, sa date et les soldes restent les mêmes. Pas au-delà, car la fin de mois ne regarde que les mois voisins.
 
 ## Liaison bancaire (lecture seule)
 `functions/` lit les comptes par Enable Banking, sans aucune fonction de paiement. `banque.sh`, lancé dans Google Cloud Shell, contrôle l'offre Blaze et la clé, range la clé dans Secret Manager puis met le serveur en ligne. GitHub ne déploie que le site, pas ce serveur. Tests : `tests/banque.test.mjs`, sans réseau.

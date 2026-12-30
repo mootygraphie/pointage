@@ -240,16 +240,15 @@ function core() {
   if (k !== coreKey) { coreKey = k; a.querySelector('span').innerHTML = orb(kind, h.state, p); }
 }
 // Toucher la rubrique déjà ouverte ramène en haut, au mois en cours
-document.querySelector('nav').addEventListener('click', e => { const a = e.target.closest('a'); if (a && a.hash === '#' + tab() && S.items.length) { cur = homeOf(tab()); render(); scrollTo({ top: 0, behavior: 'smooth' }); } });
+document.querySelector('nav').addEventListener('click', e => { const a = e.target.closest('a'); if (a && a.hash === '#' + tab() && S.items.length) { cur = startMonth(); render(); scrollTo({ top: 0, behavior: 'smooth' }); } });
 
-let lastStars = null, lastView = '', lastHome = {};
+let lastStars = null, lastView = '';
 function render() {
   if (turning) return; found = null; S.live = null; S.live = Object.keys(bank).length ? liveNow() : null;
   if (!S.items.length) { $('#main').innerHTML = welcome(); return; }
-  const at = tab(), home = homeOf(at);
-  // Conso et Courant n'ont pas toujours le même mois en cours : d'un écran à l'autre, on reste sur « en cours »
-  if (cur == null || (cur === lastHome.m && (at === 'conso' || lastHome.at === 'conso')) || cur < lowOf(at)) cur = home;
-  lastHome = { m: home, at }; core(); fillBox();
+  // Seul Conso remonte avant le premier mois : ailleurs, on revient au mois en cours
+  if (cur == null || cur < lowOf(tab())) cur = startMonth();
+  core(); fillBox();
   const [n] = doneCount(cur); if (lastStars?.m === cur && n > lastStars.n && lastStars.k === S.items.length) burst(); lastStars = { m: cur, n, k: S.items.length };
   document.querySelectorAll('nav a').forEach(a => a.hash === '#' + tab() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const seen = new Map([...document.querySelectorAll('details[data-k]')].map(d => [d.dataset.k, d.open])), f = document.activeElement?.id, y = scrollY;
@@ -440,7 +439,7 @@ const dayName = (d, o) => new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(
 /** Achat créé quand on pointe un abonnement */
 const subBuy = (it, a, d, x = {}) => ({ d, a, c: it.cat, n: it.name, at: Date.now(), ok: true, s: it.ess ?? null, sub: true, ...x });
 /** Jour d'un pointage à la main : aujourd'hui, sinon le jour prévu quand on regarde un autre mois */
-const subDay = (it, m) => { const t = C.isoDay(), h = C.habit(S, it, m)?.date; return t.startsWith(m) ? t : h?.startsWith(m) ? h : m < t ? `${m}-${C.daysIn(m)}` : `${m}-01`; };
+const subDay = (it, m) => { const t = C.isoDay(), h = C.habit(S, it, m)?.date; return payM()(t) === m ? t : h?.startsWith(m) ? h : m < t ? `${m}-${C.daysIn(m)}` : `${m}-01`; };
 const dayShort = d => dayName(d, { day: 'numeric', month: 'long' });
 function subRow({ item: i, amount, done, nth, when }) {
   const bits = [nth && `mensualité ${nth} sur ${i.count}`, done ? `payé le ${dayShort(done.d)}` : when ? `${when.sure ? 'prévu le' : 'prévu vers le'} ${dayName(when.date, when.date.startsWith(cur) ? { day: 'numeric' } : { day: 'numeric', month: 'long' })}` : 'prévu, pas encore passé'].filter(Boolean);
@@ -466,13 +465,11 @@ function consoFirst() {
   const role = R.roles(bank, rolesNow()), first = C.firstMonth(S, C.nowMonth());
   return bankTx.filter(t => role[t.c] === 'conso' && t.a < 0).reduce((m, t) => t.d.slice(0, 7) < m ? t.d.slice(0, 7) : m, first);
 }
-/** Mois affiché d'office. Conso suit le calendrier, car c'est au jour de l'achat que la banque le range ; Courant passe au mois suivant dès le salaire. */
-const homeOf = t => { if (t !== 'conso') return startMonth(); const now = C.nowMonth(), low = consoFirst(); return now < low ? low : now; };
 const lowOf = t => t === 'conso' ? consoFirst() : C.firstMonth(S, cur);
 
 /** Mois d'avant l'appli : les vraies dépenses, sans budget */
 function consoOld() {
-  const all = pastAll(), v = V.oldMonth(all, cur), real = cur === homeOf('conso') ? lead('conso') : null, month = mName(cur, { month: 'long' });
+  const all = pastAll(), v = V.oldMonth(all, cur, payM()), real = null, month = mName(cur, { month: 'long' });
   shown = new Map(all.map(x => [x.id, x]));
   const un = v.outs.filter(x => x.ask), secs = [...byCat(v.outs.filter(x => !x.ask).map(x => [x.cat, x]))].map(([c, l]) => ({ c, n: l.length, sum: C.r2(l.reduce((s, x) => s + x.net, 0)), body: l.map(oldRow).join('') }));
   return `<div class="hero pad">${acctBar('Compte Conso', 'conso')}<div class="acct">${real ? bigSum(real) : `<p>Dépensé en ${month}</p><strong class="num" id="cSpent">${eur(v.spent)}</strong>`}</div>
@@ -493,9 +490,11 @@ function consoPage() {
   if (cur < C.firstMonth(S, cur)) return consoOld();
   const v = C.conso(S, cur), it = C.consoItem(S), pc = C.pace(S, cur), mine = new Set(v.subs.map(l => l.item.id)), ask = v.list.filter(e => e.q), buys = v.list.filter(e => !e.q && !(e.sub && mine.has(e.id)));
   const has = v.budget != null, over = has && v.left < 0, linked = !!V.account(bank, R.roles(bank, rolesNow()), 'conso');
-  const real = cur === homeOf('conso') ? lead('conso') : null, left = `<strong class="num ${over ? 'neg' : ''}" id="cLeft">${eur(has ? Math.abs(v.left) : v.spent)}</strong>`, name = has ? `${over ? 'Dépassement' : 'Il te reste'} sur ${eur(v.budget)}` : 'Dépensé';
-  const all = pastAll(); shown = new Map(all.map(x => [x.id, x]));
-  const un = all.filter(x => x.acc === 'conso' && x.d.startsWith(cur) && loose(x));
+  const real = cur === startMonth() ? lead('conso') : null, left = `<strong class="num ${over ? 'neg' : ''}" id="cLeft">${eur(has ? Math.abs(v.left) : v.spent)}</strong>`, name = has ? `${over ? 'Dépassement' : 'Il te reste'} sur ${eur(v.budget)}` : 'Dépensé';
+  const all = pastAll(), at = payM(), first = C.firstMonth(S, cur); shown = new Map(all.map(x => [x.id, x]));
+  const here = all.filter(x => x.acc === 'conso' && V.monthOf(x, at) === cur), un = here.filter(loose), gone = here.filter(x => x.st === 'no');
+  // Le mois d'avant l'appli reste à portée de main
+  const prev = C.add(cur, -1), back = cur === first ? V.oldMonth(all, prev, at) : null, wait = back?.outs.filter(x => x.ask).length ?? 0;
   // Par catégorie : ce qui est encore prévu d'abord, puis ce qui est passé, le plus récent en haut
   const subs = v.subs.filter(l => !l.skip).map(l => ({ ...l, done: l.done && (v.list.find(e => e.id === l.item.id) ?? l.done), when: C.habit(S, l.item, cur) })), g = byCat([...subs.map(l => [l.done?.c ?? l.item.cat, { l }]), ...buys.map(e => [e.c, { e }])]);
   if (!g.has('Abonnements')) g.set('Abonnements', []);
@@ -511,11 +510,12 @@ function consoPage() {
     ${pc == null ? `<div><span>Achats</span><b class="num">${buys.length + ask.length}</b></div>` : `<div><span>${pc < 0 ? 'Au-dessus du rythme' : 'Sous le rythme'}</span><b class="num ${pc < 0 ? 'neg' : ''}">${eur(Math.abs(pc))}</b></div>`}</div></div>
     ${it && has ? `<button class="start" data-a="edit" data-id="${esc(it.id)}"><span>Budget du mois, « ${esc(it.name)} »</span><strong>${eur(v.budget)}</strong>${ai('pen')}</button>` : '<button class="start pink" data-a="link">Choisir mon budget</button>'}</div>
   <div class="pad home"><div class="quick"><button data-a="scan">${ico(SCAN)}<span>Scanner un ticket</span></button><button data-a="wero">${ico(WERO)}<span>Préparer un Wero</span></button><button class="link" data-a="scanFile">Ticket déjà en photo ? Choisir dans mes photos</button></div>
+    ${back?.outs.length ? `<div class="warn"><span>${wait ? `${plural(wait, ...ASK)} en ${esc(mName(prev, { month: 'long' }))}` : `Tes dépenses de ${esc(mName(prev, { month: 'long' }))}`}</span><button data-a="go" data-n="-1">Voir</button></div>` : ''}
     ${looseCard(un, un.every(x => x.ask) ? ASK : null)}${waitCard(real)}${shares(secs, C.r2(ask.reduce((s, e) => s + (e.net ?? e.a), 0)), v.real)}
     <div class="top"><h2>Par catégorie</h2><button class="link" id="allBtn" data-a="all">Tout ouvrir</button>${ADD}</div>
     ${catFolds(secs, v.real)}
     ${v.refs.length ? `<section class="card moves refs"><h3>Remboursements reçus</h3>${v.refs.map(e => `<div class="mv plus">${icon('Rentrées')}<button class="who" data-a="lib" data-k="${esc(e.tx[0])}">${esc(onlyTx(e)?.lib || e.n)}<small>${esc(`${dayShort(e.d)} · rembourse ${e.rb.n}`)}</small></button><span class="num in">+ ${eur(e.a)}</span></div>`).join('')}</section>` : ''}
-    <p class="note foot">Ces achats ne changent pas ton solde principal : le virement vers ce compte y est déjà compté.</p></div>`;
+    ${gone.length ? `<button class="link offs" data-a="mvOffs" aria-expanded="${mv.no}">${mv.no ? 'Masquer les ignorées' : plural(gone.length, 'opération ignorée', 'opérations ignorées')}</button>${mv.no ? `<section class="card moves">${moveDays(gone)}</section>` : ''}` : ''}<p class="note foot">Ces achats ne changent pas ton solde principal : le virement vers ce compte y est déjà compté.</p></div>`;
 }
 
 /* ---------- Têtes d'écran ---------- */
@@ -528,7 +528,7 @@ const lead = want => { const a = V.account(bank, R.roles(bank, rolesNow()), want
 const bankOf = want => B.BANKS[V.account(bank, R.roles(bank, rolesNow()), want)?.bank ?? (want === 'conso' ? 'boursorama' : 'bp')];
 const readAt = t => { const d = new Date(t), day = C.isoDay(d), h = d.toLocaleTimeString('fr-FR', { hour: 'numeric', minute: '2-digit' }).replace(':', ' h ').replace(' h 00', ' h'); return day === C.isoDay() ? `lu à ${h}` : `lu le ${dayName(day, { day: 'numeric', month: 'long' })} à ${h}`; };
 const bigSum = (a, more = '') => `<p>Sur le compte${a.seen ? `, ${readAt(a.seen)}` : ''}</p><strong class="num ${a.bal < 0 ? 'neg' : ''}">${eur(a.bal)}</strong>${a.wait ? `<p>${eur(a.wait)} en attente déjà déduits</p>` : ''}${more ? `<p>${more}</p>` : ''}`;
-const acctBar = (t, want) => `<div class="abar"><div><h1>${t}</h1><p>${bankOf(want)}, ${esc(mName(cur))}</p></div><button data-a="go" data-n="-1" id="mPrev" aria-label="Mois précédent"${cur <= lowOf(want) ? ' disabled' : ''}>${BACK}</button><button data-a="go" data-n="1" id="mNext" aria-label="Mois suivant">${FORTH}</button><button data-a="settings" class="gr" aria-label="Réglages">${GEAR}</button>${cur !== homeOf(want) ? '<button class="link" data-a="today">Revenir au mois en cours</button>' : ''}</div>`;
+const acctBar = (t, want) => `<div class="abar"><div><h1>${t}</h1><p>${bankOf(want)}, ${esc(mName(cur))}</p></div><button data-a="go" data-n="-1" id="mPrev" aria-label="Mois précédent"${cur <= lowOf(want) ? ' disabled' : ''}>${BACK}</button><button data-a="go" data-n="1" id="mNext" aria-label="Mois suivant">${FORTH}</button><button data-a="settings" class="gr" aria-label="Réglages">${GEAR}</button>${cur !== startMonth() ? '<button class="link" data-a="today">Revenir au mois en cours</button>' : ''}</div>`;
 
 /** Un seul bouton Ajouter, le même partout */
 function addDlg() {
@@ -1072,6 +1072,8 @@ function reviewOne(p) {
 }
 
 /* ---------- Rattacher un mouvement passé à un type de dépense ---------- */
+/** Mois où compte une opération ou une date, d'après l'arrivée du salaire */
+const payM = () => R.monthly(S, bankTx);
 const isConso = t => R.roles(bank, rolesNow())[t.c] === 'conso', isOld = t => t.d.slice(0, 7) < C.firstMonth(S, C.nowMonth()) && !T.owners(S, t.id).length && !finds().list.some(p => p.txs.some(x => x.id === t.id));
 /** Écrit une liste de changements en une seule fois. Rend de quoi tout remettre comme avant. */
 function change(list) {
@@ -1091,6 +1093,7 @@ function said(text, undo, list) {
   if (list && finds().list.length > 1) { rvNote = { text, undo }; found = null; reviewDlg(); } else { dlg.close(); toast(text, undo); }
 }
 function link(t, to, m, list) {
+  if (isConso(t)) m = payM()(t);
   const old = isOld(t), name = to.cat ?? (to.buy ? C.buyName(S.conso[to.m].e[to.buy]) : S.items.find(i => i.id === to.id).name);
   const undo = change(old ? T.classify(S, t, to, bankCfg) : T.attach(S, bankTx, t, to, { m, conso: isConso(t), cfg: bankCfg })); navigator.vibrate?.(12);
   said(`Rattachée à « ${name} ».`, undo, list);
@@ -1127,7 +1130,7 @@ function typeDlg(t, { m, back = null, list = false, off = null }) {
 const ABO = 'En faire un abonnement', ABOSUB = 'Elle reviendra tous les mois', aboRow = id => sRow(`id="${id}"`, icon('Abonnements'), ABO, ABOSUB);
 /** Une dépense « pas prévue » devient un abonnement. x : { t } opération de la banque ou { ref } dépense notée à la main, avec name, a (payé) et d (jour) */
 function aboDlg(x, { m, back = null, list = false }) {
-  let ew; const { t } = x, old = !!t && isOld(t), conso = t ? isConso(t) : x.ref.k === 'buy', from = T.oneOff(S, x)?.m ?? (conso && !old ? t.d.slice(0, 7) : m), next = old ? from : C.add(from, 1);
+  let ew; const { t } = x, old = !!t && isOld(t), conso = t ? isConso(t) : x.ref.k === 'buy', from = T.oneOff(S, x)?.m ?? (conso && !old ? payM()(t) : m), next = old ? from : C.add(from, 1);
   openDlg(`${shead('Nouvel abonnement')}${common({ name: x.name })}${money('fA', 'Montant chaque mois', x.a)}${catGroup({ cat: 'Abonnements', day: +x.d.slice(8) })}${essBox(false)}<p class="note" id="abN"></p>${foot('Créer l’abonnement')}`, () => {
     const c = readCommon(), a = amt('fA'); if (typeof c === 'string') return c;
     if (!(a > 0)) return 'Indique un montant supérieur à zéro.';
@@ -1153,7 +1156,7 @@ function rbDlg(x, { m, back = null, list = false, n = 20 } = {}) {
   if ($('#rbMore')) $('#rbMore').onclick = () => rbDlg(x, { m, back, list, n: n + 40 });
   form.querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
     const y = l[b.dataset.i], [r, e] = paid ? [y, x] : [x, y], t = r.tx, p = t && finds().list.find(p => p.txs.some(z => z.id === t.id)), f = C.firstMonth(S, C.nowMonth());
-    const undo = change(T.refund(S, bankTx, r, e, { m: p?.m ?? (t && t.d.slice(0, 7) > f ? t.d.slice(0, 7) : f), conso: !!t && isConso(t), old: !!t && isOld(t), cfg: bankCfg })); navigator.vibrate?.(12);
+    const undo = change(T.refund(S, bankTx, r, e, { m: p?.m ?? (t && payM()(t) > f ? payM()(t) : f), conso: !!t && isConso(t), old: !!t && isOld(t), cfg: bankCfg })); navigator.vibrate?.(12);
     said(`${eur(r.a)} liés à « ${e.name} ».`, undo, list);
   });
 }
@@ -1179,7 +1182,7 @@ const CB = { main: 'Compte courant', conso: 'Compte conso' };
 function cardDlg({ m = cur, id, buy, x }) {
   x = x ? pastAll().find(y => y.id === x.id) ?? x : pastAll().find(y => y.ref?.id === (id ?? buy) && y.ref.m === m);
   const all = finds().list, t = x?.tx, own = t ? T.owners(S, t.id) : [], o = own[0], old = !!t && isOld(t), ref = x?.ref ?? (id ? { k: 'done', id, m } : buy ? { k: 'buy', id: buy, m } : null);
-  if (ref) m = ref.m; else { const first = C.firstMonth(S, C.nowMonth()); m = o?.m ?? (!t || t.d.slice(0, 7) < first ? first : t.d.slice(0, 7)); }
+  if (ref) m = ref.m; else { const first = C.firstMonth(S, C.nowMonth()); m = o?.m ?? (!t || payM()(t) < first ? first : payM()(t)); }
   const line = ref && [...C.monthLines(S, m), ...C.consoSubs(S, m)].find(y => y.item.id === ref.id), l = line && line.item.kind !== 'salary' ? line : null, i = l?.item, sub = !!i && C.isSub(i), e = ref && !line ? S.conso[m]?.e?.[ref.id] : null;
   if (!x && !l && !e) return;
   const p = t && x.st === 'todo' && all.find(p => p.txs.some(y => y.id === t.id)), spent = !!x && T.isPaid(x), gain = !!x && !x.rb && x.st !== 'no' && T.isRefund(S, x, all), off = x?.st === 'no', can = !!t && !p && !x.rb && (t.a < 0 || !isConso(t)), linked = !!t && !x.rb && (own.length > 0 || (old && x.known)), early = old && !!t && isConso(t) && t.a < 0 && !off, loose = can && !off && !linked && !early;
@@ -1201,7 +1204,8 @@ function cardDlg({ m = cur, id, buy, x }) {
     skip && (l.done || rest || gain) ? sRow('id="cSkip"', ai('skip'), 'Pas ce mois-ci', '', '') : '',
     x?.rb ? sRow('id="cUn"', ai('unlink'), 'Ne plus lier', old || (t && isConso(t)) ? '' : 'Elle redeviendra une rentrée ordinaire', '') : '', linked && !can ? sRow('id="cOff"', ai('unlink'), 'Détacher', 'Elle reviendra dans « À vérifier »', '') : '',
     t && !off && !loose ? sRow('id="cIgn"', ai('hide'), 'Ignorer', 'Elle ne comptera nulle part', '') : '', bankRow(t)];
-  openDlg(`${face({ cat, name, a, lines: [off ? 'Ignorée, ne compte nulle part' : loose ? 'À classer' : x?.ask || e?.q ? ['À catégoriser'] : [type !== name && type !== cat ? type : '', cat].filter(Boolean).join(' · '), paid ? `${isIn ? 'Reçu' : 'Payé'} ${dayFull(day)}` : due ? `Prévu ${dayFull(due)}` : `Prévu en ${mName(m, { month: 'long' })}`], extra: back })}${old && loose ? `<p class="note mid">${OLD}</p>` : ''}${acts}${main}${settings(key, off || loose ? 'Autres choix' : 'Réglages', rows)}`, () => false);
+  const first = C.firstMonth(S, C.nowMonth()), paidX = { t, ref }, spots = !isIn && !off && !loose && !p && paid ? T.spots(S, paidX, first) : [], kept = t && (t.k ?? bankCfg.rules?.[R.labelKey(t.n)]), inM = ref ? m : t && payM()(t), mon = k => mName(k, { month: 'long', ...(k.slice(0, 4) !== C.nowMonth().slice(0, 4) && { year: 'numeric' }) });
+  openDlg(`${face({ cat, name, a, lines: [off ? 'Ignorée, ne compte nulle part' : loose ? 'À classer' : x?.ask || e?.q ? ['À catégoriser'] : [type !== name && type !== cat ? type : '', cat].filter(Boolean).join(' · '), paid ? `${isIn ? 'Reçu' : 'Payé'} ${dayFull(day)}` : due ? `Prévu ${dayFull(due)}` : `Prévu en ${mName(m, { month: 'long' })}`], extra: back })}${old && loose ? `<p class="note mid">${OLD}</p>` : ''}${acts}${main}${spots.length ? sBox(vRow('cMon', 'cal', 'Comptée en', mon(inM))) : ''}${settings(key, off || loose ? 'Autres choix' : 'Réglages', rows)}`, () => false);
   keepOpen();
   const on = (id, f) => { if ($(id)) $(id).onclick = f; };
   const ignore = () => said(`${name} : ignorée.`, change(T.ignore(S, bankTx, t, bankCfg)));
@@ -1213,6 +1217,11 @@ function cardDlg({ m = cur, id, buy, x }) {
   on('#cType', () => typeDlg(t, { m, back: again, off: linked && { text: sum > 1 ? `Détacher ce versement (${sum} virements)` : 'Détacher', sub: old ? '' : 'Elle reviendra dans « À vérifier »', act: detach } }));
   // Rattachée, l'ignorer retire aussi son lien, et parfois son paiement : on demande. Sinon rien n'est perdu.
   on('#cIgn', () => own.length ? sure('Ignorer cette opération ?', `Le lien avec « ${type} » sera retiré, et elle ne comptera nulle part.`, 'Ignorer', ignore, 'hide') : ignore());
+  on('#cMon', () => {
+    openDlg(`${shead('Dans quel mois la compter ?')}${sBox(...spots.map(k => sRow(`data-m="${k}"`, ai('cal'), cap(mon(k)), k < first ? 'Avant ton budget, pour ton suivi' : '', k === inM ? '<b class="fv">Actuel</b>' : '')))}<p class="note">Elle ne compte que dans ce mois. Sa date et le solde de ton compte ne changent pas.</p>`, () => false);
+    $('#sBack').onclick = again;
+    form.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const k = b.dataset.m; if (k === inM) return again(); said(`${name} : comptée en ${mon(k)}.`, change(T.shift(S, bankTx, { ...paidX, as: x?.ask ? { cat: 'Autre', ask: true } : { cat, id: kept?.i } }, k, { conso: t ? isConso(t) : ref.k === 'buy', first, cfg: bankCfg }))); });
+  });
   on('#cUn', () => sure('Retirer ce lien ?', `Le remboursement ne sera plus déduit de « ${x.rb.n} ».`, 'Retirer', () => said('Le lien est retiré.', change(T.unlink(S, x))), 'unlink'));
   on('#cAbo', () => { const op = t ?? onlyTx(e ?? l?.done); aboDlg({ ...(op && { t: op }), ...(ref && { ref }), name, a: Math.abs(a), d: day ?? due ?? `${m}-01`, paid }, { m, back: again }); });
   if ($('#cEss')) $('#cEss').onchange = ev => { const s = ev.target.checked === ess.as ? null : ev.target.checked; if (i) patchItem(i.id, { ess: s }); if (e || (sub && l.done)) saveConso(m, { [ref.id]: { s } }); };
@@ -1604,11 +1613,12 @@ function buyDlg(id, pre = null, m = cur, back = null) {
   <fieldset><legend>Catégorie</legend><div class="chips pick">${cats.map(k => `<button type="button" data-cat="${esc(k)}">${icon(k)}${esc(k)}</button>`).join('')}${NEWCAT}</div>${newCatF()}</fieldset>
   ${combo('fN', e ? 'Nom' : 'Où ? (facultatif)', 'Derniers endroits', recentPlaces(), `maxlength="60" value="${esc(e ? e.lib || e.n || '' : pre?.n ?? '')}"`)}
   ${pre?.tx ? libField(pre.lib, 'À afficher à la place du lieu') : ''}
-  <label>Date<input type="date" id="fDt" min="${C.firstMonth(S, m)}-01" value="${e?.d ?? pre?.d ?? (t.startsWith(m) ? t : m < t ? `${m}-${C.daysIn(m)}` : `${m}-01`)}"></label>
+  <label>Date<input type="date" id="fDt" min="${[`${C.firstMonth(S, m)}-01`, e?.d ?? '9', pre?.d ?? '9', payM()(t) >= C.firstMonth(S, m) ? t : '9'].sort()[0]}" value="${e?.d ?? pre?.d ?? (payM()(t) === m ? t : m < t ? `${m}-${C.daysIn(m)}` : `${m}-01`)}"></label>
   ${e ? '' : essBox(true)}${foot(e ? 'Enregistrer' : 'Ajouter')}`, () => {
-    const a = amt('fA'), d = val('fDt'), n = d.slice(0, 7);
+    // Compté dans un autre mois que celui de sa date : il y reste tant que la date ne change pas
+    const a = amt('fA'), d = val('fDt'), n = e && d === e.d ? m : payM()(d);
     if (!(a > 0)) return 'Indique un montant supérieur à zéro.';
-    if (!/^\d{4}-\d\d-\d\d$/.test(d) || n < C.firstMonth(S, m)) return `Choisis une date à partir de ${mName(C.firstMonth(S, m))}.`;
+    if (!/^\d{4}-\d\d-\d\d$/.test(d) || (n < C.firstMonth(S, m) && d !== e?.d)) return `Choisis une date à partir de ${mName(C.firstMonth(S, m))}.`;
     // Une nouvelle catégorie passe devant ; sans choix, l'achat reste à catégoriser
     const add = newCat(); if (add) { c = add; picked = true; } const wait = !!e?.q && !picked; if (wait) c = e.c;
     const k = id ?? newId(), was = e ? { ...e } : null, old = e?.lib ?? pre?.lib ?? '', op = onlyTx(e ?? pre), v = val('fN'), same = e && v === (e.lib || e.n || '');
@@ -1661,7 +1671,7 @@ function weroSend({ p, a, why, c, from }) {
   openDlg(`<h2>À toi de l’envoyer</h2><div class="bill"><span>Wero à ${esc(p)}</span><strong class="num">${eur(a)}</strong>${why ? `<span>${esc(why)}</span>` : ''}</div>
   <ol><li>Copie le montant.</li><li>Ouvre l’appli de ta banque, rubrique Wero, et valide l’envoi.</li><li>Reviens ici et confirme : la dépense se note toute seule.</li></ol>
   <div class="btns"><button type="button" id="wA">Copier le montant</button>${why ? '<button type="button" id="wT">Copier le motif</button>' : ''}</div><div class="act"><button type="button" data-a="close">Pas envoyé</button><button class="pink">C’est envoyé</button></div>`, () => {
-    const first = C.firstMonth(S, cur), now = C.nowMonth(), m = now < first ? first : now, d = now < first ? `${first}-01` : C.isoDay(), n = `Wero à ${p}${why ? `, ${why}` : ''}`, id = newId();
+    const first = C.firstMonth(S, cur), pay = payM()(C.isoDay()), m = pay < first ? first : pay, d = pay < first ? `${first}-01` : C.isoDay(), n = `Wero à ${p}${why ? `, ${why}` : ''}`, id = newId();
     if (from === 'cb') saveConso(m, { [id]: { d, a, c, n, at: Date.now(), ok: false, s: null } });
     else { saveItem(id, { name: n, cat: 'Achats', group: null, day: null, ess: null, kind: 'line', dir: 'out', from: m, to: null, count: 1, amounts: [{ from: m, amount: a }], order: Date.now() }); saveMonth(m, { done: { [id]: stamp() } }); }
     toast(`${n} : ${eur(a)} noté.`, () => { if (from === 'cb') saveConso(m, { [id]: deleteField() }); else { guard(deleteDoc(doc(db, 'items', id))); saveMonth(m, { done: { [id]: deleteField() } }); } });
@@ -1696,7 +1706,7 @@ const A = {
   later: () => { later.set(); render(); },
   close: () => dlg.close(),
   go: d => { const m = C.add(cur, +d.n); if (m >= lowOf(tab())) { cur = m; render(); } },
-  today: () => { cur = homeOf(tab()); render(); },
+  today: () => { cur = startMonth(); render(); },
   open: d => { cur = d.m; location.hash = '#mois'; },
   // Le volet finit de se fermer avant de changer d'écran
   hist: () => { dlg.close(); setTimeout(() => { location.hash = '#historique'; }); }, back: () => { location.hash = `#${before === 'historique' ? 'mois' : before}`; },

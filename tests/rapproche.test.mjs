@@ -148,3 +148,17 @@ test('compte conso : une vraie dépense est comptée même sans catégorie connu
   const l = R.propose(S, [T('1', -5, 'CB KIOSQUE', '2027-01-20'), T('2', -20, 'CB CARREFOUR'), T('3', -50, 'VIR INCONNU', '2027-01-20'), T('4', -10.5, 'CB BISTROT'), T('5', -80, 'CB JARDIN')], { bank, rules: { JARDIN: { c: 'Jardin', n: 'Jardin' } } }, '2027-01-21');
   assert.deepEqual(l.map(p => [p.txs[0].id, p.kind, p.sure, !!p.q]).sort(), [['1', 'new', true, true], ['2', 'new', true, true], ['3', 'new', false, true], ['4', 'new', false, true], ['5', 'new', true, false]]);
 });
+
+test('salaire arrivé : les dépenses des deux comptes passent au mois suivant, sauf choix à la main', () => {
+  const bank = { bp: { state: 'ok', accounts: [{ id: 'cc', type: 'CACC', name: '' }] }, boursorama: { state: 'ok', accounts: [{ id: 'bo', type: 'CACC', name: '' }] } }, T = (id, c, d, a, n, x = {}) => ({ id, c, d, b: d, a, n, ...x });
+  const S = { items: [{ id: 's', name: 'Salaire', kind: 'salary', dir: 'in', from: '2027-01', amounts: [{ from: '2027-01', amount: 2000 }] }], conso: {}, config: {}, months: { '2027-01': { done: { s: { at: 0, tx: ['0'] } } }, '2027-02': { done: { s: { at: new Date('2027-01-29T12:00').getTime() } } } } };
+  const txs = [T('0', 'cc', '2026-12-28', 2000, 'VIR SALAIRE'), T('1', 'bo', '2026-12-27', -5, 'CB KIOSQUE'), T('2', 'bo', '2026-12-28', -6, 'CB CARREFOUR'), T('3', 'bo', '2026-12-29', -7, 'CB CAFE', { pm: '2026-12' }), T('4', 'bo', '2027-01-28', -8, 'CB AAA'), T('5', 'bo', '2027-01-30', -9, 'CB BBB'), T('6', 'cc', '2026-12-29', -10, 'CB CCC'), T('7', 'cc', '2026-12-29', -11, 'CB DDD', { pm: '2026-12' }), T('8', 'bo', '2026-12-30', -12, 'CB EEE', { k: { c: 'Restos', ok: 1 } })];
+  const l = R.propose(S, txs, { bank, rules: { CARREFOUR: { c: 'Courses', n: 'Carrefour' } } }, '2027-01-30');
+  assert.deepEqual(l.map(p => [p.txs[0].id, p.m, !!p.q, p.c ?? null]).sort(), [['2', '2027-01', true, 'Courses'], ['4', '2027-01', true, 'Autre'], ['5', '2027-02', true, 'Autre'], ['6', '2027-01', false, null], ['8', '2027-01', false, 'Restos']]);
+  const m = R.monthly(S, txs); assert.deepEqual([m('2026-12-27'), m('2026-12-28'), m(txs[3]), m('2027-01-30')], ['2026-12', '2027-01', '2026-12', '2027-02']);
+});
+
+test('un achat encore à catégoriser n’apprend rien à l’appli', () => {
+  const S = { items: [], months: {}, config: {}, conso: { '2027-01': { e: { b1: { d: '2027-01-02', a: 5, c: 'Autre', q: true, n: 'Carrefour', at: 1, tx: ['1'] } } } } };
+  assert.deepEqual(R.guessCat({ n: 'CB CARREFOUR' }, S), { c: 'Courses', n: 'Carrefour', known: false });
+});

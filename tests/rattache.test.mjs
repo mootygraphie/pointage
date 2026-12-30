@@ -180,3 +180,35 @@ test('compte conso : choisir une catégorie enlève « à catégoriser », et se
   const l = T.attach(S, [t], t, { cat: 'Journaux' }, { m: '2027-01', conso: true, cfg: {} });
   assert.deepEqual(l.map(c => [c.at.at(-1), c.v, c.old]), [['c', 'Journaux', 'Autre'], ['q', undefined, true], ['KIOSQUE', { c: 'Journaux', n: 'Kiosque' }, undefined]]);
 });
+
+test('mois d’une dépense : comptée une seule fois, et tout se défait', () => {
+  const F = '2027-01', N = '2027-02', c = (S, m) => C.conso(S, m, D).spent, sh = (S, txs, x, to, conso) => go(S, T.shift(S, txs, x, to, { conso, first: F, cfg: S.cfg }));
+  // Conso, opération de décembre encore à catégoriser, puis retour
+  const a = t('1', 'bo', '2026-12-30', -20, 'CB KIOSQUE'), s0 = { ...state(), bankTx: { '2026-12': { t: { 1: { n: a.n } } } } };
+  assert.deepEqual(T.spots(s0, { t: a }, F), ['2026-12', F]);
+  let S = sh(s0, [a], { t: a, as: { cat: 'Autre', ask: true } }, F, true); assert.equal(c(S, F), 20); assert.equal(S.conso[F].e.b1.q, true); assert.deepEqual(S.cfg, {});
+  const see = S => V.oldMonth(V.past(S, [{ ...a, ...S.bankTx['2026-12'].t['1'] }], { bank, rules: {} }, [], D), '2026-12'); assert.equal(see(s0).spent, 20); assert.equal(see(S).spent, 0);
+  S.conso[F].e.b1.n = 'Presse'; delete S.conso[F].e.b1.q; S.conso[F].e.b1.c = 'Loisirs';
+  S = sh(S, [a], { t: a }, '2026-12', true); assert.equal(c(S, F), 0); assert.deepEqual([see(S).spent, see(S).outs[0].cat, see(S).outs[0].name], [20, 'Loisirs', 'Presse']);
+  // Conso, achat noté à la main
+  S = { ...state(), conso: { [F]: { e: { h: { d: '2027-01-30', a: 9, c: 'Restos', n: 'Bar', at: 1 } } } } }; S = sh(S, [], { ref: { k: 'buy', m: F, id: 'h' } }, N, true); assert.deepEqual([c(S, F), c(S, N)], [0, 9]);
+  // Il arrive ensuite à la banque : relié, pas recréé
+  assert.deepEqual(R.propose(S, [t('9', 'bo', '2027-01-31', -9, 'CB BAR')], { bank }, '2027-01-31').map(p => [p.kind, p.m]), [['buy', N]]);
+  // Compte courant : dépense prévue, puis dépense isolée avec son remboursement
+  const l = t('2', 'cc', '2027-01-13', -45, 'PRLV EAU'); S = att(state(), [l], l, { m: F, id: 'eau' }); S = sh(S, [l], { t: l }, N, false);
+  assert.deepEqual([S.months[F].done.eau, S.months[N].done.eau.tx, S.months[N].amt.eau, S.months[F].amt?.eau], [undefined, ['2'], 45, undefined]);
+  assert.deepEqual(T.spots(S, { t: l }, F), [F, N]);
+  const o = t('3', 'cc', '2027-01-12', -30, 'CB VELO'); S = att(state(), [o], o, { cat: 'Dons' }); S.months[F].done.r = { at: at('2027-01-13'), rb: { m: F, id: 'b3', n: 'x', a: 30, d: o.d } };
+  S = sh(S, [o], { t: o }, N, false); assert.deepEqual([C.monthLines(S, F).some(x => x.item.id === 'b3'), C.monthLines(S, N).find(x => x.item.id === 'b3').amount, S.months[F].done.r.rb.m], [false, 30, N]);
+});
+
+test('mois d’une dépense : la fin de mois ne retire pas deux fois l’argent déjà sorti', () => {
+  const F = '2027-01', txs = [t('1', 'cc', '2026-12-30', -50, 'CB GARAGE'), t('2', 'cc', '2027-01-10', -30, 'CB VELO')], b = { bank };
+  const end = (S, m = F) => { S.live = null; S.live = R.live(S, txs, b, R.propose(S, txs, b, D), D); const v = C.view(S, m); return v.end; };
+  const S0 = { ...state(), bankTx: {} }, base = end(S0), feb = end(S0, '2027-02');
+  // Décembre compté en janvier : déjà sorti du solde, la fin de mois ne bouge pas
+  const S1 = run(S0, T.shift(S0, txs, { t: txs[0], as: { cat: 'Dons' } }, F, { first: F })); assert.equal(end(S1), base);
+  assert.equal(C.monthLines(S1, F).filter(x => x.item.cat === 'Dons').length, 1);
+  // Janvier compté en février : janvier finit plus haut, février reste au même point
+  const S2 = run(S0, T.attach(S0, txs, txs[1], { cat: 'Dons' }, { m: F })), S3 = run(S2, T.shift(S2, txs, { t: txs[1] }, '2027-02', { first: F })); assert.equal(end(S2), base); assert.equal(end(S3), C.r2(base + 30)); assert.equal(end(S3, '2027-02'), feb);
+});

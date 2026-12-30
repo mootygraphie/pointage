@@ -265,7 +265,7 @@ const firstBuy = S => Object.values(S.conso ?? {}).flatMap(x => Object.values(x.
 
 /** Jours écoulés du mois sans achat noté : { count, best } */
 export function calmDays(S, m, today = isoDay()) {
-  const f = firstBuy(S), days = new Set(conso(S, m, today).list.filter(e => !e.sub).map(e => e.d)); let count = 0, run = 0, best = 0;
+  const f = firstBuy(S), days = new Set(buysBetween(S, `${m}-01`, `${m}-31`).map(e => e.d)); let count = 0, run = 0, best = 0;
   if (f) for (let i = 1; i <= daysIn(m); i++) {
     const d = `${m}-${String(i).padStart(2, '0')}`;
     if (d < f || d >= today) continue;
@@ -348,7 +348,7 @@ export function upcoming(S, today = isoDay(), span = S.config.set?.span ?? 7) {
 /** Lieux déjà notés -> dernière catégorie utilisée */
 export function places(S) {
   const p = new Map();
-  for (const e of Object.values(S.conso ?? {}).flatMap(x => Object.values(x.e ?? {})).sort((a, b) => a.at - b.at)) if (e.n && !e.sub) p.set(e.n.toLowerCase(), { name: e.n, cat: e.c });
+  for (const e of Object.values(S.conso ?? {}).flatMap(x => Object.values(x.e ?? {})).sort((a, b) => a.at - b.at)) if (e.n && !e.sub && !e.q) p.set(e.n.toLowerCase(), { name: e.n, cat: e.c });
   return p;
 }
 
@@ -452,7 +452,8 @@ export function levers(S, today = isoDay()) {
 export const addDays = (d, n) => isoDay(new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8) + n));
 export const monday = (d = isoDay()) => addDays(d, -((toDate(d).getDay() + 6) % 7));
 /** Achats choisis : un abonnement qui passe tout seul ne casse ni un défi ni un jour sans achat */
-const buysBetween = (S, a, b) => range(a.slice(0, 7), b.slice(0, 7)).flatMap(m => Object.values(S.conso?.[m]?.e ?? {})).filter(e => !e.sub && e.d >= a && e.d <= b);
+// Un achat peut être compté le mois d'avant ou d'après sa date
+const buysBetween = (S, a, b) => range(add(a.slice(0, 7), -1), add(b.slice(0, 7), 1)).flatMap(m => Object.values(S.conso?.[m]?.e ?? {})).filter(e => !e.sub && e.d >= a && e.d <= b);
 /** Jours finis de la semaine sans achat noté */
 const quiet = (S, mon, today) => { const f = firstBuy(S), days = new Set(buysBetween(S, mon, addDays(mon, 6)).map(e => e.d)); let n = 0; if (f) for (let i = 0; i < 7; i++) { const d = addDays(mon, i); if (d >= f && d < today && !days.has(d)) n++; } return n; };
 

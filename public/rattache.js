@@ -66,7 +66,7 @@ export function attach(S, txs, t, to, { m, conso, cfg = {} }) {
   if (to.cat && !conso && one && born(one, t)) return [{ doc: ['items', one.id], at: ['cat'], v: to.cat, old: one.item.cat }, ...log, ...rule(t, cfg, { c: to.cat })];
   out.push(...free(S, t, new Map(txs.map(x => [x.id, x]))), ...unhide, ...log);
   const at = noon(t.d), id = `b${t.id}`;
-  if (to.cat && conso) out.push(buy(S, ym(t.d), id, { d: t.d, a, c: to.cat, n: R.niceName(t), at: Date.now(), ok: true, s: null, tx: [t.id], ...lib }), ...rule(t, cfg, { c: to.cat, n: R.niceName(t) }));
+  if (to.cat && conso) out.push(buy(S, to.at ?? m, id, { d: t.d, a, c: to.cat, ...(to.ask && { q: true }), n: R.niceName(t), at: Date.now(), ok: true, s: null, tx: [t.id], ...lib }), ...(to.ask ? [] : rule(t, cfg, { c: to.cat, n: R.niceName(t) })));
   else if (to.cat) out.push({ doc: ['items', id], at: [], v: { name: R.niceName(t), cat: t.a > 0 ? 'Revenus' : to.cat, group: null, day: null, ess: null, kind: 'line', dir: t.a > 0 ? 'in' : 'out', from: m, to: null, count: 1, amounts: [{ from: m, amount: a }], order: Date.now(), bk: t.id } },
     put(S, m, ['done', id], { at, tx: [t.id], ...lib }), ...(t.a < 0 ? rule(t, cfg, { c: to.cat }) : []));
   else if (to.buy) { const e = S.conso[to.m].e[to.buy]; out.push(buy(S, to.m, to.buy, { ...e, ok: true, tx: [t.id], ...(!e.lib && lib) }), ...rule(t, cfg, { c: e.c, n: e.n || R.niceName(t) })); }
@@ -81,6 +81,48 @@ export function attach(S, txs, t, to, { m, conso, cfg = {} }) {
     if (it.kind !== 'savings' && it.id !== C.consoItem(S)?.id) out.push(...rule(t, cfg, { i: it.id }));
   }
   return out;
+}
+
+/* ---------- Mois où une dépense est comptée ---------- */
+const free1 = (S, it, m) => C.active(it, m) && !(C.isSub(it) ? S.conso?.[m]?.e?.[it.id] : S.months[m]?.done?.[it.id] || S.months[m]?.skip?.[it.id]);
+/** Ligne ou achat payé derrière une dépense : { k, m, id, item?, d?, e? }, null s'il n'y en a pas ou s'il ne se déplace pas seul */
+function holder(S, { t, ref }) {
+  const own = t ? owners(S, t.id) : [], o = own.length === 1 ? own[0] : !own.length && ref?.k === 'buy' ? { ...ref, e: S.conso?.[ref.m]?.e?.[ref.id] } : !own.length && ref ? { ...ref, item: S.items.find(i => i.id === ref.id), d: S.months[ref.m]?.done?.[ref.id] } : null;
+  if (o?.k === 'buy') return o.e && (o.e.tx?.length ?? 0) < 2 ? { ...o, item: S.items.find(i => i.id === o.id) } : null;
+  return o?.k === 'done' && o.d && o.item?.kind === 'line' && o.item.dir !== 'in' && (o.d.tx?.length ?? 0) < 2 ? o : null;
+}
+/**
+ * Mois possibles pour une dépense payée : celui de sa date, celui d'avant et celui d'après. Au-delà, la fin de mois ne saurait plus la retrouver. [] : pas de choix.
+ * x : { t, ref }. Avant le premier mois de l'appli, seul le mois de la date est possible, et seulement pour une opération de la banque ou un achat.
+ */
+export function spots(S, x, first) {
+  const h = holder(S, x), t = x.t; if (!h && (!t || owners(S, t.id).length)) return [];
+  const day = t?.d ?? h.e?.d ?? C.isoDay(new Date(h.d.at)), base = ym(day), now = h?.m ?? base;
+  const l = [-1, 0, 1].map(n => C.add(base, n)).filter(m => m === now || (m >= first ? !h?.item || (h.k === 'done' && h.item.count === 1) || free1(S, h.item, m) : m === base && (t || h.k === 'buy')));
+  return l.length > 1 && l.includes(now) ? l : [];
+}
+/** Compte une dépense dans un autre mois, et nulle part ailleurs. Sa date, son montant et les soldes ne changent pas. as : { cat, id, ask }, le type d'une opération d'avant l'appli. */
+export function shift(S, txs, { t, ref, as = {} }, to, { conso, first, cfg = {} }) {
+  const h = holder(S, { t, ref }), log = t ? [...forget(S, t, cfg.auto), ...(t.pm && to >= first ? [mark(t, 'pm')] : [])] : [];
+  if (!h) { const it = as.id && S.items.find(i => i.id === as.id), ok = it?.kind === 'line' && C.isSub(it) === !!conso && free1(S, it, to); return attach(S, txs, t, ok ? { m: to, id: it.id } : { cat: as.cat, at: to, ask: as.ask }, { m: to, conso, cfg }).concat(t.pm ? [mark(t, 'pm')] : []); }
+  const { m, id, item: it } = h; if (m === to) return [];
+  if (h.k === 'buy' && !(to < first && t)) return [buy(S, m, id), buy(S, to, id, h.e), ...log];
+  const mo = S.months[m] ?? {}, own = mo.amt?.[id], out = h.k === 'buy' ? [buy(S, m, id)] : [put(S, m, ['done', id]), ...(own != null ? [put(S, m, ['amt', id])] : [])];
+  if (to < first) {
+    // Retour avant l'appli : il ne reste que le type et le nom, notés avec l'opération
+    const once = h.k === 'done' && it.count === 1, k = h.k === 'buy' && !h.e.sub ? (h.e.q ? undefined : { c: h.e.c, ok: 1 }) : once ? { c: it.cat, ok: 1 } : { i: id, ok: 1 };
+    const name = h.k === 'buy' ? h.e.lib || (!h.e.sub && h.e.n !== R.niceName(t) ? h.e.n : '') : h.d.lib || (once && it.name !== R.niceName(t) ? it.name : '');
+    return [...out, ...(once ? [{ doc: ['items', id], at: [], old: without(it, 'id') }] : []), mark(t, 'k', k), mark(t, 'pm', to), ...(name && name !== t.lib ? [mark(t, 'lib', name)] : []), ...log];
+  }
+  const real = C.amountAt(it, m, mo), next = it.count === 1 ? { ...without(it, 'id'), from: to, amounts: [{ from: to, amount: real }] } : null;
+  if (next) out.push({ doc: ['items', id], at: [], v: next, old: without(it, 'id') });
+  out.push(put(S, to, ['done', id], h.d)); if (!same(real, C.amountAt(next ?? it, to, S.months[to]))) out.push(put(S, to, ['amt', id], real));
+  // Un remboursement lié à cette ligne la suit
+  const mine = rb => rb && !rb.t && rb.m === m && rb.id === id;
+  for (const [k, x] of Object.entries(S.months)) for (const [i, d] of Object.entries(x.done ?? {})) if (mine(d?.rb)) out.push(put(S, k, ['done', i, 'rb'], { ...d.rb, m: to }));
+  for (const [k, x] of Object.entries(S.conso ?? {})) for (const [i, e] of Object.entries(x.r ?? {})) if (mine(e.rb)) out.push(back(S, k, i, { ...e.rb, m: to }, 'rb'));
+  for (const x of txs) if (mine(x.rb)) out.push(mark(x, 'rb', { ...x.rb, m: to }));
+  return [...out, ...log];
 }
 
 /** Dépense isolée derrière un mouvement : { k: 'done', m, id, item, d } sur le compte courant, { k: 'buy', m, id, e } sur le compte conso, sinon null. ref sert quand la banque ne connaît pas l'opération. */
@@ -154,7 +196,7 @@ export function refund(S, txs, x, y, { m, conso, old, cfg = {} }) {
   if (o?.k === 'done') return [put(S, o.m, ['done', o.id, 'rb'], rb)];
   if (o?.k === 'back') return [back(S, o.m, o.id, rb, 'rb')];
   if (old) return [mark(t, 'rb', rb), ...unhide];
-  if (conso) return [back(S, ym(t.d), `b${t.id}`, { d: t.d, a: t.a, n: R.niceName(t), at: noon(t.d), tx: [t.id], rb }), ...unhide];
+  if (conso) return [back(S, m, `b${t.id}`, { d: t.d, a: t.a, n: R.niceName(t), at: noon(t.d), tx: [t.id], rb }), ...unhide];
   return attach(S, txs, t, { cat: 'Rentrées' }, { m, conso, cfg }).map(c => c.at[0] === 'done' ? { ...c, v: { ...c.v, rb } } : c);
 }
 /** Défait le lien. Sur le compte courant, la rentrée reste pointée et redevient ordinaire. */
