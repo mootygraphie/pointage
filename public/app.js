@@ -496,9 +496,9 @@ function liveNow() {
   const { txs, seenBal } = V.projection(bank, R.roles(bank, rolesNow()), bankTx, bankCfg.pick), o = bankOpts();
   return R.live(S, txs, { ...o, seenBal }, txs === bankTx ? finds().list : R.propose(S, txs, o));
 }
-const GAP = { out: a => [a, 'déjà déduits du solde, à pointer'], wait: a => [a, 'pointés, pas encore sortis'], pay: a => [a, 'de salaire attendu'], late: a => [a, 'du mois dernier, jamais passés'], early: a => [a, `déjà ${a > 0 ? 'sortis' : 'arrivés'} pour le mois prochain`] };
+const GAP = { out: () => 'déjà payés mais pas encore pointés : l’appli ne les retire pas deux fois.', wait: () => 'pointés mais pas encore débités : l’appli les retire aussi.', pay: () => 'de salaire encore attendus : l’appli les ajoute.', late: () => 'du mois dernier pas encore passés : l’appli les retire aussi.', early: a => a > 0 ? 'déjà payés pour le mois prochain : l’appli ne les compte pas ici.' : 'déjà reçus pour le mois prochain : l’appli les met de côté.' };
 /** Dit pourquoi la fin de mois n'est pas exactement le solde moins « À passer » */
-const gapNote = v => !v.gap?.length ? '' : `<p class="note" id="gap">Fin de mois : solde moins à passer, ${v.gap.map(({ k, a }) => GAP[k](a)).map(([a, t]) => `${a > 0 ? 'plus' : 'moins'} ${eur(Math.abs(a))} ${t}`).join(', ')}.</p>`;
+const gapNote = v => !v.gap?.length ? '' : `<p class="note" id="gap">${v.gap.map(({ k, a }) => `${eur(Math.abs(a))} ${GAP[k](a)}`).join('<br>')}</p>`;
 const pastAll = () => V.past(S, bankTx, bankOpts(), finds().list);
 const backOf = x => x.back >= Math.abs(x.a) ? 'entièrement remboursée' : `${eur(x.back)} remboursés, reste ${eur(C.r2(Math.abs(x.a) - x.back))}`;
 function moveRow(x) {
