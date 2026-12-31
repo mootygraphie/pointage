@@ -310,7 +310,7 @@ let ended = null;
 function fold(key, ic, title, p, text, body, k) {
   const over = p.over ?? 0, ov = over ? `<small class="over">${over === p.tot ? '' : `${p.full ? '' : 'dont '}${eur(over)} `}en excès</small>` : '', pc = p.pct == null ? '' : `${p.pct} %`;
   if (p.full) return `<article class="card fold full ${over ? 'red' : ''} ${key === 'in' ? 'plus' : ''} ${ended?.fresh.has(key) ? 'new' : ''}"><details data-k="m:${esc(key)}"><summary>${sky(title.length + title.charCodeAt(0))}${ic}<h3>${esc(title)}${ov}</h3><span class="num">${eur(p.tot)}</span>${over ? `<span class="pc num">${pc}</span>` : `<span role="img" aria-label="${text.split(',')[0]}">${star(true)}</span>`}${CHEV}</summary>${body}</details></article>`;
-  return `<article class="card fold ${key === 'in' ? 'plus' : ''}"><details data-k="m:${esc(key)}"><summary>${ic}<h3>${esc(title)}<small>${text}</small>${ov}</h3><span class="pc num ${over ? 'over' : ''}">${pc}</span>${CHEV}<span class="pbar" role="img" aria-label="${esc(title)} : ${pc ? `${pc} passé` : 'en excès'}" style="--k:${over ? 'var(--over)' : k}"><i style="width:${Math.min(100, p.pct ?? 100)}%"></i></span></summary>${body}</details></article>`;
+  return `<article class="card fold ${key === 'in' ? 'plus' : ''}"><details data-k="m:${esc(key)}"><summary>${ic}<h3>${esc(title)}<small>${text}</small>${ov}</h3><span class="pc num ${over ? 'over' : ''}">${pc}</span>${CHEV}<span class="pbar" role="img" aria-label="${esc(title)} : ${pc ? `${pc} passé` : over ? 'en excès' : 'rien de prévu'}" style="--k:${over ? 'var(--over)' : k}"><i style="width:${Math.min(100, p.pct ?? 100)}%"></i></span></summary>${body}</details></article>`;
 }
 const byDate = (x, y) => (x.when?.date ?? '9') < (y.when?.date ?? '9') ? -1 : (x.when?.date ?? '9') > (y.when?.date ?? '9') ? 1 : 0;
 /** Lignes d'une section : à passer d'abord, déjà passées ensuite */
@@ -337,7 +337,7 @@ function monthPage() {
   if (same) K.store.set('open', [...opened]);
   ended = { m: cur, over, fresh, shut };
   // Ordre alphabétique, Rentrées comprises ; les sections finies passent en bas, dans le même ordre
-  const secs = [...cats].map(([c, ls]) => { const p = C.progress(ls); return { c, p, html: fold(c, icon(c), c, p, p.full ? `tout est passé, ${eur(p.tot)}` : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`, rows(ls) + (c === potCat ? pots : ''), color(c)) }; });
+  const secs = [...cats].map(([c, ls]) => { const p = C.progress(ls); return { c, p, html: fold(c, icon(c), c, p, p.full ? `tout est passé, ${eur(p.tot)}` : p.free ? `${eur(p.tot)} dépensés, rien de prévu` : p.k ? `reste ${eur(p.left)} sur ${eur(p.tot)}` : `${eur(p.tot)} à passer`, rows(ls) + (c === potCat ? pots : ''), color(c)) }; });
   secs.push({ c: 'Rentrées', p: inP, html: fold('in', icon('Rentrées'), 'Rentrées', inP, inP.full ? `tout est reçu, ${eur(inP.tot)}` : inP.k ? `encore ${eur(inP.left)} attendus` : `${eur(inP.tot)} attendus`, salRow + rows(extra) + `<div class="btns">${typed ? openBtn : ''}<button data-a="income">Ajouter une rentrée</button></div>`, 'var(--c6)').replace('% passé"', '% reçu"') });
   if (!hasPots) secs.push({ c: 'Épargne', html: `<article class="card fold"><details data-k="m:pots"><summary>${icon('Épargne')}<h3>Épargne<small>${eur(b.livret + b.tirelire)} de côté</small></h3>${CHEV}</summary>${pots}</details></article>` });
   secs.sort((x, y) => !!x.p?.full - !!y.p?.full || x.c.localeCompare(y.c, 'fr'));

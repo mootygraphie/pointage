@@ -425,10 +425,11 @@ export function health(S, m, today = isoDay()) {
 }
 
 /** Avancement d'une section, en montant. full : tout est passé. over : dépenses en excès déjà passées ; comparé au seul prévu, pct peut alors dépasser 100. null si rien n'était prévu. */
+/** Une catégorie sans aucune dépense prévue n'est jamais finie (free) : elle reste ouverte aux suivantes */
 export function progress(lines) {
   const n = lines.length, k = lines.filter(l => l.done).length, tot = netSum(lines), ok = netSum(lines.filter(l => l.done));
-  const over = r2(lines.reduce((s, l) => s + excess(l), 0)), base = r2(tot - over), full = n > 0 && k === n, p = base > 0 ? Math.floor(r2(ok / base * 100)) : null;
-  return { n, k, tot, ok, over, full, left: r2(tot - ok), pct: over ? p && full ? Math.max(101, p) : p : full ? 100 : Math.min(99, Math.floor(tot > 0 ? ok / tot * 100 : n ? k / n * 100 : 0)) };
+  const over = r2(lines.reduce((s, l) => s + excess(l), 0)), base = r2(tot - over), all = n > 0 && k === n, free = all && lines.every(l => l.item && isExtra(l.item)), full = all && !free, p = base > 0 ? Math.floor(r2(ok / base * 100)) : null;
+  return { n, k, tot, ok, over, full, free, left: r2(tot - ok), pct: free ? null : over ? p && full ? Math.max(101, p) : p : full ? 100 : Math.min(99, Math.floor(tot > 0 ? ok / tot * 100 : n ? k / n * 100 : 0)) };
 }
 
 /** Mois d'arrivée à l'objectif si on verse extra de plus chaque mois. null sans objectif, sans versement ou au-delà de 50 ans. */

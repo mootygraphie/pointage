@@ -55,6 +55,8 @@ Une dépense payée peut compter le mois d'avant ou d'après sa date (`spots` et
 
 `public/rattache.js` rattache à la main une opération passée à une dépense prévue, une catégorie, un abonnement ou un achat, change ce choix ou le détache. Une catégorie seule crée une dépense isolée (`items.bk` = l'opération) ou un achat ; `bk` dit qu'ils n'existent que par elle, donc détacher les retire. Le choix est retenu par nom (`config/bank.rules`). Avant le premier mois de l'appli, seul le type est noté (`bankTx.k`), aucun mois ne change. Ignorer (`bankTx.l = 'no'`) défait aussi le lien : l'opération ne compte plus nulle part. Tests : `tests/rattache.test.mjs`.
 
+Sur Courant, une catégorie dont toutes les dépenses du mois sont « pas prévues » n’est jamais finie (`progress().free`) : elle reste avec les sections en cours. Test : `tests/calc.test.mjs`.
+
 Une dépense « pas prévue » peut devenir un abonnement (`subscribe` dans `rattache.js`), sur le compte courant ou conso : elle en est le premier paiement, sans être comptée deux fois ni rester en excès. Les mêmes paiements déjà notés les mois suivants sont repris. Avant le premier mois, l'abonnement commence au premier mois et n'est pas pointé. Supprimer une dépense qui revient lui donne une fin (`to`, voir `lastKept` dans `calc.js`) : ses paiements restent dans leurs mois.
 
 Fin de mois : seul le salaire est compté d'avance (`awaited` dans `calc.js`). Toute autre rentrée attend d'être arrivée : pointée si aucune banque n'est reliée, visible dans le solde lu sinon. Banque reliée, le calcul part du solde affiché (`projection` dans `mouvements.js`) : un paiement en attente déjà déduit y est traité comme passé. `gap` donne ce qui sépare la fin de mois de « solde moins à passer », et l'écran le dit.
